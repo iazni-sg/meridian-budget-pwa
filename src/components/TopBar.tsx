@@ -7,9 +7,11 @@ import {
   Maximize2,
   Minimize2,
   Monitor,
+  Moon,
   Plus,
   RefreshCw,
   Smartphone,
+  Sun,
 } from 'lucide-react';
 import { useFinance } from '../store/financeStore';
 import '../styles/budget.css';
@@ -24,11 +26,13 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
     activeSheet,
     stealthMode,
     layoutMode,
+    themeMode,
     isSyncing,
     pinMeta,
     setActiveTab,
     toggleStealthMode,
     cycleLayoutMode,
+    cycleThemeMode,
     syncNow,
     lockNow,
   } = useFinance();
@@ -68,6 +72,13 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
         ? 'Layout: Compact iPhone (click to switch to Auto)'
         : 'Layout: Adaptive Auto (click to switch to Fullscreen Wide)';
 
+  const themeTitle =
+    themeMode === 'auto'
+      ? 'Theme: System Auto (click for Dark)'
+      : themeMode === 'dark'
+        ? 'Theme: Dark Mode (click for Light)'
+        : 'Theme: Light Mode (click for Auto)';
+
   const sheetLabel =
     mode === 'live'
       ? activeSheet?.title || 'Live Sheet'
@@ -96,19 +107,19 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
               cx="14"
               cy="14"
               r="11.5"
-              stroke="#00C896"
+              stroke="var(--accent-emerald)"
               strokeWidth="1.6"
               strokeDasharray="54 18"
               strokeLinecap="round"
             />
             <path
               d="M8.5 19V10L14 15.5L19.5 10V19"
-              stroke="#00C896"
+              stroke="var(--accent-emerald)"
               strokeWidth="2.1"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
-            <circle cx="14" cy="6.2" r="1.3" fill="#38BDF8" />
+            <circle cx="14" cy="6.2" r="1.3" fill="var(--accent-sky)" />
           </svg>
           <span className="brand-wordmark">Meridian</span>
         </div>
@@ -133,7 +144,7 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
           <button
             id="btn-topbar-quick-add"
             type="button"
-            className="icon-btn top-bar-icon-btn"
+            className="icon-btn top-bar-icon-btn top-bar-wide-only"
             onClick={onOpenQuickAdd}
             aria-label="Quick add transaction"
             title="Quick add transaction"
@@ -180,6 +191,23 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
             )}
           </button>
         ) : null}
+
+        <button
+          id="btn-theme-toggle"
+          type="button"
+          className="icon-btn top-bar-icon-btn"
+          onClick={cycleThemeMode}
+          aria-label={themeTitle}
+          title={themeTitle}
+        >
+          {themeMode === 'dark' ? (
+            <Moon size={17} aria-hidden="true" />
+          ) : themeMode === 'light' ? (
+            <Sun size={17} aria-hidden="true" />
+          ) : (
+            <Monitor size={17} aria-hidden="true" />
+          )}
+        </button>
 
         <button
           id="btn-stealth-toggle"

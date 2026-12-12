@@ -10,10 +10,16 @@ import {
 } from 'react';
 import { decryptJson, encryptJson, isEncryptedEnvelope } from '../security/crypto';
 import {
+  enrollPasskeyForPin,
+  unlockWithPasskeyConfig,
+} from '../security/passkey';
+import {
   APP_PREFS_KEY,
   disablePinLock,
   enablePinLock,
+  FIXED_PIN_LENGTH,
   loadPinMeta,
+  setPasskeyOnPinMeta,
   VAULT_DATA_KEY,
   verifyPin,
   wipeLocalVault,
@@ -30,6 +36,7 @@ import {
   isSignedIn as checkGoogleSignedIn,
   signInWithGoogle,
   signOutGoogle as revokeGoogleSession,
+  trySilentGoogleSignIn,
 } from '../services/googleAuth';
 import { buildIbkrImportPlan } from '../services/ibkrParser';
 import {
@@ -65,6 +72,7 @@ import type {
   BankImportApplyInput,
   BankImportApplyResult,
   BudgetCategory,
+  DensityMode,
   IbkrImportApplyInput,
   IbkrImportSummary,
   ImportLogEntry,
@@ -80,6 +88,7 @@ import type {
   SheetRecord,
   SnapshotRecord,
   SyncStatus,
+  ThemeMode,
   ToastMessage,
   Transaction,
 } from '../types/finance';
@@ -100,6 +109,8 @@ interface StoredAppPrefs {
   mode: AppMode;
   stealthMode: boolean;
   layoutMode: LayoutMode;
+  themeMode: ThemeMode;
+  densityMode: DensityMode;
   clientId: string;
   activeSheet: SheetRecord | null;
   savedSheets: SheetRecord[];
@@ -126,8 +137,13 @@ export interface FinanceContextValue {
   activeTab: NavTab;
   stealthMode: boolean;
   layoutMode: LayoutMode;
+  themeMode: ThemeMode;
+  resolvedTheme: 'dark' | 'light';
+  densityMode: DensityMode;
   syncStatus: SyncStatus;
   autoSyncOnImport: boolean;
+  needsGoogleReconnect: boolean;
+  legacyPinNeedsUpgrade: boolean;
   clientId: string;
   signedIn: boolean;
   activeSheet: SheetRecord | null;
@@ -152,6 +168,11 @@ export interface FinanceContextValue {
   shiftActiveMonth: (delta: number) => void;
   setLayoutMode: (mode: LayoutMode) => void;
   cycleLayoutMode: () => void;
+  setThemeMode: (theme: ThemeMode) => void;
+  cycleThemeMode: () => void;
+  setDensityMode: (density: DensityMode) => void;
+  dismissReconnectBanner: () => void;
+  dismissLegacyUpgradePrompt: () => void;
   dismissToast: (id: string) => void;
   pushToast: (kind: ToastMessage['kind'], text: string) => void;
 
@@ -220,9 +241,13 @@ export interface FinanceContextValue {
   exportBackupJson: () => string;
   exportAllCsv: () => Record<WorkbookTabName, string>;
 
-  // Security & PIN Lock actions
+  // Security & PIN Lock + Passkey actions
   setupPin: (pin: string, autoLockMinutes?: number) => Promise<PinActionResult>;
+  migrateToSixDigitPin: (newSixPin: string) => Promise<PinActionResult>;
   unlockWithPin: (pin: string) => Promise<PinActionResult>;
+  unlockWithPasskey: () => Promise<PinActionResult>;
+  setupPasskey: () => Promise<PinActionResult>;
+  removePasskey: () => void;
   lockNow: () => void;
   removePin: (pin: string) => Promise<PinActionResult>;
   wipeVault: () => void;
@@ -470,12 +495,36 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       ? saved
       : 'auto';
   });
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    const saved = initialPrefs.themeMode;
+    return saved === 'auto' || saved === 'dark' || saved === 'light'
+      ? saved
+      : 'auto';
+  });
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function'
+    ) {
+      return !window.matchMedia('(prefers-color-scheme: light)').matches;
+    }
+    return true;
+  });
+  const resolvedTheme: 'dark' | 'light' =
+    themeMode === 'auto' ? (systemPrefersDark ? 'dark' : 'light') : themeMode;
+  const [densityMode, setDensityModeState] = useState<DensityMode>(() => {
+    const saved = initialPrefs.densityMode;
+    return saved === 'compact' || saved === 'standard' ? saved : 'standard';
+  });
   const [clientId, setClientIdState] = useState<string>(
     typeof initialPrefs.clientId === 'string' ? initialPrefs.clientId : '',
   );
   const [autoSyncOnImport, setAutoSyncOnImportState] = useState<boolean>(
     initialPrefs.autoSyncOnImport ?? true,
   );
+  const [needsGoogleReconnect, setNeedsGoogleReconnect] = useState<boolean>(false);
+  const [dismissedLegacyUpgrade, setDismissedLegacyUpgrade] = useState<boolean>(false);
+  const [dirtyTick, setDirtyTick] = useState<number>(0);
   const [signedIn, setSignedIn] = useState<boolean>(() => checkGoogleSignedIn());
   const [activeSheet, setActiveSheet] = useState<SheetRecord | null>(
     initialPrefs.activeSheet ?? null,
@@ -499,9 +548,42 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const activePinRef = useRef<string | null>(null);
   const doctorRawTabsRef = useRef<DoctorRawTabsContext | null>(null);
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const dirtyCounterRef = useRef<number>(0);
+  const lastPullMsRef = useRef<number>(0);
+  const syncInFlightRef = useRef<boolean>(false);
+  const silentReconnectAttemptedRef = useRef<boolean>(false);
+  const performBackgroundPushRef = useRef<() => void>(() => {});
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
   );
+
+  // Sync system dark/light preference listener
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const update = () => setSystemPrefersDark(!mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  // Apply resolved theme and density attributes to documentElement
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = resolvedTheme;
+    document.documentElement.dataset.density = densityMode;
+    const metaTheme = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    if (metaTheme) {
+      metaTheme.content = resolvedTheme === 'light' ? '#F3F6FB' : '#0B0E11';
+    }
+  }, [resolvedTheme, densityMode]);
 
   const setAutoSyncOnImport = useCallback((enabled: boolean) => {
     setAutoSyncOnImportState(Boolean(enabled));
@@ -563,6 +645,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       mode,
       stealthMode,
       layoutMode,
+      themeMode,
+      densityMode,
       clientId,
       activeSheet,
       savedSheets,
@@ -573,6 +657,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     mode,
     stealthMode,
     layoutMode,
+    themeMode,
+    densityMode,
     clientId,
     activeSheet,
     savedSheets,
@@ -689,15 +775,24 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setActiveMonthState((prev) => shiftYearMonth(prev, delta));
   }, []);
 
+  const handleSetActiveTab = useCallback((nextTab: NavTab) => {
+    if (dirtyCounterRef.current > 0) {
+      performBackgroundPushRef.current();
+    }
+    setActiveTab(nextTab);
+  }, []);
+
   const markLocalEdit = useCallback(
     (msg?: string) => {
+      dirtyCounterRef.current += 1;
+      setDirtyTick((t) => t + 1);
       setSyncStatus((prev) => ({
         phase: mode === 'live' ? 'idle' : 'synced',
         lastSyncedAt: prev.lastSyncedAt,
         message:
           msg ??
           (mode === 'live'
-            ? 'Pending edits — tap Sync to push to Google Sheets'
+            ? 'Pending edits — auto-syncing shortly…'
             : 'Saved locally (Demo Mode)'),
       }));
     },
@@ -1049,6 +1144,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             nextData,
           );
           syncedToSheets = true;
+          dirtyCounterRef.current = 0;
+          lastPullMsRef.current = Date.now();
           const updatedSheet: SheetRecord = {
             ...activeSheet,
             lastSyncedAt: syncRes.lastSyncedAt,
@@ -1275,6 +1372,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             nextData,
           );
           syncedToSheets = true;
+          dirtyCounterRef.current = 0;
+          lastPullMsRef.current = Date.now();
           const updatedSheet: SheetRecord = {
             ...activeSheet,
             lastSyncedAt: syncRes.lastSyncedAt,
@@ -1534,8 +1633,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setActiveSheet(record);
         setSavedSheets((prev) => upsertSheetRecord(prev, record));
         setData(normalizeLoadedAppData(workbook.data));
+        dirtyCounterRef.current = 0;
+        lastPullMsRef.current = Date.now();
         setMode('live');
         setSignedIn(true);
+        setNeedsGoogleReconnect(false);
         setSyncStatus({
           phase: 'synced',
           lastSyncedAt: nowIso,
@@ -1582,6 +1684,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     try {
       const token = await signInWithGoogle(trimmed);
       setSignedIn(true);
+      setNeedsGoogleReconnect(false);
       if (activeSheet) {
         await loadLiveSheetIntoState(activeSheet.spreadsheetId, token);
       } else {
@@ -1780,6 +1883,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           token,
           data,
         );
+        dirtyCounterRef.current = 0;
+        lastPullMsRef.current = Date.now();
         const updatedSheet: SheetRecord = {
           ...activeSheet,
           lastSyncedAt: res.lastSyncedAt,
@@ -1810,6 +1915,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    dirtyCounterRef.current = 0;
     const nowIso = new Date().toISOString();
     setSyncStatus({
       phase: 'synced',
@@ -1819,6 +1925,171 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     pushToast('success', 'Demo Mode changes saved locally.');
     return true;
   }, [mode, activeSheet, data, pushToast]);
+
+  const performBackgroundPush = useCallback(async (): Promise<void> => {
+    if (
+      locked ||
+      mode !== 'live' ||
+      !activeSheet ||
+      dirtyCounterRef.current <= 0 ||
+      syncInFlightRef.current
+    ) {
+      return;
+    }
+
+    let token = getValidToken();
+    if (!token && clientId.trim()) {
+      token = await trySilentGoogleSignIn(clientId, 3500);
+      if (token) {
+        setSignedIn(true);
+        setNeedsGoogleReconnect(false);
+      }
+    }
+
+    if (!token) {
+      setSignedIn(false);
+      setNeedsGoogleReconnect(true);
+      return;
+    }
+
+    syncInFlightRef.current = true;
+    const snapshotDirtyCount = dirtyCounterRef.current;
+    setSyncStatus((prev) => ({
+      ...prev,
+      phase: 'syncing',
+      message: 'Auto-syncing changes…',
+    }));
+    try {
+      const res = await syncAllInputTabs(
+        activeSheet.spreadsheetId,
+        token,
+        data,
+      );
+      if (dirtyCounterRef.current <= snapshotDirtyCount) {
+        dirtyCounterRef.current = 0;
+      }
+      const updatedSheet: SheetRecord = {
+        ...activeSheet,
+        lastSyncedAt: res.lastSyncedAt,
+      };
+      setActiveSheet(updatedSheet);
+      setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+      setSyncStatus({
+        phase: 'synced',
+        lastSyncedAt: res.lastSyncedAt,
+        message: `Auto-synced at ${new Date(res.lastSyncedAt).toLocaleTimeString()}`,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Auto-sync to Google Sheets failed.';
+      setSyncStatus((prev) => ({
+        ...prev,
+        phase: 'error',
+        message: msg,
+      }));
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [locked, mode, activeSheet, clientId, data]);
+
+  useEffect(() => {
+    performBackgroundPushRef.current = () => {
+      void performBackgroundPush();
+    };
+  }, [performBackgroundPush]);
+
+  // Debounced auto-push 3s after edits while in live connected mode
+  useEffect(() => {
+    if (dirtyTick === 0 || locked || mode !== 'live' || !activeSheet) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void performBackgroundPush();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [dirtyTick, locked, mode, activeSheet, performBackgroundPush]);
+
+  // Flush dirty edits on background/pagehide & throttled silent pull on resume (every 5 min)
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+
+    const handleVisibilityOrPageHide = () => {
+      if (document.visibilityState === 'hidden') {
+        void performBackgroundPush();
+        return;
+      }
+      if (
+        document.visibilityState === 'visible' &&
+        !locked &&
+        mode === 'live' &&
+        activeSheet &&
+        dirtyCounterRef.current === 0 &&
+        !syncInFlightRef.current &&
+        Date.now() - lastPullMsRef.current > 5 * 60_000
+      ) {
+        const token = getValidToken();
+        if (token) {
+          lastPullMsRef.current = Date.now();
+          void fetchWorkbook(activeSheet.spreadsheetId, token)
+            .then((wb) => {
+              if (dirtyCounterRef.current === 0) {
+                doctorRawTabsRef.current = {
+                  rawTabs: wb.rawTabs,
+                  tabTitles: wb.tabTitles,
+                  simulated: false,
+                };
+                setHealthReport(diagnoseWorkbook(wb.rawTabs, wb.tabTitles));
+                setData(normalizeLoadedAppData(wb.data));
+                setSyncStatus({
+                  phase: 'synced',
+                  lastSyncedAt: new Date().toISOString(),
+                  message: `Synced "${wb.title}"`,
+                });
+              }
+            })
+            .catch(() => {
+              // Silent background pull error should not interrupt active work
+            });
+        } else if (clientId.trim()) {
+          setNeedsGoogleReconnect(true);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrPageHide);
+    window.addEventListener('pagehide', handleVisibilityOrPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrPageHide);
+      window.removeEventListener('pagehide', handleVisibilityOrPageHide);
+    };
+  }, [locked, mode, activeSheet, clientId, performBackgroundPush]);
+
+  // Silent Google reconnect once unlocked if Client ID + linked Sheet exist
+  useEffect(() => {
+    if (locked || signedIn || !clientId.trim() || !activeSheet) {
+      return;
+    }
+    if (silentReconnectAttemptedRef.current) {
+      return;
+    }
+    silentReconnectAttemptedRef.current = true;
+    let cancelled = false;
+    void trySilentGoogleSignIn(clientId, 4000).then((token) => {
+      if (cancelled) return;
+      if (token) {
+        setSignedIn(true);
+        setNeedsGoogleReconnect(false);
+        void loadLiveSheetIntoState(activeSheet.spreadsheetId, token);
+      } else {
+        setNeedsGoogleReconnect(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locked, signedIn, clientId, activeSheet, loadLiveSheetIntoState]);
 
   const upgradeSheetSchemaV2 = useCallback(async (): Promise<boolean> => {
     const token = getValidToken();
@@ -2128,7 +2399,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  // Security & PIN Lock
+  // Security & PIN Lock + Passkey (WebAuthn PRF)
   const setupPin = useCallback(
     async (pin: string, autoLockMinutes = 5): Promise<PinActionResult> => {
       try {
@@ -2138,7 +2409,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         await saveSnapshots(snapshots, pin);
         setPinMeta(nextMeta);
         setLocked(false);
-        pushToast('success', 'AES-256-GCM PIN lock enabled.');
+        setDismissedLegacyUpgrade(false);
+        pushToast('success', 'AES-256-GCM 6-digit PIN lock enabled.');
         return { ok: true };
       } catch (err) {
         const error =
@@ -2148,6 +2420,36 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
     },
     [data, snapshots, enqueueVaultPersist, pushToast],
+  );
+
+  const migrateToSixDigitPin = useCallback(
+    async (newSixPin: string): Promise<PinActionResult> => {
+      if (locked) {
+        return { ok: false, error: 'Unlock your vault before updating PIN.' };
+      }
+      if (!/^\d{6}$/.test(newSixPin)) {
+        return { ok: false, error: 'New PIN must be exactly 6 numeric digits.' };
+      }
+      try {
+        const nextMeta = await enablePinLock(newSixPin, pinMeta.autoLockMinutes);
+        activePinRef.current = newSixPin;
+        await enqueueVaultPersist(data, true, newSixPin);
+        await saveSnapshots(snapshots, newSixPin);
+        setPinMeta(nextMeta);
+        setDismissedLegacyUpgrade(false);
+        pushToast(
+          'success',
+          'Upgraded to a 6-digit auto-unlock PIN. Re-enroll Face ID / Passkey if desired.',
+        );
+        return { ok: true };
+      } catch (err) {
+        const error =
+          err instanceof Error ? err.message : 'Failed to upgrade PIN.';
+        pushToast('error', error);
+        return { ok: false, error };
+      }
+    },
+    [locked, pinMeta.autoLockMinutes, data, snapshots, enqueueVaultPersist, pushToast],
   );
 
   const unlockWithPin = useCallback(
@@ -2197,6 +2499,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
 
       setLocked(false);
+      silentReconnectAttemptedRef.current = false;
       setSyncStatus((prev) => ({
         ...prev,
         message: mode === 'live' ? 'Vault unlocked (Live Mode)' : 'Vault unlocked',
@@ -2205,6 +2508,48 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     },
     [enqueueVaultPersist, mode],
   );
+
+  const unlockWithPasskey = useCallback(async (): Promise<PinActionResult> => {
+    if (!pinMeta.passkey?.enabled) {
+      return { ok: false, error: 'Face ID / Passkey is not set up on this vault.' };
+    }
+    try {
+      const recoveredPin = await unlockWithPasskeyConfig(pinMeta.passkey);
+      return await unlockWithPin(recoveredPin);
+    } catch (err) {
+      const error =
+        err instanceof Error
+          ? err.message
+          : 'Biometric unlock failed. Enter your PIN.';
+      return { ok: false, error };
+    }
+  }, [pinMeta.passkey, unlockWithPin]);
+
+  const setupPasskey = useCallback(async (): Promise<PinActionResult> => {
+    if (locked || !pinMeta.enabled || !activePinRef.current) {
+      const error = 'Enable and unlock your 6-digit PIN before registering Face ID / Passkey.';
+      pushToast('error', error);
+      return { ok: false, error };
+    }
+    try {
+      const config = await enrollPasskeyForPin(activePinRef.current);
+      const nextMeta = setPasskeyOnPinMeta(config);
+      setPinMeta(nextMeta);
+      pushToast('success', 'Face ID / Passkey unlock enabled for this vault.');
+      return { ok: true };
+    } catch (err) {
+      const error =
+        err instanceof Error ? err.message : 'Unable to register Face ID / Passkey.';
+      pushToast('error', error);
+      return { ok: false, error };
+    }
+  }, [locked, pinMeta.enabled, pushToast]);
+
+  const removePasskey = useCallback(() => {
+    const nextMeta = setPasskeyOnPinMeta(null);
+    setPinMeta(nextMeta);
+    pushToast('info', 'Removed Face ID / Passkey unlock.');
+  }, [pushToast]);
 
   const removePin = useCallback(
     async (pin: string): Promise<PinActionResult> => {
@@ -2244,12 +2589,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
     activePinRef.current = null;
     doctorRawTabsRef.current = null;
+    dirtyCounterRef.current = 0;
     const starter = createStarterSingaporeData();
     const freshMeta = loadPinMeta();
 
     setPinMeta(freshMeta);
     setLocked(false);
     setSignedIn(false);
+    setNeedsGoogleReconnect(false);
     setMode('demo');
     setActiveSheet(null);
     setSavedSheets([]);
@@ -2288,6 +2635,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     });
   }, [pushToast]);
 
+  const setThemeMode = useCallback((nextTheme: ThemeMode) => {
+    setThemeModeState(nextTheme);
+  }, []);
+
+  const cycleThemeMode = useCallback(() => {
+    setThemeModeState((prev) => {
+      const next: ThemeMode =
+        prev === 'auto' ? 'dark' : prev === 'dark' ? 'light' : 'auto';
+      const label =
+        next === 'auto'
+          ? 'System Auto'
+          : next === 'dark'
+            ? 'Dark Mode'
+            : 'Light Mode';
+      pushToast('info', `Appearance: ${label}`);
+      return next;
+    });
+  }, [pushToast]);
+
+  const setDensityMode = useCallback((nextDensity: DensityMode) => {
+    setDensityModeState(nextDensity);
+  }, []);
+
+  const dismissReconnectBanner = useCallback(() => {
+    setNeedsGoogleReconnect(false);
+  }, []);
+
+  const dismissLegacyUpgradePrompt = useCallback(() => {
+    setDismissedLegacyUpgrade(true);
+  }, []);
+
+  const legacyPinNeedsUpgrade =
+    pinMeta.enabled &&
+    !locked &&
+    pinMeta.pinLength !== FIXED_PIN_LENGTH &&
+    !dismissedLegacyUpgrade;
+
   // Derived calculations
   const monthTransactions = useMemo(
     () => getMonthTransactions(data.transactions, activeMonth),
@@ -2322,8 +2706,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       activeTab,
       stealthMode,
       layoutMode,
+      themeMode,
+      resolvedTheme,
+      densityMode,
       syncStatus,
       autoSyncOnImport,
+      needsGoogleReconnect,
+      legacyPinNeedsUpgrade,
       clientId,
       signedIn,
       activeSheet,
@@ -2339,11 +2728,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       portfolio,
       netWorth,
       monthlyRecurringTotalSgd,
-      setActiveTab,
+      setActiveTab: handleSetActiveTab,
       setActiveMonth,
       shiftActiveMonth,
       setLayoutMode,
       cycleLayoutMode,
+      setThemeMode,
+      cycleThemeMode,
+      setDensityMode,
+      dismissReconnectBanner,
+      dismissLegacyUpgradePrompt,
       dismissToast,
       pushToast,
       addTransaction,
@@ -2385,7 +2779,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       exportBackupJson,
       exportAllCsv,
       setupPin,
+      migrateToSixDigitPin,
       unlockWithPin,
+      unlockWithPasskey,
+      setupPasskey,
+      removePasskey,
       lockNow,
       removePin,
       wipeVault,
@@ -2398,8 +2796,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       activeTab,
       stealthMode,
       layoutMode,
+      themeMode,
+      resolvedTheme,
+      densityMode,
       syncStatus,
       autoSyncOnImport,
+      needsGoogleReconnect,
+      legacyPinNeedsUpgrade,
       clientId,
       signedIn,
       activeSheet,
@@ -2415,10 +2818,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       portfolio,
       netWorth,
       monthlyRecurringTotalSgd,
+      handleSetActiveTab,
       setActiveMonth,
       shiftActiveMonth,
       setLayoutMode,
       cycleLayoutMode,
+      setThemeMode,
+      cycleThemeMode,
+      setDensityMode,
+      dismissReconnectBanner,
+      dismissLegacyUpgradePrompt,
       dismissToast,
       pushToast,
       addTransaction,
@@ -2460,7 +2869,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       exportBackupJson,
       exportAllCsv,
       setupPin,
+      migrateToSixDigitPin,
       unlockWithPin,
+      unlockWithPasskey,
+      setupPasskey,
+      removePasskey,
       lockNow,
       removePin,
       wipeVault,

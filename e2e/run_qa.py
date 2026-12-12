@@ -47,13 +47,36 @@ def main() -> int:
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
         # Scenario 1: Initial Load (390x844 iPhone 15 Pro viewport)
-        print("1/12 Verifying initial load, starter Singapore categories, and mobile layout...")
+        print("1/12 Verifying initial load, starter Singapore categories, header clearance, and mobile layout...")
         page.goto(BASE_URL, wait_until="networkidle")
         page.get_by_text("Budget Overview").wait_for(state="visible")
         assert page.get_by_text("HDB / Rent").is_visible()
         assert page.get_by_text("Motorcycle Servicing & Repair").is_visible()
         assert page.get_by_text("Holiday Trips").is_visible()
         assert_no_overflow(page, "Overview mobile")
+
+        header_bounds = page.evaluate(
+            """() => {
+                const pill = document.querySelector('#btn-sheet-pill');
+                const actions = Array.from(document.querySelectorAll('.top-bar-actions button')).filter(
+                    el => getComputedStyle(el).display !== 'none'
+                );
+                const pillRect = pill.getBoundingClientRect();
+                const firstBtnRect = actions[0].getBoundingClientRect();
+                return {
+                    pillRight: pillRect.right,
+                    firstBtnLeft: firstBtnRect.left,
+                    visibleBtns: actions.length
+                };
+            }"""
+        )
+        assert header_bounds["pillRight"] <= header_bounds["firstBtnLeft"] + 0.5, (
+            f"Top bar chip overlaps action icons at 390px: {header_bounds}"
+        )
+
+        # Verify Overview Category search input & icon clearance
+        page.locator("#input-overview-search").fill("Gym-No-Match")
+        page.locator("#input-overview-search").fill("")
 
         # Verify cashflow values are NOT truncated on 390px mobile
         cashflow_trunc = page.evaluate(
@@ -144,8 +167,8 @@ def main() -> int:
         page.locator("#btn-activity-next-month").click()
         page.get_by_text("December 2026").wait_for(state="visible")
 
-        # Scenario 5: Recurring Tab + Log & Advance
-        print("5/12 Verifying Recurring schedule add & 1-tap Log & Advance...")
+        # Scenario 5: Recurring Tab + Search + Log & Advance
+        print("5/12 Verifying Recurring schedule add, search & 1-tap Log & Advance...")
         page.locator("#nav-recurring").click()
         assert_no_overflow(page, "Recurring mobile")
         page.locator("#btn-add-recurring").click()
@@ -156,16 +179,21 @@ def main() -> int:
         page.locator("#input-rec-date").fill("2026-12-12")
         page.locator("#btn-save-recurring").click()
 
+        page.locator("#input-recurring-search").fill("QA Fiber")
         rec_card = page.locator("article.recurring-card", has_text="QA Fiber Plan")
         rec_card.wait_for(state="visible")
         rec_card.locator('[id^="btn-log-recurring-"]').click()
         rec_card.get_by_text("Next due: 2027-01-12").wait_for(state="visible")
+        page.locator("#input-recurring-search").fill("")
 
-        # Scenario 6: Investments Tab (Yahoo Finance Style) & Ticker Detail Modal
-        print("6/12 Verifying Yahoo Finance Investments tab, Sparklines, Detail Modal & BUY trade...")
+        # Scenario 6: Investments Tab + Search + Ticker Detail Modal
+        print("6/12 Verifying Yahoo Finance Investments tab, search, Sparklines, Detail Modal & BUY trade...")
         page.locator("#nav-investments").click()
         assert_no_overflow(page, "Investments mobile")
         assert page.locator("svg.sparkline-svg").count() >= 4
+        page.locator("#input-invest-search").fill("NVDA")
+        page.locator("#holding-row-NASDAQ-NVDA").wait_for(state="visible")
+        page.locator("#input-invest-search").fill("")
 
         page.locator("#holding-row-NASDAQ-NVDA").click()
         page.locator("#modal-ticker-NASDAQ-NVDA").wait_for(state="visible")
@@ -201,10 +229,21 @@ def main() -> int:
             f"Expected Net Worth +5000, got {initial_nw} -> {updated_nw}"
         )
 
-        # Scenario 8: Sheets Vault (URL validation, Sheet Doctor Clone, Snapshots, Export)
-        print("8/12 Verifying Sheets Vault, URL guard, Sheet Doctor Clone, Snapshots & Exports...")
+        # Scenario 8: Sheets Vault (URL validation, Sheet Doctor Clone, Snapshots, Export, Theme/Density)
+        print("8/12 Verifying Sheets Vault, search, URL guard, Sheet Doctor Clone, Snapshots & Theme/Density...")
         page.locator("#nav-sheets").click()
         assert_no_overflow(page, "Sheets Vault mobile")
+        page.locator("#input-vault-search").fill("Theme")
+        page.locator("#btn-theme-light").wait_for(state="visible")
+        page.locator("#btn-theme-light").click()
+        assert page.evaluate("() => document.documentElement.dataset.theme") == "light"
+        page.locator("#btn-theme-dark").click()
+        assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+        page.locator("#btn-density-compact").click()
+        assert page.evaluate("() => document.documentElement.dataset.density") == "compact"
+        page.locator("#btn-density-standard").click()
+        assert page.evaluate("() => document.documentElement.dataset.density") == "standard"
+        page.locator("#input-vault-search").fill("")
 
         # Invalid URL rejected
         page.locator("#input-sheet-url").fill("javascript:alert(1)")
@@ -255,9 +294,9 @@ def main() -> int:
         assert dl_info.value.suggested_filename.endswith(".json")
         page.locator("#btn-export-csv").click()
 
-        # Scenario 9: Security PIN Lock & AES-256-GCM Encryption Verification
-        print("9/12 Verifying AES-256-GCM PIN Lock & Zero Plaintext Leak in localStorage...")
-        page.locator("#input-setup-pin").fill("2468")
+        # Scenario 9: Security 6-Digit Auto-Unlock PIN & AES-256-GCM Encryption Verification
+        print("9/12 Verifying 6-Digit PIN Auto-Unlock & Zero Plaintext Leak in localStorage...")
+        page.locator("#input-setup-pin").fill("246810")
         page.locator("#btn-enable-pin").click()
         page.get_by_text("AES-256-GCM Vault Active").wait_for(state="visible")
 
@@ -270,17 +309,15 @@ def main() -> int:
         assert "QA UOB Stash" not in vault_raw, "Plaintext account leaked in encrypted vault!"
         assert '"transactions"' not in vault_raw, "Plaintext schema key leaked in encrypted vault!"
 
-        # Lock app, reject wrong PIN, unlock with 2468
+        # Lock app, auto-reject wrong 6-digit PIN, then auto-unlock on 6th digit of 246810
         page.locator("#btn-vault-lock-now").click()
         page.locator("#pin-lock-screen").wait_for(state="visible")
-        page.locator("#input-pin-unlock").fill("0000")
-        page.locator("#btn-unlock-pin").click()
+        page.locator("#input-pin-unlock").fill("000000")
         page.locator(".pin-error-banner", has_text="Incorrect PIN.").wait_for(
             state="visible"
         )
 
-        page.locator("#input-pin-unlock").fill("2468")
-        page.locator("#btn-unlock-pin").click()
+        page.locator("#input-pin-unlock").fill("246810")
         page.locator("#pin-lock-screen").wait_for(state="hidden")
 
         # Scenario 10: PWA Manifest + iPad & MacBook Responsive Fullscreen Resize Checks

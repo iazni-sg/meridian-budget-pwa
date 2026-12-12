@@ -1,4 +1,4 @@
-import type { PinLockMeta } from '../types/finance';
+import type { PasskeyConfig, PinLockMeta } from '../types/finance';
 import { decryptJson, encryptJson, isEncryptedEnvelope } from './crypto';
 
 export const PIN_META_KEY = 'meridian_pin_meta_v1';
@@ -6,7 +6,9 @@ export const VAULT_DATA_KEY = 'meridian_vault_data_v1';
 export const SNAPSHOTS_KEY = 'meridian_snapshots_v1';
 export const APP_PREFS_KEY = 'meridian_prefs_v1';
 
-const PIN_FORMAT_RE = /^\d{4,8}$/;
+export const FIXED_PIN_LENGTH = 6;
+const NEW_PIN_FORMAT_RE = /^\d{6}$/;
+const LEGACY_PIN_FORMAT_RE = /^\d{4,8}$/;
 const VERIFIER_MAGIC = 'MERIDIAN_VAULT_OK';
 const DEFAULT_AUTO_LOCK_MINUTES = 5;
 const BACKOFF_BASE_SECONDS = 30;
@@ -20,6 +22,7 @@ function createDefaultPinMeta(): PinLockMeta {
     failedAttempts: 0,
     lockedUntil: null,
     verifier: null,
+    passkey: null,
   };
 }
 
@@ -31,6 +34,20 @@ function getStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+function isValidPasskeyConfig(val: unknown): val is PasskeyConfig {
+  if (!val || typeof val !== 'object') return false;
+  const r = val as Record<string, unknown>;
+  return (
+    r.enabled === true &&
+    typeof r.credentialId === 'string' &&
+    r.credentialId.length > 0 &&
+    typeof r.prfSalt === 'string' &&
+    r.prfSalt.length > 0 &&
+    isEncryptedEnvelope(r.wrappedPin) &&
+    typeof r.createdAt === 'string'
+  );
 }
 
 /**
@@ -65,6 +82,13 @@ export function loadPinMeta(): PinLockMeta {
       record.autoLockMinutes > 0
         ? record.autoLockMinutes
         : DEFAULT_AUTO_LOCK_MINUTES;
+    const pinLength =
+      typeof record.pinLength === 'number' &&
+      Number.isInteger(record.pinLength) &&
+      record.pinLength >= 4 &&
+      record.pinLength <= 8
+        ? record.pinLength
+        : undefined;
     const failedAttempts =
       typeof record.failedAttempts === 'number' &&
       Number.isInteger(record.failedAttempts) &&
@@ -77,13 +101,18 @@ export function loadPinMeta(): PinLockMeta {
         Number.isFinite(record.lockedUntil))
         ? record.lockedUntil
         : null;
+    const passkey = isValidPasskeyConfig(record.passkey)
+      ? record.passkey
+      : null;
 
     return {
       enabled,
       autoLockMinutes,
+      ...(pinLength !== undefined ? { pinLength } : {}),
       failedAttempts,
       lockedUntil,
       verifier,
+      passkey,
     };
   } catch {
     return createDefaultPinMeta();
@@ -102,15 +131,15 @@ export function savePinMeta(meta: PinLockMeta): void {
 }
 
 /**
- * Enables PIN lock using a 4-8 digit PIN. Stores only an encrypted verifier
- * envelope in localStorage and never persists the plaintext PIN.
+ * Enables PIN lock using a fixed 6-digit PIN (enabling instant auto-unlock).
+ * Stores only an encrypted verifier envelope in localStorage and never persists the plaintext PIN.
  */
 export async function enablePinLock(
   pin: string,
   autoLockMinutes: number = DEFAULT_AUTO_LOCK_MINUTES,
 ): Promise<PinLockMeta> {
-  if (!PIN_FORMAT_RE.test(pin)) {
-    throw new Error('PIN must be between 4 and 8 numeric digits.');
+  if (!NEW_PIN_FORMAT_RE.test(pin)) {
+    throw new Error('PIN must be exactly 6 numeric digits.');
   }
 
   if (!Number.isFinite(autoLockMinutes) || autoLockMinutes <= 0) {
@@ -128,9 +157,11 @@ export async function enablePinLock(
   const meta: PinLockMeta = {
     enabled: true,
     autoLockMinutes,
+    pinLength: FIXED_PIN_LENGTH,
     failedAttempts: 0,
     lockedUntil: null,
     verifier,
+    passkey: null,
   };
 
   savePinMeta(meta);
@@ -138,8 +169,8 @@ export async function enablePinLock(
 }
 
 /**
- * Verifies a candidate PIN against the stored encrypted verifier while enforcing
- * exponential backoff lockout after 5 consecutive failures.
+ * Verifies a candidate PIN (6-digit or legacy 4–8 digit) against the stored encrypted
+ * verifier while enforcing exponential backoff lockout after 5 consecutive failures.
  */
 export async function verifyPin(pin: string): Promise<{
   ok: boolean;
@@ -157,7 +188,7 @@ export async function verifyPin(pin: string): Promise<{
     return { ok: false, meta, waitSeconds };
   }
 
-  if (PIN_FORMAT_RE.test(pin)) {
+  if (LEGACY_PIN_FORMAT_RE.test(pin)) {
     try {
       const payload = await decryptJson<{ check?: unknown }>(meta.verifier, pin);
       if (payload && payload.check === VERIFIER_MAGIC) {
@@ -192,6 +223,16 @@ export async function verifyPin(pin: string): Promise<{
   savePinMeta(updatedMeta);
 
   return { ok: false, meta: updatedMeta, waitSeconds };
+}
+
+export function setPasskeyOnPinMeta(passkey: PasskeyConfig | null): PinLockMeta {
+  const meta = loadPinMeta();
+  const nextMeta: PinLockMeta = {
+    ...meta,
+    passkey,
+  };
+  savePinMeta(nextMeta);
+  return nextMeta;
 }
 
 /**

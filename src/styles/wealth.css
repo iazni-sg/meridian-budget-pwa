@@ -884,7 +884,7 @@
 }
 
 .file-input-control::file-selector-button:hover {
-  background-color: #293342;
+  background-color: var(--bg-file-hover);
 }
 
 .owasp-list {
@@ -1110,6 +1110,11 @@
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.passkey-unlock-btn {
+  width: 100%;
+  max-width: 276px;
 }
 
 /* ==========================================================================

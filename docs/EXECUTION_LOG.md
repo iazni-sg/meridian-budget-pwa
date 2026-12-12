@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: Stage 0 Complete
-LAST_COMPLETED_STAGE: Stage 0
-NEXT_STAGE: Stage 1
-RESUME_FROM: Stage 1 (see docs/EXECUTION_PLAN.md#stage-1)
+CURRENT_STAGE: Stage 1 Complete
+LAST_COMPLETED_STAGE: Stage 1
+NEXT_STAGE: Stage 2
+RESUME_FROM: Stage 2 (see docs/EXECUTION_PLAN.md#stage-2)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -21,4 +21,23 @@ READONLY_USER_SHEET_ENFORCED: true
   - Confirmed `Holdings!Q2:Q15` `JOIN(",", QUERY(GOOGLEFINANCE(...)))` returns 21–22 evaluated points over Sheets API v4 (including `LON:VALU`).
   - Identified 10 concrete UI/data root causes (`main.tsx` CSS cascade, `BankImportModal` missing `.ibkr-upload-zone` / `--accent-rose`, `.investments-toolbar` flex-wrap, `rule-transfer-broker` skipping `Savings`, unbudgeted expenses omitted from 50/30/20, `Budgets` trailing blank row, IBKR cross-currency dividend/snapshot conflict + missing `NYSE:` lookup, `AccountsModal` 390px layout & scroll-to-edit).
   - Locked all 6 `/grill-me` architecture decisions into `docs/EXECUTION_PLAN.md`.
-- **Next Action:** Execute Stage 1 (header CSS cascade fix, 6-digit auto-unlock PIN + WebAuthn PRF Passkey, Auto/Dark/Light theme, Compact density, silent Google reconnect + debounced auto-sync, sticky top-right date pill, search fields across all 5 tabs).
+
+---
+
+## Stage 1 — Foundation, 6-Digit PIN & Passkey, Auto/Dark/Light Theme, Compact Density, Auto-Sync, Sticky Date & Search
+- **Timestamp:** 2026-12-12T06:51:00Z
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - Fixed 390px header chip/icon overlap (`src/main.tsx` CSS cascade order, `.icon-btn.top-bar-wide-only`, `.sheet-pill-inner` flex truncation).
+  - Upgraded Vault Lock to fixed **6-digit PIN** with instant auto-unlock on the 6th digit (backward-compatible unlock for legacy 4–8 digit PINs + one-time upgrade banner), plus preferred **Face ID / Passkey (WebAuthn PRF)** unlock (`src/security/passkey.ts`).
+  - Added **System Auto / Dark / Light** theme (`src/styles/tokens.css`, TopBar cycle button, Card 6 radio selector) and **Standard / Compact** UI density.
+  - Added silent non-interactive Google reconnect (`trySilentGoogleSignIn` + dismissible Overview banner) and silent debounced Google Sheets auto-sync (`3s` debounce, immediate flush on tab switch/background, 5-min throttled pull on resume; memory-only OAuth token preserved).
+  - Standardized sticky top-right date bar (`.sticky-date-bar`) on Overview & Activity, plus search inputs across all 5 tabs (`Overview`, `Activity`, `Recurring`, `Investments`, `Sheets Vault`).
+- **Verification Gate Results:**
+  - `npx tsc --noEmit`: 0 errors
+  - `npx oxlint`: 0 warnings, 0 errors (50 files)
+  - `npx vitest run`: 5 test files, 76/76 passed
+  - `npx vite build`: PASS (dist + Workbox SW built cleanly)
+  - `npm run security:check -- --strict`: PASS (0 critical, 0 high, 0 medium; 501 packages audited; 0 KEV matches)
+  - Playwright `e2e/run_qa.py`: 12/12 scenarios passed on 390×844 / 820×1180 / 1440×900 (including header chip clearance assertion, search inputs, Light/Dark & Compact density toggles, and 6-digit instant auto-unlock).
+- **Next Action:** Execute Stage 2 (Raised centre Overview nav button, FAB clearance, drag/accessible Layout Editor modal, per-tab/per-card customization persisted locally & in optional Google Sheet `Settings` tab).

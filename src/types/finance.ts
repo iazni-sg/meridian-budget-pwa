@@ -12,6 +12,8 @@ export type AccountKind = 'Cash' | 'Savings' | 'Debt' | 'CreditCard';
 
 export type NavTab = 'overview' | 'activity' | 'recurring' | 'investments' | 'sheets';
 export type LayoutMode = 'auto' | 'compact' | 'wide';
+export type ThemeMode = 'auto' | 'dark' | 'light';
+export type DensityMode = 'standard' | 'compact';
 
 export type TransactionEntryStatus = 'Cleared' | 'Transfer' | 'Excluded';
 
@@ -193,12 +195,23 @@ export interface EncryptedEnvelope {
   ct: string; // base64
 }
 
+export interface PasskeyConfig {
+  enabled: boolean;
+  credentialId: string; // base64url
+  prfSalt: string; // base64
+  wrappedPin: EncryptedEnvelope;
+  label?: string;
+  createdAt: string;
+}
+
 export interface PinLockMeta {
   enabled: boolean;
   autoLockMinutes: number;
+  pinLength?: number;
   failedAttempts: number;
   lockedUntil: number | null;
   verifier: EncryptedEnvelope | null;
+  passkey?: PasskeyConfig | null;
 }
 
 export type SyncPhase = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';

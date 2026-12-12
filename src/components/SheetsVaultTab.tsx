@@ -5,6 +5,7 @@ import {
   Expand,
   ExternalLink,
   FileSpreadsheet,
+  Fingerprint,
   History,
   KeyRound,
   Landmark,
@@ -12,17 +13,23 @@ import {
   Maximize2,
   Minimize2,
   Monitor,
+  Moon,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   Smartphone,
   Stethoscope,
+  Sun,
+  SunMoon,
   Trash2,
   Unlock,
   Upload,
 } from 'lucide-react';
+import { isPlatformAuthenticatorAvailable } from '../security/passkey';
+import { FIXED_PIN_LENGTH } from '../security/pinLock';
 import { useFinance } from '../store/financeStore';
-import type { LayoutMode } from '../types/finance';
+import type { DensityMode, LayoutMode, ThemeMode } from '../types/finance';
 import { BankImportModal } from './BankImportModal';
 import { IbkrImportModal } from './IbkrImportModal';
 import { SheetDoctorModal } from './SheetDoctorModal';
@@ -43,6 +50,9 @@ export function SheetsVaultTab() {
   const {
     mode,
     layoutMode,
+    themeMode,
+    resolvedTheme,
+    densityMode,
     autoSyncOnImport,
     clientId,
     signedIn,
@@ -54,6 +64,8 @@ export function SheetsVaultTab() {
     isSyncing,
     syncStatus,
     setLayoutMode,
+    setThemeMode,
+    setDensityMode,
     setAutoSyncOnImport,
     setClientId,
     signInGoogle,
@@ -71,6 +83,8 @@ export function SheetsVaultTab() {
     exportBackupJson,
     exportAllCsv,
     setupPin,
+    setupPasskey,
+    removePasskey,
     lockNow,
     removePin,
     wipeVault,
@@ -92,6 +106,19 @@ export function SheetsVaultTab() {
   const [autoLockMins, setAutoLockMins] = useState(5);
   const [disablePinInput, setDisablePinInput] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [vaultSearch, setVaultSearch] = useState('');
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  const [enrollingPasskey, setEnrollingPasskey] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void isPlatformAuthenticatorAvailable().then((supported) => {
+      if (active) setPasskeySupported(supported);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!confirmWipe) return;
@@ -133,8 +160,8 @@ export function SheetsVaultTab() {
   };
 
   const handleEnablePin = async () => {
-    if (!/^\d{4,8}$/.test(setupPinInput)) {
-      pushToast('error', 'Enter a numeric PIN between 4 and 8 digits.');
+    if (setupPinInput.length !== FIXED_PIN_LENGTH || !/^\d{6}$/.test(setupPinInput)) {
+      pushToast('error', `Enter a ${FIXED_PIN_LENGTH}-digit numeric PIN.`);
       return;
     }
     const res = await setupPin(setupPinInput, autoLockMins);
@@ -143,9 +170,18 @@ export function SheetsVaultTab() {
     }
   };
 
+  const handleEnrollPasskey = async () => {
+    setEnrollingPasskey(true);
+    try {
+      await setupPasskey();
+    } finally {
+      setEnrollingPasskey(false);
+    }
+  };
+
   const handleDisablePin = async () => {
     if (!/^\d{4,8}$/.test(disablePinInput)) {
-      pushToast('error', 'Enter your current 4–8 digit PIN to disable lock.');
+      pushToast('error', 'Enter your current PIN to disable lock.');
       return;
     }
     const res = await removePin(disablePinInput);
@@ -174,6 +210,53 @@ export function SheetsVaultTab() {
         ? 'pill pill-warn'
         : 'pill pill-neg';
 
+  const normalizedVaultQuery = vaultSearch.trim().toLowerCase();
+  const matchesVaultCard = (...keywords: string[]): boolean => {
+    if (!normalizedVaultQuery) return true;
+    return keywords.some((kw) => kw.toLowerCase().includes(normalizedVaultQuery));
+  };
+
+  const filteredSavedSheets = normalizedVaultQuery
+    ? savedSheets.filter(
+        (s) =>
+          s.title.toLowerCase().includes(normalizedVaultQuery) ||
+          s.spreadsheetId.toLowerCase().includes(normalizedVaultQuery),
+      )
+    : savedSheets;
+
+  const filteredSnapshots = normalizedVaultQuery
+    ? snapshots.filter(
+        (s) =>
+          s.label.toLowerCase().includes(normalizedVaultQuery) ||
+          s.source.toLowerCase().includes(normalizedVaultQuery),
+      )
+    : snapshots;
+
+  const showCard1 = matchesVaultCard(
+    '1. google connection auth oauth client id setup sync sign in',
+    clientIdInput,
+    syncStatus.message ?? '',
+  );
+  const showCard2 =
+    matchesVaultCard(
+      '2. paste switch google sheet link copy drive version history saved switcher fresh template starter blank create reset',
+      activeSheet?.title ?? '',
+      activeSheet?.spreadsheetId ?? '',
+    ) || filteredSavedSheets.length > 0;
+  const showCard3 = matchesVaultCard(
+    '3. sheet doctor recovery schema v2 corruption repair health scan',
+  );
+  const showCard4 =
+    matchesVaultCard(
+      '4. snapshots portability json csv backup export import ibkr bank pdf auto-sync',
+    ) || filteredSnapshots.length > 0;
+  const showCard5 = matchesVaultCard(
+    '5. owasp security encryption aes-256-gcm pbkdf2 pin lock 6-digit passkey face id touch id biometric wipe',
+  );
+  const showCard6 = matchesVaultCard(
+    '6. display theme appearance dark light system auto density compact standard screen size layout fullscreen iphone ipad mac',
+  );
+
   return (
     <section className="wealth-page" aria-label="Sheets and Security Vault">
       <header className="wealth-page-header">
@@ -185,8 +268,22 @@ export function SheetsVaultTab() {
         </div>
       </header>
 
+      <div className="tab-search-bar">
+        <Search size={16} className="search-input-icon" aria-hidden="true" />
+        <input
+          id="input-vault-search"
+          type="search"
+          className="field-input"
+          value={vaultSearch}
+          onChange={(e) => setVaultSearch(e.target.value)}
+          placeholder="Search vault settings, linked sheets, or snapshots..."
+          aria-label="Search Sheets and Security Vault"
+        />
+      </div>
+
       <div className="vault-stack">
         {/* 1. Google Connection & Auth Card */}
+        {showCard1 && (
         <article className="card vault-card">
           <div className="vault-card-header">
             <h2 className="vault-card-title">
@@ -301,8 +398,10 @@ export function SheetsVaultTab() {
             </ol>
           </div>
         </article>
+        )}
 
         {/* 2. Paste & Switch Google Sheet Card */}
+        {showCard2 && (
         <article className="card vault-card">
           <div className="vault-card-header">
             <h2 className="vault-card-title">
@@ -375,11 +474,11 @@ export function SheetsVaultTab() {
             ) : null}
           </div>
 
-          {savedSheets.length > 0 && (
+          {filteredSavedSheets.length > 0 && (
             <div className="field-group">
               <span className="field-label">Saved Sheet Switcher</span>
               <div className="saved-sheets-list">
-                {savedSheets.map((sheet) => {
+                {filteredSavedSheets.map((sheet) => {
                   const isCurrent =
                     activeSheet?.spreadsheetId === sheet.spreadsheetId;
                   return (
@@ -475,8 +574,10 @@ export function SheetsVaultTab() {
             </button>
           </div>
         </article>
+        )}
 
         {/* 3. Sheet Doctor & Recovery Card */}
+        {showCard3 && (
         <article className="card vault-card">
           <div className="vault-card-header">
             <h2 className="vault-card-title">
@@ -559,8 +660,10 @@ export function SheetsVaultTab() {
             ) : null}
           </div>
         </article>
+        )}
 
         {/* 4. Snapshots & Portability Card */}
+        {showCard4 && (
         <article className="card vault-card">
           <div className="vault-card-header">
             <h2 className="vault-card-title">
@@ -596,9 +699,9 @@ export function SheetsVaultTab() {
             </button>
           </div>
 
-          {snapshots.length > 0 && (
+          {filteredSnapshots.length > 0 && (
             <div className="snapshots-list">
-              {snapshots.map((snap) => (
+              {filteredSnapshots.map((snap) => (
                 <div key={snap.id} className="snapshot-row">
                   <div className="snapshot-top">
                     <div>
@@ -720,8 +823,10 @@ export function SheetsVaultTab() {
             />
           </div>
         </article>
+        )}
 
         {/* 5. OWASP Security & AES-GCM PIN Lock Card */}
+        {showCard5 && (
         <article className="card vault-card">
           <div className="vault-card-header">
             <h2 className="vault-card-title">
@@ -749,7 +854,7 @@ export function SheetsVaultTab() {
               <code className="mono-num">= + - @</code> triggers in Sheets and CSV exports.
             </li>
             <li>
-              PBKDF2-SHA256 (600,000 iterations) derives an AES-256-GCM key for local vault data &amp; snapshots.
+              PBKDF2-SHA256 (600,000 iterations) derives an AES-256-GCM key unlocked by a fixed 6-digit PIN or optional Face ID / Passkey.
             </li>
           </ul>
 
@@ -758,7 +863,7 @@ export function SheetsVaultTab() {
               <div className="form-row-2">
                 <div className="field-group">
                   <label className="field-label" htmlFor="input-setup-pin">
-                    New PIN (4–8 digits)
+                    New {FIXED_PIN_LENGTH}-Digit PIN
                   </label>
                   <input
                     id="input-setup-pin"
@@ -766,13 +871,15 @@ export function SheetsVaultTab() {
                     type="password"
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    maxLength={8}
-                    placeholder="••••"
+                    maxLength={FIXED_PIN_LENGTH}
+                    placeholder="••••••"
                     autoComplete="new-password"
-                    aria-label="New 4 to 8 digit PIN"
+                    aria-label="New 6 digit PIN"
                     value={setupPinInput}
                     onChange={(e) =>
-                      setSetupPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))
+                      setSetupPinInput(
+                        e.target.value.replace(/\D/g, '').slice(0, FIXED_PIN_LENGTH),
+                      )
                     }
                   />
                 </div>
@@ -803,13 +910,13 @@ export function SheetsVaultTab() {
                 type="button"
                 id="btn-enable-pin"
                 className="btn btn-primary btn-full"
-                aria-label="Enable AES-GCM PIN lock"
+                aria-label="Enable AES-GCM 6-digit PIN lock"
                 onClick={() => {
                   void handleEnablePin();
                 }}
               >
                 <Lock size={16} aria-hidden="true" />
-                <span>Enable PIN Lock</span>
+                <span>Enable 6-Digit PIN Lock</span>
               </button>
             </div>
           ) : (
@@ -824,6 +931,70 @@ export function SheetsVaultTab() {
                 <Lock size={16} aria-hidden="true" />
                 <span>Lock App Now</span>
               </button>
+
+              <div className="card-elevated">
+                <div
+                  className="vault-card-header"
+                  style={{ marginBottom: 6 }}
+                >
+                  <span
+                    className="section-heading"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Fingerprint size={15} className="text-sky" aria-hidden="true" />
+                    Face ID / Passkey (Preferred)
+                  </span>
+                  <span
+                    className={
+                      pinMeta.passkey?.enabled
+                        ? 'pill pill-pos'
+                        : 'pill pill-neutral'
+                    }
+                  >
+                    {pinMeta.passkey?.enabled ? 'Enrolled' : 'Optional'}
+                  </span>
+                </div>
+                <p className="field-hint" style={{ margin: '0 0 10px' }}>
+                  {pinMeta.passkey?.enabled
+                    ? 'Biometric Passkey unlock is active. Your 6-digit PIN stays available as backup.'
+                    : passkeySupported
+                      ? 'Use Face ID / Touch ID via WebAuthn PRF for instant unlock. Some iOS standalone PWAs may still fall back to your 6-digit PIN.'
+                      : 'This browser session does not advertise a platform authenticator. You can still unlock instantly on the 6th digit of your PIN.'}
+                </p>
+                {pinMeta.passkey?.enabled ? (
+                  <button
+                    type="button"
+                    id="btn-remove-passkey"
+                    className="btn btn-secondary btn-compact btn-full"
+                    aria-label="Remove Face ID or Passkey unlock"
+                    onClick={removePasskey}
+                  >
+                    <span>Remove Passkey Unlock</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    id="btn-setup-passkey"
+                    className="btn btn-secondary btn-compact btn-full"
+                    disabled={!passkeySupported || enrollingPasskey}
+                    aria-label="Enable Face ID or Passkey unlock"
+                    onClick={() => {
+                      void handleEnrollPasskey();
+                    }}
+                  >
+                    <Fingerprint size={16} aria-hidden="true" />
+                    <span>
+                      {enrollingPasskey
+                        ? 'Waiting for Face ID / Passkey…'
+                        : 'Enable Face ID / Passkey'}
+                    </span>
+                  </button>
+                )}
+              </div>
 
               <div className="field-group">
                 <label className="field-label" htmlFor="input-disable-pin">
@@ -899,77 +1070,182 @@ export function SheetsVaultTab() {
             ) : null}
           </div>
         </article>
+        )}
 
-        {/* 6. Display & Fullscreen Layout Card */}
+        {/* 6. Display, Theme & Fullscreen Layout Card */}
+        {showCard6 && (
         <article className="card vault-card">
           <div className="vault-card-header">
             <h2 className="vault-card-title">
               <Monitor size={18} className="text-sky" aria-hidden="true" />
-              <span>6. Display &amp; Fullscreen Layout</span>
+              <span>6. Display, Theme &amp; Layout</span>
             </h2>
             <span className="pill pill-sky">
-              {layoutMode === 'wide'
-                ? 'Fullscreen Wide'
-                : layoutMode === 'compact'
-                  ? 'Compact'
-                  : 'Adaptive Auto'}
+              {themeMode === 'auto'
+                ? `Auto (${resolvedTheme === 'light' ? 'Light' : 'Dark'})`
+                : themeMode === 'light'
+                  ? 'Light'
+                  : 'Dark'}
             </span>
           </div>
 
-          <p className="field-hint" style={{ margin: 0 }}>
-            Choose how Meridian adapts across iPhone, iPad, and MacBook screens. Your Google Sheet data and OAuth setup remain untouched.
-          </p>
+          <div className="field-group">
+            <span className="field-label">Appearance</span>
+            <div
+              className="layout-mode-grid"
+              role="radiogroup"
+              aria-label="Color theme mode"
+            >
+              {(
+                [
+                  {
+                    id: 'auto',
+                    label: 'System Auto',
+                    hint: `Now ${resolvedTheme === 'light' ? 'Light' : 'Dark'}`,
+                    Icon: SunMoon,
+                  },
+                  {
+                    id: 'dark',
+                    label: 'Dark',
+                    hint: 'Obsidian Slate',
+                    Icon: Moon,
+                  },
+                  {
+                    id: 'light',
+                    label: 'Light',
+                    hint: 'Daylight Paper',
+                    Icon: Sun,
+                  },
+                ] as const
+              ).map(({ id, label, hint, Icon }) => {
+                const active = themeMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    id={`btn-theme-${id}`}
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={`Set color theme to ${label}`}
+                    className={
+                      active ? 'layout-option-btn is-active' : 'layout-option-btn'
+                    }
+                    onClick={() => {
+                      setThemeMode(id as ThemeMode);
+                      pushToast('info', `Theme set to ${label}.`);
+                    }}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    <span className="layout-option-label">{label}</span>
+                    <span className="layout-option-hint">{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-          <div
-            className="layout-mode-grid"
-            role="radiogroup"
-            aria-label="Screen size and layout mode"
-          >
-            {(
-              [
-                {
-                  id: 'auto',
-                  label: 'Auto',
-                  hint: 'iPhone / iPad / Mac',
-                  Icon: Monitor,
-                },
-                {
-                  id: 'compact',
-                  label: 'Compact',
-                  hint: '460px iPhone',
-                  Icon: Smartphone,
-                },
-                {
-                  id: 'wide',
-                  label: 'Fullscreen',
-                  hint: 'Edge-to-edge',
-                  Icon: Maximize2,
-                },
-              ] as const
-            ).map(({ id, label, hint, Icon }) => {
-              const active = layoutMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  id={`btn-layout-${id}`}
-                  role="radio"
-                  aria-checked={active}
-                  aria-label={`Set layout to ${label} (${hint})`}
-                  className={
-                    active ? 'layout-option-btn is-active' : 'layout-option-btn'
-                  }
-                  onClick={() => {
-                    setLayoutMode(id as LayoutMode);
-                    pushToast('info', `Display layout set to ${label}.`);
-                  }}
-                >
-                  <Icon size={17} aria-hidden="true" />
-                  <span className="layout-option-label">{label}</span>
-                  <span className="layout-option-hint">{hint}</span>
-                </button>
-              );
-            })}
+          <div className="field-group">
+            <span className="field-label">UI Density</span>
+            <div
+              className="form-row-2"
+              role="radiogroup"
+              aria-label="UI density preference"
+            >
+              {(
+                [
+                  {
+                    id: 'standard',
+                    label: 'Standard',
+                    hint: '44px generous spacing',
+                  },
+                  {
+                    id: 'compact',
+                    label: 'Compact',
+                    hint: 'More rows per iPhone screen',
+                  },
+                ] as const
+              ).map(({ id, label, hint }) => {
+                const active = densityMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    id={`btn-density-${id}`}
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={`Set UI density to ${label}`}
+                    className={
+                      active ? 'layout-option-btn is-active' : 'layout-option-btn'
+                    }
+                    onClick={() => {
+                      setDensityMode(id as DensityMode);
+                      pushToast('info', `UI density set to ${label}.`);
+                    }}
+                  >
+                    <span className="layout-option-label">{label}</span>
+                    <span className="layout-option-hint">{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="field-group">
+            <span className="field-label">Screen Size &amp; Width</span>
+            <p className="field-hint" style={{ margin: '0 0 6px' }}>
+              Choose how Meridian adapts across iPhone, iPad, and MacBook screens. Your Google Sheet data and OAuth setup remain untouched.
+            </p>
+            <div
+              className="layout-mode-grid"
+              role="radiogroup"
+              aria-label="Screen size and layout mode"
+            >
+              {(
+                [
+                  {
+                    id: 'auto',
+                    label: 'Auto',
+                    hint: 'iPhone / iPad / Mac',
+                    Icon: Monitor,
+                  },
+                  {
+                    id: 'compact',
+                    label: 'Compact',
+                    hint: '460px iPhone',
+                    Icon: Smartphone,
+                  },
+                  {
+                    id: 'wide',
+                    label: 'Fullscreen',
+                    hint: 'Edge-to-edge',
+                    Icon: Maximize2,
+                  },
+                ] as const
+              ).map(({ id, label, hint, Icon }) => {
+                const active = layoutMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    id={`btn-layout-${id}`}
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={`Set layout to ${label} (${hint})`}
+                    className={
+                      active ? 'layout-option-btn is-active' : 'layout-option-btn'
+                    }
+                    onClick={() => {
+                      setLayoutMode(id as LayoutMode);
+                      pushToast('info', `Display layout set to ${label}.`);
+                    }}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    <span className="layout-option-label">{label}</span>
+                    <span className="layout-option-hint">{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {typeof document !== 'undefined' && document.fullscreenEnabled ? (
@@ -1006,6 +1282,22 @@ export function SheetsVaultTab() {
             </p>
           )}
         </article>
+        )}
+
+        {!showCard1 &&
+        !showCard2 &&
+        !showCard3 &&
+        !showCard4 &&
+        !showCard5 &&
+        !showCard6 ? (
+          <div className="card empty-state-card">
+            <Search size={24} className="text-muted" aria-hidden="true" />
+            <h2 className="empty-state-title">No matching Vault settings</h2>
+            <p className="empty-state-desc">
+              No cards, sheets, or snapshots match "{vaultSearch.trim()}".
+            </p>
+          </div>
+        ) : null}
       </div>
 
       <SheetDoctorModal

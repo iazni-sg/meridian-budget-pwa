@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
 import { useFinance } from '../store/financeStore';
 import type { BudgetBucket, BudgetCategory } from '../types/finance';
@@ -36,7 +44,20 @@ export function OverviewTab({
   onOpenCategory,
   onManageAccounts,
 }: OverviewTabProps) {
-  const { data, activeMonth, monthlySummary, shiftActiveMonth } = useFinance();
+  const {
+    data,
+    activeMonth,
+    monthlySummary,
+    shiftActiveMonth,
+    needsGoogleReconnect,
+    legacyPinNeedsUpgrade,
+    activeSheet,
+    isSyncing,
+    signInGoogle,
+    dismissReconnectBanner,
+    migrateToSixDigitPin,
+    dismissLegacyUpgradePrompt,
+  } = useFinance();
 
   // Local modal fallbacks when parent App does not pass external modal handlers
   const [accountsOpen, setAccountsOpen] = useState(false);
@@ -48,6 +69,8 @@ export function OverviewTab({
   const [splitPrefill, setSplitPrefill] = useState<SplitPrefillData | null>(
     null,
   );
+  const [categorySearch, setCategorySearch] = useState('');
+  const [upgradePinInput, setUpgradePinInput] = useState('');
 
   const handleManageAccounts = () => {
     if (onManageAccounts) {
@@ -92,39 +115,143 @@ export function OverviewTab({
         ? 'pill pill-sky'
         : 'pill pill-neutral';
 
+  const normalizedCatQuery = categorySearch.trim().toLowerCase();
+  const filteredCategories = normalizedCatQuery
+    ? monthlySummary.categories.filter(
+        (c) =>
+          unsanitizeDisplay(c.category).toLowerCase().includes(normalizedCatQuery) ||
+          c.bucket.toLowerCase().includes(normalizedCatQuery),
+      )
+    : monthlySummary.categories;
+
   return (
     <div className="tab-stack">
       <div className="tab-header-row">
         <h1 className="page-title">Budget Overview</h1>
+      </div>
 
-        <div className="month-picker" role="group" aria-label="Active month picker">
-          <button
-            id="btn-prev-month"
-            type="button"
-            className="icon-btn month-picker-btn"
-            onClick={() => shiftActiveMonth(-1)}
-            aria-label="Previous month"
-            title="Previous month"
-          >
-            <ChevronLeft size={18} aria-hidden="true" />
-          </button>
+      <div className="sticky-date-bar" role="region" aria-label="Active month selector">
+        <div className="sticky-date-pill">
+          <div className="month-picker" role="group" aria-label="Active month picker">
+            <button
+              id="btn-prev-month"
+              type="button"
+              className="icon-btn month-picker-btn"
+              onClick={() => shiftActiveMonth(-1)}
+              aria-label="Previous month"
+              title="Previous month"
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
 
-          <span className="month-picker-label">
-            {formatMonthLabel(activeMonth)}
-          </span>
+            <span className="month-picker-label">
+              {formatMonthLabel(activeMonth)}
+            </span>
 
-          <button
-            id="btn-next-month"
-            type="button"
-            className="icon-btn month-picker-btn"
-            onClick={() => shiftActiveMonth(1)}
-            aria-label="Next month"
-            title="Next month"
-          >
-            <ChevronRight size={18} aria-hidden="true" />
-          </button>
+            <button
+              id="btn-next-month"
+              type="button"
+              className="icon-btn month-picker-btn"
+              onClick={() => shiftActiveMonth(1)}
+              aria-label="Next month"
+              title="Next month"
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
+
+      {needsGoogleReconnect ? (
+        <div
+          id="banner-google-reconnect"
+          className="reconnect-banner"
+          role="region"
+          aria-label="Reconnect Google Sheets sync"
+        >
+          <span>
+            Tap once to resume syncing with{' '}
+            <strong>{activeSheet?.title ?? 'your Google Sheet'}</strong>.
+          </span>
+          <div className="reconnect-banner-actions">
+            <button
+              id="btn-banner-google-signin"
+              type="button"
+              className="btn btn-primary btn-compact"
+              disabled={isSyncing}
+              onClick={() => {
+                void signInGoogle();
+              }}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>Sync with Google</span>
+            </button>
+            <button
+              id="btn-banner-google-dismiss"
+              type="button"
+              className="icon-btn"
+              aria-label="Dismiss Google reconnect banner"
+              onClick={dismissReconnectBanner}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {legacyPinNeedsUpgrade ? (
+        <div
+          id="banner-upgrade-pin-6"
+          className="reconnect-banner"
+          role="region"
+          aria-label="Upgrade to 6-digit auto-unlock PIN"
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 220px' }}>
+            <KeyRound size={16} className="text-sky" aria-hidden="true" />
+            <span>
+              Upgrade to a fixed <strong>6-digit PIN</strong> for instant auto-unlock on entry.
+            </span>
+          </div>
+          <div className="reconnect-banner-actions">
+            <input
+              id="input-upgrade-six-pin"
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={6}
+              placeholder="New 6-digit PIN"
+              className="field-input mono-num"
+              style={{ width: 136, minHeight: 38, padding: '6px 10px' }}
+              value={upgradePinInput}
+              onChange={(e) =>
+                setUpgradePinInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+              }
+            />
+            <button
+              id="btn-upgrade-six-pin"
+              type="button"
+              className="btn btn-primary btn-compact"
+              disabled={upgradePinInput.length !== 6}
+              onClick={() => {
+                void migrateToSixDigitPin(upgradePinInput).then((res) => {
+                  if (res.ok) setUpgradePinInput('');
+                });
+              }}
+            >
+              Update
+            </button>
+            <button
+              id="btn-dismiss-upgrade-six-pin"
+              type="button"
+              className="icon-btn"
+              aria-label="Dismiss 6-digit PIN upgrade prompt"
+              onClick={dismissLegacyUpgradePrompt}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="overview-hero-grid">
         <NetWorthCard onManageAccounts={handleManageAccounts} />
@@ -242,6 +369,19 @@ export function OverviewTab({
           </button>
         </div>
 
+        <div className="tab-search-bar">
+          <Search size={16} className="search-input-icon" aria-hidden="true" />
+          <input
+            id="input-overview-search"
+            type="search"
+            className="field-input"
+            value={categorySearch}
+            onChange={(e) => setCategorySearch(e.target.value)}
+            placeholder="Search categories or buckets..."
+            aria-label="Search overview budget categories"
+          />
+        </div>
+
         <div className="card category-list-card">
           {monthlySummary.categories.length === 0 ? (
             <div className="empty-state-box">
@@ -257,10 +397,14 @@ export function OverviewTab({
                 <span>Add First Category</span>
               </button>
             </div>
+          ) : filteredCategories.length === 0 ? (
+            <div className="empty-state-box">
+              <span>No categories match &ldquo;{categorySearch}&rdquo;.</span>
+            </div>
           ) : (
             <div className="category-groups-grid">
             {BUCKET_ORDER.map((bucketName) => {
-              const items = monthlySummary.categories.filter(
+              const items = filteredCategories.filter(
                 (c) => c.bucket === bucketName,
               );
               if (items.length === 0) return null;

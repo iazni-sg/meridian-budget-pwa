@@ -104,7 +104,11 @@ function loadGisScript(): Promise<void> {
   return gisLoadPromise;
 }
 
-export async function signInWithGoogle(clientId: string): Promise<string> {
+async function requestTokenWithPrompt(
+  clientId: string,
+  promptValue: '' | 'none',
+  timeoutMs = 10_000,
+): Promise<string> {
   const trimmedClientId = clientId.trim();
   if (!trimmedClientId) {
     throw new Error('Google OAuth Client ID is required.');
@@ -117,32 +121,78 @@ export async function signInWithGoogle(clientId: string): Promise<string> {
   }
 
   return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const timer =
+      promptValue === 'none'
+        ? setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              reject(new Error('Silent Google reconnect timed out.'));
+            }
+          }, timeoutMs)
+        : null;
+
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      fn();
+    };
+
     const client = oauth2.initTokenClient({
       client_id: trimmedClientId,
       scope: SHEETS_SCOPE,
       callback: (response) => {
         if (response.error || !response.access_token) {
-          reject(
-            new Error(
-              response.error_description ||
-                response.error ||
-                'Google authorization did not return an access token.',
+          finish(() =>
+            reject(
+              new Error(
+                response.error_description ||
+                  response.error ||
+                  'Google authorization did not return an access token.',
+              ),
             ),
           );
           return;
         }
         const expiresInSec = Number(response.expires_in) || 3600;
-        accessToken = response.access_token;
+        const tok = response.access_token;
+        accessToken = tok;
         expiresAt = Date.now() + expiresInSec * 1000;
-        resolve(accessToken);
+        finish(() => resolve(tok));
       },
       error_callback: (err) => {
-        reject(new Error(err.message || err.type || 'Google sign-in popup closed or failed.'));
+        finish(() =>
+          reject(
+            new Error(err.message || err.type || 'Google sign-in popup closed or failed.'),
+          ),
+        );
       },
     });
 
-    client.requestAccessToken({ prompt: '' });
+    client.requestAccessToken({ prompt: promptValue });
   });
+}
+
+export async function signInWithGoogle(clientId: string): Promise<string> {
+  return requestTokenWithPrompt(clientId, '');
+}
+
+/**
+ * Attempts a non-interactive Google OAuth access token refresh using prompt:'none'.
+ * Returns null quietly if iOS/browser blocks the popup or Google requires consent.
+ */
+export async function trySilentGoogleSignIn(
+  clientId: string,
+  timeoutMs = 4500,
+): Promise<string | null> {
+  const existing = getValidToken();
+  if (existing) return existing;
+  try {
+    return await requestTokenWithPrompt(clientId, 'none', timeoutMs);
+  } catch {
+    return null;
+  }
 }
 
 export function getValidToken(): string | null {

@@ -1,12 +1,24 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Delete, ShieldAlert, ShieldCheck, Trash2, Unlock } from 'lucide-react';
+import {
+  Delete,
+  ScanFace,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import { FIXED_PIN_LENGTH } from '../security/pinLock';
 import { useFinance } from '../store/financeStore';
 import '../styles/wealth.css';
 
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 function PinLockContent() {
-  const { pinMeta, unlockWithPin, wipeVault } = useFinance();
+  const { pinMeta, unlockWithPin, unlockWithPasskey, wipeVault } = useFinance();
+
+  const isFixedSixPin = pinMeta.pinLength === FIXED_PIN_LENGTH;
+  const maxPinLen = isFixedSixPin ? FIXED_PIN_LENGTH : 8;
+  const passkeyEnabled = Boolean(pinMeta.passkey?.enabled);
 
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -35,10 +47,63 @@ function PinLockContent() {
     return () => clearTimeout(timer);
   }, [confirmWipe]);
 
+  const submitPin = async (candidatePin: string) => {
+    if (submitting || cooldownSeconds > 0) return;
+
+    const minDigits = isFixedSixPin ? FIXED_PIN_LENGTH : 4;
+    const re = isFixedSixPin ? /^\d{6}$/ : /^\d{4,8}$/;
+    if (!re.test(candidatePin)) {
+      setErrorMsg(
+        isFixedSixPin
+          ? 'Enter your 6-digit PIN.'
+          : 'Enter your 4 to 8 digit PIN.',
+      );
+      if (candidatePin.length < minDigits) return;
+    }
+
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await unlockWithPin(candidatePin);
+      if (!res.ok) {
+        setPin('');
+        setNowMs(Date.now());
+        setErrorMsg(res.error ?? 'Incorrect PIN.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePasskeyUnlock = async () => {
+    if (submitting || cooldownSeconds > 0) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await unlockWithPasskey();
+      if (!res.ok) {
+        setNowMs(Date.now());
+        setErrorMsg(res.error ?? 'Biometric unlock failed. Enter your PIN.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePinChange = (nextRaw: string) => {
+    if (submitting || cooldownSeconds > 0) return;
+    const cleaned = nextRaw.replace(/\D/g, '').slice(0, maxPinLen);
+    setErrorMsg(null);
+    setPin(cleaned);
+    if (isFixedSixPin && cleaned.length === FIXED_PIN_LENGTH) {
+      void submitPin(cleaned);
+    }
+  };
+
   const appendDigit = (digit: string) => {
     if (submitting || cooldownSeconds > 0) return;
-    setErrorMsg(null);
-    setPin((prev) => (prev.length >= 8 ? prev : `${prev}${digit}`));
+    const next = pin.length >= maxPinLen ? pin : `${pin}${digit}`;
+    handlePinChange(next);
   };
 
   const handleBackspace = () => {
@@ -55,25 +120,7 @@ function PinLockContent() {
 
   const handleUnlock = async (e?: FormEvent) => {
     if (e) e.preventDefault();
-    if (submitting || cooldownSeconds > 0) return;
-
-    if (!/^\d{4,8}$/.test(pin)) {
-      setErrorMsg('Enter your 4 to 8 digit PIN.');
-      return;
-    }
-
-    setSubmitting(true);
-    setErrorMsg(null);
-    try {
-      const res = await unlockWithPin(pin);
-      if (!res.ok) {
-        setPin('');
-        setNowMs(Date.now());
-        setErrorMsg(res.error ?? 'Incorrect PIN.');
-      }
-    } finally {
-      setSubmitting(false);
-    }
+    await submitPin(pin);
   };
 
   const handleEmergencyWipe = () => {
@@ -85,7 +132,9 @@ function PinLockContent() {
     wipeVault();
   };
 
-  const totalDots = Math.max(4, Math.min(8, Math.max(4, pin.length)));
+  const totalDots = isFixedSixPin
+    ? FIXED_PIN_LENGTH
+    : Math.max(4, Math.min(8, Math.max(4, pin.length)));
 
   return (
     <div
@@ -105,9 +154,29 @@ function PinLockContent() {
             Vault Locked
           </h1>
           <p className="pin-lock-sub">
-            AES-256-GCM encrypted session • Enter your 4–8 digit PIN
+            {isFixedSixPin
+              ? 'AES-256-GCM encrypted session • Enter your 6-digit PIN'
+              : 'AES-256-GCM encrypted session • Enter your 4–8 digit PIN'}
           </p>
         </div>
+
+        {passkeyEnabled ? (
+          <button
+            type="button"
+            id="btn-unlock-passkey"
+            className="btn btn-primary passkey-unlock-btn"
+            disabled={submitting || cooldownSeconds > 0}
+            aria-label="Unlock vault with Face ID or Passkey"
+            onClick={() => {
+              void handlePasskeyUnlock();
+            }}
+          >
+            <ScanFace size={18} aria-hidden="true" />
+            <span>
+              {submitting ? 'Verifying…' : 'Unlock with Face ID / Passkey'}
+            </span>
+          </button>
+        ) : null}
 
         <div
           className="pin-dots"
@@ -116,9 +185,7 @@ function PinLockContent() {
           {Array.from({ length: totalDots }).map((_, idx) => (
             <span
               key={idx}
-              className={
-                idx < pin.length ? 'pin-dot is-filled' : 'pin-dot'
-              }
+              className={idx < pin.length ? 'pin-dot is-filled' : 'pin-dot'}
             />
           ))}
         </div>
@@ -140,16 +207,13 @@ function PinLockContent() {
               type="password"
               inputMode="numeric"
               pattern="[0-9]*"
-              maxLength={8}
-              placeholder="4–8 digit PIN"
+              maxLength={maxPinLen}
+              placeholder={isFixedSixPin ? '6-digit PIN' : '4–8 digit PIN'}
               autoComplete="current-password"
               aria-label="Enter vault PIN"
               disabled={submitting || cooldownSeconds > 0}
               value={pin}
-              onChange={(e) => {
-                setErrorMsg(null);
-                setPin(e.target.value.replace(/\D/g, '').slice(0, 8));
-              }}
+              onChange={(e) => handlePinChange(e.target.value)}
             />
           </div>
 
@@ -235,7 +299,13 @@ function PinLockContent() {
             disabled={submitting || cooldownSeconds > 0}
           >
             <Unlock size={18} aria-hidden="true" />
-            <span>{submitting ? 'Decrypting…' : 'Unlock'}</span>
+            <span>
+              {submitting
+                ? 'Decrypting…'
+                : isFixedSixPin
+                  ? 'Unlock (auto on 6th digit)'
+                  : 'Unlock'}
+            </span>
           </button>
         </form>
 

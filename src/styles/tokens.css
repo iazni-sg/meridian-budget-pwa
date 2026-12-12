@@ -1,15 +1,22 @@
 :root {
+  color-scheme: dark;
   /* Obsidian & Slate Dark Surfaces */
   --bg-canvas: #0b0e11;
+  --bg-canvas-glow: #131a24;
   --bg-surface: #12161c;
+  --bg-hero-top: #161c24;
   --bg-elevated: #191f28;
   --bg-interactive: #212936;
+  --bg-file-hover: #293342;
   --bg-overlay: rgba(8, 10, 13, 0.78);
+  --bg-topbar-glass: rgba(11, 14, 17, 0.88);
+  --bg-nav-glass: rgba(11, 14, 17, 0.92);
+  --bg-sticky-glass: rgba(18, 22, 28, 0.88);
 
   /* Hairlines & Depth */
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-medium: rgba(255, 255, 255, 0.12);
-  --border-strong: rgba(255, 255, 255, 0.2);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-medium: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.22);
   --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.35);
   --shadow-sheet: 0 -10px 40px rgba(0, 0, 0, 0.65);
 
@@ -21,6 +28,7 @@
 
   /* Fintech Semantic Accents */
   --accent-emerald: #00c896;
+  --accent-emerald-hover: #14dba8;
   --accent-emerald-dim: rgba(0, 200, 150, 0.14);
   --accent-coral: #f43f5e;
   --accent-coral-dim: rgba(244, 63, 94, 0.14);
@@ -28,6 +36,7 @@
   --accent-amber-dim: rgba(245, 158, 11, 0.14);
   --accent-sky: #38bdf8;
   --accent-sky-dim: rgba(56, 189, 248, 0.14);
+  --accent-violet: #a78bfa;
 
   /* Typography Families */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
@@ -40,6 +49,7 @@
   --radius-lg: 16px;
   --radius-xl: 20px;
   --radius-pill: 9999px;
+  --topbar-height: 64px;
 
   /* iOS Safe Areas */
   --sat: env(safe-area-inset-top, 0px);
@@ -49,4 +59,70 @@
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #f3f6fb;
+  --bg-canvas-glow: #e4edf8;
+  --bg-surface: #ffffff;
+  --bg-hero-top: #f8fafd;
+  --bg-elevated: #eef2f8;
+  --bg-interactive: #e2e8f0;
+  --bg-file-hover: #cbd5e1;
+  --bg-overlay: rgba(15, 23, 42, 0.45);
+  --bg-topbar-glass: rgba(248, 250, 252, 0.88);
+  --bg-nav-glass: rgba(255, 255, 255, 0.92);
+  --bg-sticky-glass: rgba(255, 255, 255, 0.9);
+
+  --border-subtle: rgba(15, 23, 42, 0.09);
+  --border-medium: rgba(15, 23, 42, 0.16);
+  --border-strong: rgba(15, 23, 42, 0.28);
+  --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.07);
+  --shadow-sheet: 0 -8px 32px rgba(15, 23, 42, 0.18);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-inverse: #ffffff;
+
+  --accent-emerald: #047857;
+  --accent-emerald-hover: #059669;
+  --accent-emerald-dim: rgba(4, 120, 87, 0.12);
+  --accent-coral: #be123c;
+  --accent-coral-dim: rgba(190, 18, 60, 0.11);
+  --accent-amber: #b45309;
+  --accent-amber-dim: rgba(180, 83, 9, 0.12);
+  --accent-sky: #0369a1;
+  --accent-sky-dim: rgba(3, 105, 161, 0.12);
+  --accent-violet: #6d28d9;
+}
+
+:root[data-density='compact'] .app-main {
+  gap: 10px;
+  padding-top: 8px;
+}
+
+:root[data-density='compact'] .tab-stack,
+:root[data-density='compact'] .wealth-page,
+:root[data-density='compact'] .vault-stack {
+  gap: 10px;
+}
+
+:root[data-density='compact'] .card,
+:root[data-density='compact'] .card-elevated {
+  padding: 12px;
+  gap: 10px;
+}
+
+:root[data-density='compact'] .holding-row,
+:root[data-density='compact'] .txn-row,
+:root[data-density='compact'] .category-row-btn {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+:root[data-density='compact'] .networth-hero-amount,
+:root[data-density='compact'] .portfolio-hero-value {
+  font-size: 1.55rem;
 }

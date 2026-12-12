@@ -107,7 +107,9 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
         const noteDisplay = unsanitizeDisplay(txn.note);
         const matchesCat = catDisplay.toLowerCase().includes(q);
         const matchesNote = noteDisplay.toLowerCase().includes(q);
-        if (!matchesCat && !matchesNote) {
+        const matchesAcc = (txn.account ?? '').toLowerCase().includes(q);
+        const matchesSrc = (txn.importSource ?? '').toLowerCase().includes(q);
+        if (!matchesCat && !matchesNote && !matchesAcc && !matchesSrc) {
           return false;
         }
       }
@@ -212,57 +214,59 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
         </div>
       </div>
 
-      <div className="activity-controls-bar">
-        <div
-          className="month-picker"
-          role="group"
-          aria-label="Activity month navigation"
-        >
-          <button
-            id="btn-activity-prev-month"
-            type="button"
-            className="icon-btn month-picker-btn"
-            onClick={() => {
-              setScope('month');
-              shiftActiveMonth(-1);
-            }}
-            aria-label="Previous activity month"
-            title="Previous month"
+      <div className="sticky-date-bar" role="region" aria-label="Activity month and scope controls">
+        <div className="sticky-date-pill">
+          <div
+            className="month-picker"
+            role="group"
+            aria-label="Activity month navigation"
           >
-            <ChevronLeft size={18} aria-hidden="true" />
-          </button>
+            <button
+              id="btn-activity-prev-month"
+              type="button"
+              className="icon-btn month-picker-btn"
+              onClick={() => {
+                setScope('month');
+                shiftActiveMonth(-1);
+              }}
+              aria-label="Previous activity month"
+              title="Previous month"
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
 
-          <span className="month-picker-label">
-            {formatMonthLabel(activeMonth)}
-          </span>
+            <span className="month-picker-label">
+              {formatMonthLabel(activeMonth)}
+            </span>
+
+            <button
+              id="btn-activity-next-month"
+              type="button"
+              className="icon-btn month-picker-btn"
+              onClick={() => {
+                setScope('month');
+                shiftActiveMonth(1);
+              }}
+              aria-label="Next activity month"
+              title="Next month"
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
 
           <button
-            id="btn-activity-next-month"
+            id="btn-activity-scope"
             type="button"
-            className="icon-btn month-picker-btn"
-            onClick={() => {
-              setScope('month');
-              shiftActiveMonth(1);
-            }}
-            aria-label="Next activity month"
-            title="Next month"
+            className={`filter-pill-btn${scope === 'all' ? ' is-active' : ''}`}
+            onClick={() =>
+              setScope((prev) => (prev === 'month' ? 'all' : 'month'))
+            }
+            aria-pressed={scope === 'all'}
+            aria-label="Toggle between this month and all months"
           >
-            <ChevronRight size={18} aria-hidden="true" />
+            {scope === 'month' ? 'This Month' : 'All Months'}
           </button>
         </div>
-
-        <button
-          id="btn-activity-scope"
-          type="button"
-          className={`filter-pill-btn${scope === 'all' ? ' is-active' : ''}`}
-          onClick={() =>
-            setScope((prev) => (prev === 'month' ? 'all' : 'month'))
-          }
-          aria-pressed={scope === 'all'}
-          aria-label="Toggle between this month and all months"
-        >
-          {scope === 'month' ? 'This Month' : 'All Months'}
-        </button>
       </div>
 
       <section
@@ -281,8 +285,8 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
             className="field-input search-input-field"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search notes or categories..."
-            aria-label="Search notes or categories"
+            placeholder="Search notes, categories, or accounts..."
+            aria-label="Search notes, categories, or accounts"
           />
         </div>
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Check, Pause, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
+import { Calendar, Check, Pause, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
 import { validateISODate, validatePositiveNumber } from '../security/validation';
 import { useFinance } from '../store/financeStore';
 import type { RecurringFrequency, RecurringItem } from '../types/finance';
@@ -89,6 +89,7 @@ export function RecurringTab() {
     return list;
   }, [data.budgets]);
 
+  const [searchQuery, setSearchQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -115,15 +116,27 @@ export function RecurringTab() {
   }, [modalOpen]);
 
   const sortedRecurring = useMemo(() => {
-    return data.recurring.slice().sort((a, b) => {
-      if (a.active !== b.active) {
-        return a.active ? -1 : 1;
-      }
-      const dateCmp = a.nextDueDate.localeCompare(b.nextDueDate);
-      if (dateCmp !== 0) return dateCmp;
-      return a.name.localeCompare(b.name);
-    });
-  }, [data.recurring]);
+    const q = searchQuery.trim().toLowerCase();
+    return data.recurring
+      .filter((item) => {
+        if (!q) return true;
+        return (
+          item.name.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q) ||
+          (item.note ?? '').toLowerCase().includes(q) ||
+          item.frequency.toLowerCase().includes(q)
+        );
+      })
+      .slice()
+      .sort((a, b) => {
+        if (a.active !== b.active) {
+          return a.active ? -1 : 1;
+        }
+        const dateCmp = a.nextDueDate.localeCompare(b.nextDueDate);
+        if (dateCmp !== 0) return dateCmp;
+        return a.name.localeCompare(b.name);
+      });
+  }, [data.recurring, searchQuery]);
 
   const { upcomingCount, overdueCount, activeCount } = useMemo(() => {
     let upcoming = 0;
@@ -284,6 +297,19 @@ export function RecurringTab() {
             </span>
           </div>
         </div>
+      </div>
+
+      <div className="tab-search-bar">
+        <Search size={16} className="search-input-icon" aria-hidden="true" />
+        <input
+          id="input-recurring-search"
+          type="search"
+          className="field-input"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search recurring bills, categories, or notes..."
+          aria-label="Search recurring schedules"
+        />
       </div>
 
       {sortedRecurring.length === 0 ? (

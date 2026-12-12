@@ -348,19 +348,22 @@ describe('pinLock', () => {
       failedAttempts: 0,
       lockedUntil: null,
       verifier: null,
+      passkey: null,
     });
 
     localStorage.setItem(PIN_META_KEY, '{not-valid-json');
     expect(loadPinMeta().enabled).toBe(false);
   });
 
-  it('validates PIN format, enables lock, never stores plaintext PIN, and verifies PIN', async () => {
+  it('enforces 6-digit PIN format on setup, preserves legacy 4-digit verify, never stores plaintext PIN', async () => {
     await expect(enablePinLock('123')).rejects.toThrow();
-    await expect(enablePinLock('123456789')).rejects.toThrow();
-    await expect(enablePinLock('12ab')).rejects.toThrow();
+    await expect(enablePinLock('1234')).rejects.toThrow();
+    await expect(enablePinLock('1234567')).rejects.toThrow();
+    await expect(enablePinLock('12ab56')).rejects.toThrow();
 
     const meta = await enablePinLock('482910', 15);
     expect(meta.enabled).toBe(true);
+    expect(meta.pinLength).toBe(6);
     expect(meta.autoLockMinutes).toBe(15);
     expect(meta.failedAttempts).toBe(0);
     expect(meta.lockedUntil).toBeNull();
@@ -373,17 +376,32 @@ describe('pinLock', () => {
     expect(okResult.ok).toBe(true);
     expect(okResult.waitSeconds).toBe(0);
     expect(okResult.meta.failedAttempts).toBe(0);
+
+    // Legacy 4-digit verifier remains unlockable until upgraded
+    const legacyVerifier = await encryptJson({ check: 'MERIDIAN_VAULT_OK' }, '2468');
+    savePinMeta({
+      enabled: true,
+      autoLockMinutes: 5,
+      failedAttempts: 0,
+      lockedUntil: null,
+      verifier: legacyVerifier,
+      passkey: null,
+    });
+    const loadedLegacy = loadPinMeta();
+    expect(loadedLegacy.pinLength).toBeUndefined();
+    const legacyOk = await verifyPin('2468');
+    expect(legacyOk.ok).toBe(true);
   });
 
   it('enforces exponential backoff cooldown after 5 failed attempts and resets on success', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
 
-    await enablePinLock('2580');
+    await enablePinLock('258014');
 
     // Attempts 1..4: no cooldown
     for (let attempt = 1; attempt <= 4; attempt += 1) {
-      const res = await verifyPin('0000');
+      const res = await verifyPin('000000');
       expect(res.ok).toBe(false);
       expect(res.meta.failedAttempts).toBe(attempt);
       expect(res.waitSeconds).toBe(0);
@@ -391,7 +409,7 @@ describe('pinLock', () => {
     }
 
     // Attempt 5: 30s lockout
-    const fifth = await verifyPin('0000');
+    const fifth = await verifyPin('000000');
     expect(fifth.ok).toBe(false);
     expect(fifth.meta.failedAttempts).toBe(5);
     expect(fifth.waitSeconds).toBe(30);
@@ -399,19 +417,19 @@ describe('pinLock', () => {
 
     // During active cooldown, even valid PIN is blocked without incrementing failedAttempts
     vi.advanceTimersByTime(10_000);
-    const duringLockout = await verifyPin('2580');
+    const duringLockout = await verifyPin('258014');
     expect(duringLockout.ok).toBe(false);
     expect(duringLockout.waitSeconds).toBe(20);
     expect(duringLockout.meta.failedAttempts).toBe(5);
 
     // After cooldown expires, 6th wrong PIN triggers 60s, 7th -> 120s, capped at 900s
     vi.advanceTimersByTime(21_000);
-    const sixth = await verifyPin('0000');
+    const sixth = await verifyPin('000000');
     expect(sixth.meta.failedAttempts).toBe(6);
     expect(sixth.waitSeconds).toBe(60);
 
     vi.advanceTimersByTime(61_000);
-    const seventh = await verifyPin('0000');
+    const seventh = await verifyPin('000000');
     expect(seventh.meta.failedAttempts).toBe(7);
     expect(seventh.waitSeconds).toBe(120);
 
@@ -421,13 +439,13 @@ describe('pinLock', () => {
       failedAttempts: 9,
       lockedUntil: null,
     });
-    const tenth = await verifyPin('0000');
+    const tenth = await verifyPin('000000');
     expect(tenth.meta.failedAttempts).toBe(10);
     expect(tenth.waitSeconds).toBe(900);
 
     // After 900s cooldown expires, correct PIN succeeds and clears lockout
     vi.advanceTimersByTime(901_000);
-    const recovered = await verifyPin('2580');
+    const recovered = await verifyPin('258014');
     expect(recovered.ok).toBe(true);
     expect(recovered.waitSeconds).toBe(0);
     expect(recovered.meta.failedAttempts).toBe(0);
@@ -435,7 +453,7 @@ describe('pinLock', () => {
   });
 
   it('disables PIN lock and wipes sensitive localStorage keys cleanly', async () => {
-    await enablePinLock('1122');
+    await enablePinLock('112233');
     localStorage.setItem(VAULT_DATA_KEY, '{"encrypted":true}');
     localStorage.setItem(SNAPSHOTS_KEY, '[]');
     localStorage.setItem(APP_PREFS_KEY, '{"theme":"obsidian"}');

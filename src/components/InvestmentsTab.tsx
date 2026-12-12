@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Pencil, Plus, Trash2, TrendingUp, Upload, X } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2, TrendingUp, Upload, X } from 'lucide-react';
 import {
   validateExchangeTicker,
   validateISODate,
@@ -74,6 +74,7 @@ export function InvestmentsTab() {
   const [ibkrModalOpen, setIbkrModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const todayIso = getTodayIso();
 
@@ -113,6 +114,30 @@ export function InvestmentsTab() {
       .slice()
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [data.investmentTxns]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredHoldings = useMemo(() => {
+    if (!normalizedQuery) return portfolio.holdings;
+    return portfolio.holdings.filter(
+      (h) =>
+        h.exchangeTicker.toLowerCase().includes(normalizedQuery) ||
+        h.name.toLowerCase().includes(normalizedQuery) ||
+        h.currency.toLowerCase().includes(normalizedQuery),
+    );
+  }, [normalizedQuery, portfolio.holdings]);
+
+  const filteredLedger = useMemo(() => {
+    if (!normalizedQuery) return sortedLedger;
+    return sortedLedger.filter(
+      (txn) =>
+        txn.exchangeTicker.toLowerCase().includes(normalizedQuery) ||
+        txn.action.toLowerCase().includes(normalizedQuery) ||
+        txn.currency.toLowerCase().includes(normalizedQuery) ||
+        txn.date.includes(normalizedQuery) ||
+        (txn.note ?? '').toLowerCase().includes(normalizedQuery),
+    );
+  }, [normalizedQuery, sortedLedger]);
 
   const tickerValidation = useMemo(
     () => validateExchangeTicker(form.exchangeTicker),
@@ -374,6 +399,19 @@ export function InvestmentsTab() {
         </div>
       </div>
 
+      <div className="tab-search-bar">
+        <Search size={16} className="search-input-icon" aria-hidden="true" />
+        <input
+          id="input-invest-search"
+          type="search"
+          className="field-input"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search tickers, holdings, actions, or notes..."
+          aria-label="Search investments and trade ledger"
+        />
+      </div>
+
       {subView === 'holdings' ? (
         portfolio.holdings.length === 0 ? (
           <div className="card empty-state-card">
@@ -405,9 +443,17 @@ export function InvestmentsTab() {
               </button>
             </div>
           </div>
+        ) : filteredHoldings.length === 0 ? (
+          <div className="card empty-state-card">
+            <Search size={24} className="text-muted" aria-hidden="true" />
+            <h2 className="empty-state-title">No matching holdings</h2>
+            <p className="empty-state-desc">
+              No open holdings match "{searchQuery.trim()}".
+            </p>
+          </div>
         ) : (
           <div className="card holdings-card" role="list" aria-label="Portfolio holdings">
-            {portfolio.holdings.map((holding) => {
+            {filteredHoldings.map((holding) => {
               const sanitizedTicker = holding.exchangeTicker.replace(
                 /[^a-zA-Z0-9_-]/g,
                 '-',
@@ -488,9 +534,17 @@ export function InvestmentsTab() {
             Every BUY, SELL, and DIVIDEND entry syncs directly to the Investment_Txns tab.
           </p>
         </div>
+      ) : filteredLedger.length === 0 ? (
+        <div className="card empty-state-card">
+          <Search size={24} className="text-muted" aria-hidden="true" />
+          <h2 className="empty-state-title">No matching trades</h2>
+          <p className="empty-state-desc">
+            No investment trades match "{searchQuery.trim()}".
+          </p>
+        </div>
       ) : (
         <div className="ledger-list">
-          {sortedLedger.map((txn) => {
+          {filteredLedger.map((txn) => {
             const actionPillClass =
               txn.action === 'BUY'
                 ? 'pill pill-pos'
