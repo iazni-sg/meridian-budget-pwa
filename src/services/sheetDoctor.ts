@@ -74,6 +74,7 @@ export function salvageCleanData(rawTabs: Record<string, string[][]>): AppDataSt
     merchantRules: deduplicateById(parsed.merchantRules),
     importLogs: deduplicateById(parsed.importLogs),
     ...(parsed.settings ? { settings: parsed.settings } : {}),
+    ...(parsed.netWorthLog ? { netWorthLog: parsed.netWorthLog } : {}),
   };
 }
 
@@ -137,7 +138,20 @@ export function diagnoseWorkbook(
           severity: 'info',
           code: 'SCHEMA_UPGRADE_AVAILABLE',
           message:
-            'Transactions uses Schema v1 headers (A:H). Columns I:L (Account, ImportSource, ExternalRef, EntryStatus) will be added cleanly on Sync or Upgrade.',
+            'Transactions uses Schema v1 headers (A:H). Extra metadata columns will be added cleanly on Sync or Upgrade.',
+          repairable: true,
+        });
+      } else if (
+        tab === 'Transactions' &&
+        headersMatch(rows[0], expectedHeaders.slice(0, 12))
+      ) {
+        pushIssue({
+          tab,
+          row: 1,
+          severity: 'info',
+          code: 'SCHEMA_UPGRADE_AVAILABLE',
+          message:
+            'Transactions uses Schema v2 headers (A:L). Optional Subcategory column M will be added cleanly on Sync.',
           repairable: true,
         });
       } else {
@@ -764,6 +778,24 @@ export function diagnoseWorkbook(
         code: 'INVALID_HEADER',
         message:
           'Settings tab header should be Key, Value, UpdatedAt.',
+        repairable: true,
+      });
+    }
+  }
+
+  if (tabTitles.includes('NetWorth_Log')) {
+    const nwRows = rawTabs.NetWorth_Log ?? [];
+    if (
+      nwRows.length > 0 &&
+      !headersMatch(nwRows[0], V3_TAB_HEADERS.NetWorth_Log)
+    ) {
+      pushIssue({
+        tab: 'NetWorth_Log',
+        row: 1,
+        severity: 'warning',
+        code: 'INVALID_HEADER',
+        message:
+          'NetWorth_Log tab header should be Date, NetWorth_SGD, CashSavings_SGD, Investments_SGD, Liabilities_SGD, Source.',
         repairable: true,
       });
     }

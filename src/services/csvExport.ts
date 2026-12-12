@@ -47,6 +47,7 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           t.importSource ?? '',
           t.externalRef ?? '',
           t.entryStatus ?? 'Cleared',
+          t.subcategory ?? '',
         ]),
       );
 
@@ -187,6 +188,19 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
         ]),
       );
     }
+
+    case 'NetWorth_Log':
+      return formatCsvRows(
+        headers,
+        (data.netWorthLog ?? []).map((entry) => [
+          entry.date,
+          entry.netWorthSgd,
+          entry.cashAndSavingsSgd,
+          entry.investmentsSgd,
+          entry.liabilitiesSgd,
+          entry.source,
+        ]),
+      );
   }
 }
 

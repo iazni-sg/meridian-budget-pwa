@@ -29,6 +29,7 @@ export interface Transaction {
   date: string; // YYYY-MM-DD
   type: TransactionType;
   category: string;
+  subcategory?: string;
   amountSgd: number;
   note: string;
   recurringId?: string;
@@ -135,6 +136,7 @@ export interface AppDataState {
   merchantRules: MerchantRule[];
   importLogs: ImportLogEntry[];
   settings?: Record<string, string>;
+  netWorthLog?: NetWorthSnapshotEntry[];
 }
 
 export interface SheetRecord {
@@ -262,10 +264,20 @@ export interface MonthlySummary {
   totalIncomeSgd: number;
   totalExpensesSgd: number;
   totalSavingsSgd: number;
+  unbudgetedSpentSgd?: number;
   netCashflowSgd: number;
   savingsRatePct: number;
   buckets: BucketSummary[];
   categories: CategoryBudgetProgress[];
+}
+
+export interface NetWorthSnapshotEntry {
+  date: string;
+  netWorthSgd: number;
+  cashAndSavingsSgd: number;
+  investmentsSgd: number;
+  liabilitiesSgd: number;
+  source: 'auto' | 'manual' | 'backfill';
 }
 
 export interface PortfolioSummary {

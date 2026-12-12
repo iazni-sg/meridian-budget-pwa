@@ -1,5 +1,6 @@
 import type { AppDataState } from '../types/finance';
 import { createDefaultSingaporeMerchantRules } from './merchantRules';
+import { createDemoNetWorthLog } from './netWorthHistory';
 import { TAB_HEADERS } from './sheetsSchema';
 
 export function createStarterSingaporeData(): AppDataState {
@@ -503,6 +504,7 @@ export function createStarterSingaporeData(): AppDataState {
     ],
     merchantRules: createDefaultSingaporeMerchantRules(),
     importLogs: [],
+    netWorthLog: createDemoNetWorthLog(),
   };
 }
 
@@ -516,6 +518,7 @@ export function createBlankTemplateData(): AppDataState {
     accounts: [],
     merchantRules: createDefaultSingaporeMerchantRules(),
     importLogs: [],
+    netWorthLog: [],
   };
 }
 

@@ -6,6 +6,7 @@ import {
   validateNonNegativeNumber,
   validatePositiveNumber,
 } from '../security/validation';
+import { getSubcategoriesForCategory } from '../services/categoryCatalog';
 import { useFinance } from '../store/financeStore';
 import type {
   BudgetBucket,
@@ -128,6 +129,9 @@ function QuickAddModalBody({
   const [category, setCategory] = useState(() =>
     initialTxn ? unsanitizeDisplay(initialTxn.category) : '',
   );
+  const [subcategory, setSubcategory] = useState(() =>
+    initialTxn?.subcategory ? unsanitizeDisplay(initialTxn.subcategory) : '',
+  );
   const [date, setDate] = useState(() =>
     initialTxn ? initialTxn.date : getDefaultDate(activeMonth),
   );
@@ -150,6 +154,11 @@ function QuickAddModalBody({
     ? category
     : (categoryOptions[0] ?? '');
 
+  const subcategorySuggestions = useMemo(
+    () => getSubcategoriesForCategory(selectedCategory, data.transactions),
+    [selectedCategory, data.transactions],
+  );
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -164,6 +173,7 @@ function QuickAddModalBody({
     setTxnType(nextType);
     const nextOpts = buildCategoryOptions(nextType, data.budgets, initialTxn);
     setCategory(nextOpts[0] ?? '');
+    setSubcategory('');
     setShowQuickCat(false);
     setQuickCatBucket(nextType === 'Savings' ? 'Savings' : 'Wants');
     setError(null);
@@ -221,10 +231,12 @@ function QuickAddModalBody({
       return;
     }
 
+    const cleanSubcategory = subcategory.trim();
     const payload = {
       date,
       type: txnType,
       category: cleanCategory,
+      subcategory: cleanSubcategory || undefined,
       amountSgd: Number(parsedAmount.toFixed(2)),
       note: note.trim(),
     };
@@ -386,6 +398,7 @@ function QuickAddModalBody({
                   setQuickCatBucket(txnType === 'Savings' ? 'Savings' : 'Wants');
                 } else {
                   setCategory(next);
+                  setSubcategory('');
                 }
               }}
               aria-label="Transaction category"
@@ -399,6 +412,45 @@ function QuickAddModalBody({
                 <option value={QUICK_NEW_VALUE}>+ Quick New Category…</option>
               ) : null}
             </select>
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="input-txn-subcategory" className="field-label">
+              Subcategory (Optional)
+            </label>
+            <input
+              id="input-txn-subcategory"
+              type="text"
+              list="quick-add-subcat-list"
+              className="field-input"
+              value={subcategory}
+              onChange={(e) => setSubcategory(e.target.value)}
+              placeholder={
+                subcategorySuggestions[0]
+                  ? `e.g., ${subcategorySuggestions[0]}`
+                  : 'e.g., Hawker Centre, Coffee, Flight'
+              }
+              aria-label="Transaction subcategory"
+            />
+            <datalist id="quick-add-subcat-list">
+              {subcategorySuggestions.map((sub) => (
+                <option key={sub} value={sub} />
+              ))}
+            </datalist>
+            {subcategorySuggestions.length > 0 ? (
+              <div className="quick-subcat-chips" role="group" aria-label="Subcategory suggestions">
+                {subcategorySuggestions.slice(0, 4).map((sub) => (
+                  <button
+                    key={sub}
+                    type="button"
+                    className={`pill-btn${subcategory === sub ? ' is-active' : ''}`}
+                    onClick={() => setSubcategory(subcategory === sub ? '' : sub)}
+                  >
+                    {sub}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           {showQuickCat && txnType !== 'Income' ? (

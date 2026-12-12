@@ -127,7 +127,7 @@ describe('sheetsSchema & formula builders', () => {
       'Import_Log',
     ]);
     expect(INPUT_COLUMN_RANGES).toEqual({
-      Transactions: 'A2:L',
+      Transactions: 'A2:M',
       Budgets: 'A2:D',
       Recurring: 'A2:H',
       Investment_Txns: 'A2:I',
@@ -149,12 +149,13 @@ describe('sheetsSchema & formula builders', () => {
     expect(row[1]).toBe("'=HDB");
     expect(row[2]).toBe('Needs');
     expect(row[3]).toBe(1800);
+    expect(String(row[4])).toContain('IF(B2=""');
     expect(String(row[4])).toContain('SUMIFS(');
     expect(String(row[4])).toContain('"<>Income"');
     expect(String(row[4])).toContain('"<>Transfer"');
     expect(String(row[4])).toContain('"<>Excluded"');
     expect(String(row[4])).toContain('B2');
-    expect(row[5]).toBe('=D2-E2');
+    expect(row[5]).toBe('=IF(B2="","",D2-E2)');
   });
 
   it('builds Holdings formula rows with UNIQUE/FILTER spill in A2 and GOOGLEFINANCE guards', () => {
@@ -359,7 +360,7 @@ describe('csvExport OWASP sanitization', () => {
     const csv = exportTabCsv('Transactions', data);
     const lines = csv.split('\n');
     expect(lines[0]).toBe(
-      'ID,Date,Type,Category,Amount_SGD,Note,RecurringID,SplitGroupID,Account,ImportSource,ExternalRef,EntryStatus',
+      'ID,Date,Type,Category,Amount_SGD,Note,RecurringID,SplitGroupID,Account,ImportSource,ExternalRef,EntryStatus,Subcategory',
     );
     // Formula payloads must start with leading apostrophe (inside quotes if containing commas)
     expect(lines[1]).toContain('"\'=HYPERLINK(""http://evil.example"",""Click"")"');
@@ -487,7 +488,13 @@ describe('sheetsApi input-range protection and error handling', () => {
         json: async () => ({
           valueRanges: [
             { values: [[...TAB_HEADERS.Transactions]] },
-            { values: [['=SUMIFS(Transactions!$E$2:$E, Transactions!$L$2:$L, "<>Transfer")']] },
+            {
+              values: [
+                [
+                  '=IF(B2="","",SUMIFS(Transactions!$E$2:$E, Transactions!$L$2:$L, "<>Transfer"))',
+                ],
+              ],
+            },
           ],
         }),
       })
@@ -509,13 +516,14 @@ describe('sheetsApi input-range protection and error handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
     const clearBody = JSON.parse(String(fetchMock.mock.calls[2][1]?.body));
     expect(clearBody.ranges).toEqual([
-      'Transactions!A2:L',
+      'Transactions!A2:M',
       'Budgets!A2:D',
       'Recurring!A2:H',
       'Investment_Txns!A2:I',
       'Accounts!A2:G',
       'Merchant_Rules!A2:F',
       'Import_Log!A2:I',
+      `Budgets!E${2 + starter.budgets.length}:F`,
     ]);
     expect(clearBody.ranges.some((r: string) => r.includes('Holdings'))).toBe(false);
 
@@ -523,12 +531,13 @@ describe('sheetsApi input-range protection and error handling', () => {
     expect(updateBody.valueInputOption).toBe('USER_ENTERED');
     const updatedRanges = updateBody.data.map((d: { range: string }) => d.range);
     expect(updatedRanges).toEqual([
-      'Transactions!A2:L',
+      'Transactions!A2:M',
       'Budgets!A2:D',
       'Recurring!A2:H',
       'Investment_Txns!A2:I',
       'Accounts!A2:G',
       'Merchant_Rules!A2:F',
+      `Budgets!E2:F${1 + starter.budgets.length}`,
     ]);
     const budgetsPayload = updateBody.data.find(
       (d: { range: string }) => d.range === 'Budgets!A2:D',
@@ -830,5 +839,68 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
       v3WarnReport.issues.some((i) => i.tab === 'Settings' && i.code === 'INVALID_HEADER'),
     ).toBe(true);
   });
+
+  it('round-trips Transactions!M Subcategory & optional NetWorth_Log while keeping Schema v2 sheets score 100', () => {
+    const starter = createStarterSingaporeData();
+    starter.transactions[0] = {
+      ...starter.transactions[0],
+      subcategory: 'Monthly Base Salary',
+    };
+    const serialized = serializeAppDataToTabRows(starter);
+    expect(serialized.Transactions[0][12]).toBe('Monthly Base Salary');
+
+    const rawV3 = {
+      Transactions: [
+        [...TAB_HEADERS.Transactions],
+        ...serialized.Transactions.map((r) => r.map((c) => String(c))),
+      ],
+      Budgets: [
+        [...TAB_HEADERS.Budgets],
+        ...serialized.Budgets.map((r) => [...r.map((c) => String(c)), '0', '0']),
+      ],
+      Recurring: [
+        [...TAB_HEADERS.Recurring],
+        ...serialized.Recurring.map((r) => r.map((c) => String(c))),
+      ],
+      Investment_Txns: [
+        [...TAB_HEADERS.Investment_Txns],
+        ...serialized.Investment_Txns.map((r) => r.map((c) => String(c))),
+      ],
+      Holdings: [[...TAB_HEADERS.Holdings]],
+      Accounts: [
+        [...TAB_HEADERS.Accounts],
+        ...serialized.Accounts.map((r) => r.map((c) => String(c))),
+      ],
+      Merchant_Rules: [
+        [...TAB_HEADERS.Merchant_Rules],
+        ...serialized.Merchant_Rules.map((r) => r.map((c) => String(c))),
+      ],
+      Import_Log: [[...TAB_HEADERS.Import_Log]],
+      NetWorth_Log: [
+        [...V3_TAB_HEADERS.NetWorth_Log],
+        ['2025-12-31', '52120', '31800', '21400', '1080', 'backfill'],
+        ['2026-11-30', '67890', '40350', '28240', '700', 'auto'],
+      ],
+    };
+
+    const parsed = parseWorkbookRawTabs(rawV3);
+    expect(parsed.transactions[0].subcategory).toBe('Monthly Base Salary');
+    expect(parsed.netWorthLog).toHaveLength(2);
+    expect(parsed.netWorthLog?.[0].netWorthSgd).toBe(52120);
+
+    const nwCsv = exportTabCsv('NetWorth_Log', parsed);
+    expect(nwCsv).toContain('Date,NetWorth_SGD,CashSavings_SGD,Investments_SGD,Liabilities_SGD,Source');
+    expect(nwCsv).toContain('2025-12-31,52120,31800,21400,1080,backfill');
+
+    // Legacy 12-column Schema v2 Transactions header remains healthy (score 100)
+    const rawV2 = {
+      ...rawV3,
+      Transactions: rawV3.Transactions.map((r) => r.slice(0, 12)),
+    };
+    const v2Report = diagnoseWorkbook(rawV2, [...ALL_WORKBOOK_TABS]);
+    expect(v2Report.status).toBe('healthy');
+    expect(v2Report.score).toBe(100);
+  });
 });
+
 

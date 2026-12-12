@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
+import { isImportedTransaction } from '../services/categoryCatalog';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { Transaction, TransactionType } from '../types/finance';
@@ -26,6 +27,7 @@ export interface ActivityTabProps {
 }
 
 type TypeFilter = 'All' | TransactionType | 'Transfers';
+type SourceFilter = 'All' | 'Manual' | 'Imported';
 type ActivityScope = 'month' | 'all';
 
 function formatDateHeading(isoDate: string): string {
@@ -60,6 +62,7 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
   const [scope, setScope] = useState<ActivityScope>('month');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('All');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('All');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
   // Local modal fallbacks when App.tsx does not supply external handlers
@@ -103,23 +106,38 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
       } else if (typeFilter !== 'All' && txn.type !== typeFilter) {
         return false;
       }
+      if (sourceFilter !== 'All') {
+        const imported = isImportedTransaction(txn);
+        if (sourceFilter === 'Imported' && !imported) return false;
+        if (sourceFilter === 'Manual' && imported) return false;
+      }
       const catDisplay = unsanitizeDisplay(txn.category);
       if (categoryFilter !== 'ALL' && catDisplay !== categoryFilter) {
         return false;
       }
       if (q) {
         const noteDisplay = unsanitizeDisplay(txn.note);
+        const subDisplay = txn.subcategory
+          ? unsanitizeDisplay(txn.subcategory)
+          : '';
         const matchesCat = catDisplay.toLowerCase().includes(q);
+        const matchesSub = subDisplay.toLowerCase().includes(q);
         const matchesNote = noteDisplay.toLowerCase().includes(q);
         const matchesAcc = (txn.account ?? '').toLowerCase().includes(q);
         const matchesSrc = (txn.importSource ?? '').toLowerCase().includes(q);
-        if (!matchesCat && !matchesNote && !matchesAcc && !matchesSrc) {
+        if (
+          !matchesCat &&
+          !matchesSub &&
+          !matchesNote &&
+          !matchesAcc &&
+          !matchesSrc
+        ) {
           return false;
         }
       }
       return true;
     });
-  }, [scopedTransactions, typeFilter, categoryFilter, searchQuery]);
+  }, [scopedTransactions, typeFilter, sourceFilter, categoryFilter, searchQuery]);
 
   const groupedByDate = useMemo(() => {
     const map = new Map<string, Transaction[]>();
@@ -321,6 +339,29 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
                 })}
               </div>
 
+              <div
+                className="filter-pills-row"
+                role="group"
+                aria-label="Filter transactions by source"
+              >
+                {(['All', 'Manual', 'Imported'] as const).map((src) => {
+                  const active = sourceFilter === src;
+                  return (
+                    <button
+                      key={src}
+                      id={`filter-source-${src}`}
+                      type="button"
+                      className={`filter-pill-btn${active ? ' is-active' : ''}`}
+                      onClick={() => setSourceFilter(src)}
+                      aria-pressed={active}
+                      aria-label={`Show ${src.toLowerCase()} transactions`}
+                    >
+                      {src}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="field-group">
                 <label htmlFor="select-activity-category" className="sr-only">
                   Filter by category
@@ -417,6 +458,22 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
                               <div className="txn-row-info">
                                 <div className="txn-row-title-line">
                                   <span className="txn-category">{catDisplay}</span>
+                                  {txn.subcategory ? (
+                                    <span className="pill pill-neutral">
+                                      {unsanitizeDisplay(txn.subcategory)}
+                                    </span>
+                                  ) : null}
+                                  <span
+                                    className={
+                                      isImportedTransaction(txn)
+                                        ? 'pill pill-sky'
+                                        : 'pill pill-neutral'
+                                    }
+                                  >
+                                    {isImportedTransaction(txn)
+                                      ? 'Imported'
+                                      : 'Manual'}
+                                  </span>
                                   {isSavings ? (
                                     <span className="pill pill-sky">Savings</span>
                                   ) : null}

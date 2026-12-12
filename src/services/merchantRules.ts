@@ -20,7 +20,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
       pattern: 'INTERACTIVE BROKERS|IBKR|MOOMOO|SYFE|ENDOWUS|SAXO|TIGERS',
       category: 'ETF Investing',
       type: 'Savings',
-      entryStatus: 'Transfer',
+      entryStatus: 'Cleared',
       active: true,
     },
     {

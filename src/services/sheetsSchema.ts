@@ -37,7 +37,7 @@ export type OptionalV2TabName = (typeof OPTIONAL_V2_TABS)[number];
 export const ALL_WORKBOOK_TABS = [...REQUIRED_TABS, ...OPTIONAL_V2_TABS] as const;
 export type WorkbookTabName = (typeof ALL_WORKBOOK_TABS)[number];
 
-export const OPTIONAL_V3_TABS = ['Settings'] as const;
+export const OPTIONAL_V3_TABS = ['Settings', 'NetWorth_Log'] as const;
 export type OptionalV3TabName = (typeof OPTIONAL_V3_TABS)[number];
 
 export const ALL_WORKBOOK_V3_TABS = [
@@ -48,14 +48,24 @@ export type AnyWorkbookTabName = (typeof ALL_WORKBOOK_V3_TABS)[number];
 
 export const V3_TAB_HEADERS: Record<OptionalV3TabName, string[]> = {
   Settings: ['Key', 'Value', 'UpdatedAt'],
+  NetWorth_Log: [
+    'Date',
+    'NetWorth_SGD',
+    'CashSavings_SGD',
+    'Investments_SGD',
+    'Liabilities_SGD',
+    'Source',
+  ],
 };
 
 export const V3_TAB_FULL_RANGES: Record<OptionalV3TabName, string> = {
   Settings: 'A1:C',
+  NetWorth_Log: 'A1:F',
 };
 
 export const V3_INPUT_COLUMN_RANGES: Record<OptionalV3TabName, string> = {
   Settings: 'A2:C',
+  NetWorth_Log: 'A2:F',
 };
 
 export const EDITABLE_TABS = [
@@ -89,6 +99,7 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
     'ImportSource',
     'ExternalRef',
     'EntryStatus',
+    'Subcategory',
   ],
   Budgets: [
     'ID',
@@ -169,7 +180,7 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
 };
 
 export const INPUT_COLUMN_RANGES: Record<EditableTabName, string> = {
-  Transactions: 'A2:L',
+  Transactions: 'A2:M',
   Budgets: 'A2:D',
   Recurring: 'A2:H',
   Investment_Txns: 'A2:I',
@@ -183,7 +194,7 @@ export const V2_INPUT_COLUMN_RANGES: Record<EditableV2TabName, string> = {
 };
 
 export const TAB_FULL_RANGES: Record<WorkbookTabName, string> = {
-  Transactions: 'A1:L',
+  Transactions: 'A1:M',
   Budgets: 'A1:F',
   Recurring: 'A1:H',
   Investment_Txns: 'A1:I',
@@ -225,8 +236,8 @@ export function buildBudgetFormulaRow(
     sanitizeForSheetCell(b.category),
     b.bucket,
     b.monthlyLimitSgd,
-    `=SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B${rowNum}, Transactions!$C$2:$C, "<>Income", Transactions!$L$2:$L, "<>Transfer", Transactions!$L$2:$L, "<>Excluded", Transactions!$B$2:$B, ">="&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd"), Transactions!$B$2:$B, "<="&TEXT(EOMONTH(TODAY(),0),"yyyy-mm-dd"))`,
-    `=D${rowNum}-E${rowNum}`,
+    `=IF(B${rowNum}="","",SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B${rowNum}, Transactions!$C$2:$C, "<>Income", Transactions!$L$2:$L, "<>Transfer", Transactions!$L$2:$L, "<>Excluded", Transactions!$B$2:$B, ">="&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd"), Transactions!$B$2:$B, "<="&TEXT(EOMONTH(TODAY(),0),"yyyy-mm-dd")))`,
+    `=IF(B${rowNum}="","",D${rowNum}-E${rowNum})`,
   ];
 }
 
@@ -389,6 +400,7 @@ export function parseWorkbookRawTabs(
     const importSource = unsanitizeDisplay(getCell(row, 9));
     const externalRef = unsanitizeDisplay(getCell(row, 10));
     const rawEntryStatus = getCell(row, 11);
+    const subcategory = unsanitizeDisplay(getCell(row, 12));
 
     if (
       !id ||
@@ -411,6 +423,9 @@ export function parseWorkbookRawTabs(
       amountSgd,
       note: isFormulaErrorCell(note) ? '' : note,
     };
+    if (subcategory && !isFormulaErrorCell(subcategory)) {
+      txn.subcategory = subcategory;
+    }
     if (recurringId && !isFormulaErrorCell(recurringId)) {
       txn.recurringId = recurringId;
     }
@@ -765,6 +780,45 @@ export function parseWorkbookRawTabs(
     }
   }
 
+  // 10. Optional Schema v3 NetWorth_Log tab (Date | NetWorth_SGD | CashSavings_SGD | Investments_SGD | Liabilities_SGD | Source)
+  let netWorthLog: AppDataState['netWorthLog'];
+  const nwRows = rawTabs.NetWorth_Log ?? [];
+  if (nwRows.length > 1) {
+    const parsedLog: NonNullable<AppDataState['netWorthLog']> = [];
+    for (let i = 1; i < nwRows.length; i++) {
+      const row = nwRows[i];
+      if (!row || isBlankRow(row)) continue;
+      const date = getCell(row, 0);
+      const netWorthSgd = parseNumberCell(row[1]);
+      const cashAndSavingsSgd = parseNumberCell(row[2]);
+      const investmentsSgd = parseNumberCell(row[3]);
+      const liabilitiesSgd = parseNumberCell(row[4]);
+      const rawSource = getCell(row, 5).toLowerCase();
+      if (
+        !validateISODate(date) ||
+        !Number.isFinite(netWorthSgd) ||
+        !Number.isFinite(cashAndSavingsSgd) ||
+        !Number.isFinite(investmentsSgd) ||
+        !Number.isFinite(liabilitiesSgd)
+      ) {
+        continue;
+      }
+      const source =
+        rawSource === 'manual' || rawSource === 'backfill' ? rawSource : 'auto';
+      parsedLog.push({
+        date,
+        netWorthSgd,
+        cashAndSavingsSgd,
+        investmentsSgd,
+        liabilitiesSgd,
+        source,
+      });
+    }
+    if (parsedLog.length > 0) {
+      netWorthLog = parsedLog;
+    }
+  }
+
   return {
     transactions,
     budgets,
@@ -775,6 +829,7 @@ export function parseWorkbookRawTabs(
     merchantRules,
     importLogs,
     ...(settings ? { settings } : {}),
+    ...(netWorthLog ? { netWorthLog } : {}),
   };
 }
 
@@ -789,6 +844,19 @@ export function serializeSettingsRows(
       sanitizeForSheetCell(value),
       updatedAt,
     ]);
+}
+
+export function serializeNetWorthLogRows(
+  entries: NonNullable<AppDataState['netWorthLog']>,
+): (string | number)[][] {
+  return entries.map((entry) => [
+    entry.date,
+    entry.netWorthSgd,
+    entry.cashAndSavingsSgd,
+    entry.investmentsSgd,
+    entry.liabilitiesSgd,
+    sanitizeForSheetCell(entry.source),
+  ]);
 }
 
 export function serializeAppDataToTabRows(
@@ -808,6 +876,7 @@ export function serializeAppDataToTabRows(
       sanitizeForSheetCell(t.importSource ?? ''),
       sanitizeForSheetCell(t.externalRef ?? ''),
       t.entryStatus ?? 'Cleared',
+      sanitizeForSheetCell(t.subcategory ?? ''),
     ]),
     Budgets: data.budgets.map((b) => [
       b.id,

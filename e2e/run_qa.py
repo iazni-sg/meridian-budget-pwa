@@ -139,6 +139,17 @@ def main() -> int:
                 f"Cashflow value truncated on 390px mobile: {cell}"
             )
 
+        # Verify Stage 3 Net Worth deltas, segmented % bar & Monthly Cashflow bars + MoM delta
+        page.locator("#nw-delta-mom").wait_for(state="visible")
+        page.locator("#nw-delta-ytd").wait_for(state="visible")
+        assert page.locator(".networth-alloc-bar .nw-seg").count() >= 2, (
+            "Expected segmented Net Worth allocation bar segments"
+        )
+        assert page.locator(".cashflow-bars .cashflow-bar-row").count() == 3, (
+            "Expected 3 cashflow comparison bars (Income, Spent, Saved)"
+        )
+        page.locator("#cashflow-delta-mom").wait_for(state="visible")
+
         # Scenario 2: Stealth Mode toggle
         print("2/12 Verifying Stealth Mode privacy blur...")
         page.locator("#btn-stealth-toggle").click()
@@ -161,15 +172,21 @@ def main() -> int:
             state="visible"
         )
 
-        # Scenario 4: Quick-Add + Activity Search/Filter + Duplicate + Split + Month Picker
-        print("4/12 Verifying Quick-Add, Activity search padding, Split, Duplicate & Month Picker...")
+        # Scenario 4: Quick-Add + Subcategory + Template Cleanup auto-prompt + Activity Search/Source Filter + Duplicate + Split + Month Picker
+        print("4/12 Verifying Quick-Add, Subcategory, Template Cleanup, Activity filters, Split & Month Picker...")
         page.locator("#fab-quick-add").click()
         page.locator("#btn-txn-type-Expense").click()
         page.locator("#input-txn-amount").fill("45.50")
         page.locator("#select-txn-category").select_option("Groceries")
+        page.locator("#input-txn-subcategory").fill("Supermarket (NTUC / Cold Storage)")
         page.locator("#input-txn-date").fill("2026-12-11")
         page.locator("#input-txn-note").fill("QA Cold Storage run")
         page.locator("#btn-save-txn").click()
+
+        # First real user transaction triggers Starter Template Cleanup prompt once
+        page.locator("#modal-template-cleanup").wait_for(state="visible")
+        page.locator("#btn-dismiss-template-cleanup").click()
+        page.locator("#modal-template-cleanup").wait_for(state="hidden")
 
         page.locator("#nav-activity").click()
         page.locator("#input-activity-search").wait_for(state="visible")
@@ -181,10 +198,15 @@ def main() -> int:
         )
         assert pad_left >= 38, f"Search input paddingLeft too small: {pad_left}"
 
-        page.locator("#input-activity-search").fill("QA Cold Storage")
+        page.locator("#input-activity-search").fill("Supermarket")
         page.locator(".txn-note", has_text="QA Cold Storage run").first.wait_for(
             state="visible"
         )
+        page.locator("#filter-source-Manual").click()
+        page.locator(".txn-note", has_text="QA Cold Storage run").first.wait_for(
+            state="visible"
+        )
+        page.locator("#filter-source-All").click()
         page.locator("#input-activity-search").fill("")
 
         # Filter by Savings then back to All
@@ -261,23 +283,34 @@ def main() -> int:
         page.locator("#btn-save-investment").click()
         page.locator("#holding-row-NASDAQ-AAPL").wait_for(state="visible")
 
-        # Scenario 7: Net Worth Accounts CRUD
-        print("7/12 Verifying Net Worth Accounts CRUD...")
+        # Scenario 7: Net Worth Accounts CRUD + Usage Guide + Mobile Edit Flow
+        print("7/12 Verifying Net Worth Accounts CRUD, Usage Guide & Edit focus...")
         page.locator("#nav-overview").click()
         initial_nw = parse_sgd(page.locator(".networth-hero-amount").inner_text())
         page.locator("#btn-manage-accounts").click()
+        page.locator("#btn-toggle-accounts-guide").click()
+        page.locator("#accounts-usage-guide").wait_for(state="visible")
+        assert_no_overflow(page, "Accounts Guide mobile")
+        page.locator("#btn-toggle-accounts-guide").click()
+
         page.locator("#input-acc-name").fill("QA UOB Stash")
         page.locator("#select-acc-kind").select_option("Savings")
         page.locator("#input-acc-balance").fill("5000")
         page.locator("#input-acc-institution").fill("UOB")
         page.locator("#btn-save-account").click()
+
+        # Verify Edit populates form cleanly and closes without overflow
+        page.locator('[id^="btn-edit-acc-"]').first.click()
+        assert len(page.locator("#input-acc-name").input_value()) > 0
+        page.locator("#btn-cancel-acc-edit").click()
+        assert_no_overflow(page, "Accounts Modal mobile")
         page.locator("#btn-close-accounts-modal").click()
         updated_nw = parse_sgd(page.locator(".networth-hero-amount").inner_text())
         assert abs((updated_nw - initial_nw) - 5000.0) < 0.05, (
             f"Expected Net Worth +5000, got {initial_nw} -> {updated_nw}"
         )
 
-        # Scenario 8: Sheets Vault (URL validation, Sheet Doctor Clone, Snapshots, Export, Theme/Density)
+        # Scenario 8: Sheets Vault (URL validation, Sheet Doctor Clone, Snapshots, Cleanup, Export, Theme/Density)
         print("8/12 Verifying Sheets Vault, search, URL guard, Sheet Doctor Clone, Snapshots & Theme/Density...")
         page.locator("#nav-sheets").click()
         assert_no_overflow(page, "Sheets Vault mobile")
@@ -307,10 +340,18 @@ def main() -> int:
         page.locator("#btn-connect-sheet").click()
         page.get_by_text("Saved Sheet Switcher").wait_for(state="visible")
 
-        # Save manual golden snapshot before blank reset / corruption test
+        # Save manual golden snapshot before blank reset / cleanup / corruption test
         page.locator("#input-snapshot-label").fill("QA Golden State")
         page.locator("#btn-save-snapshot").click()
         page.locator(".snapshot-label", has_text="QA Golden State").first.wait_for(
+            state="visible"
+        )
+
+        # Manual Clean Starter Template action in Vault
+        page.locator("#btn-open-template-cleanup").click()
+        page.locator("#modal-template-cleanup").wait_for(state="visible")
+        page.locator("#btn-confirm-template-cleanup").click()
+        page.locator(".toast-text", has_text="Starter template entries cleaned").first.wait_for(
             state="visible"
         )
 

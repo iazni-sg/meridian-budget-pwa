@@ -80,6 +80,7 @@ export function SheetsVaultTab() {
     syncNow,
     upgradeSheetSchemaV2,
     runSheetDoctor,
+    openTemplateCleanup,
     saveSnapshot,
     restoreSnapshot,
     deleteSnapshot,
@@ -827,6 +828,16 @@ export function SheetsVaultTab() {
             >
               <Landmark size={16} aria-hidden="true" />
               <span>Import Bank PDF / CSV</span>
+            </button>
+            <button
+              type="button"
+              id="btn-open-template-cleanup"
+              className="btn btn-secondary btn-compact"
+              aria-label="Clean starter template sample entries"
+              onClick={openTemplateCleanup}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              <span>Clean Starter Template</span>
             </button>
           </div>
 

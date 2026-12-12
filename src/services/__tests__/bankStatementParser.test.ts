@@ -92,7 +92,8 @@ describe('bankStatementParser', () => {
     expect(res.rows[3]).toMatchObject({
       date: '2026-11-20',
       direction: 'debit',
-      entryStatus: 'Transfer',
+      type: 'Savings',
+      entryStatus: 'Cleared',
       category: 'ETF Investing',
     });
 

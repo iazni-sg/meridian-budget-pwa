@@ -9,13 +9,23 @@ import { QuickAddModal, type SplitPrefillData } from './components/QuickAddModal
 import { RecurringTab } from './components/RecurringTab';
 import { SheetsVaultTab } from './components/SheetsVaultTab';
 import { SplitTransactionModal } from './components/SplitTransactionModal';
+import { TemplateCleanupModal } from './components/TemplateCleanupModal';
 import { Toast } from './components/Toast';
 import { TopBar } from './components/TopBar';
 import { useFinance } from './store/financeStore';
 import type { Transaction } from './types/finance';
 
 export function App() {
-  const { activeTab, stealthMode, layoutMode, locked } = useFinance();
+  const {
+    activeTab,
+    stealthMode,
+    layoutMode,
+    locked,
+    templateCleanupOpen,
+    templateCleanupSummary,
+    applyTemplateCleanup,
+    closeTemplateCleanup,
+  } = useFinance();
   const [globalQuickAddOpen, setGlobalQuickAddOpen] = useState(false);
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
   const [globalSplitOpen, setGlobalSplitOpen] = useState(false);
@@ -74,6 +84,13 @@ export function App() {
         />
 
         <LayoutEditorModal />
+
+        <TemplateCleanupModal
+          isOpen={templateCleanupOpen}
+          summary={templateCleanupSummary}
+          onConfirm={applyTemplateCleanup}
+          onClose={closeTemplateCleanup}
+        />
 
         <PinLockScreen />
       </div>

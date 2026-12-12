@@ -13,12 +13,18 @@ import {
   computeMonthlyRecurringTotal,
   computeMonthlySummary,
   computeNetWorth,
+  deriveInitialActiveMonth,
   formatCurrency,
   formatMonthLabel,
   getCurrentYearMonth,
   getMonthTransactions,
   shiftYearMonth,
 } from '../calculations';
+import {
+  computeNetWorthDeltas,
+  computeNetWorthSegments,
+  upsertDailyNetWorthSnapshot,
+} from '../../services/netWorthHistory';
 
 describe('date and month helpers', () => {
   it('returns current year-month in YYYY-MM format', () => {
@@ -379,3 +385,59 @@ describe('computeNetWorth and formatCurrency', () => {
     expect(formatCurrency(1250000, 'USD', { compact: true })).toBe('$1.25M');
   });
 });
+
+describe('Stage 3 integrity fixes, Net Worth deltas & initial month detection', () => {
+  it('rolls unbudgeted cleared expenses into Wants bucket and reconciles 50/30/20', () => {
+    const budgets: BudgetCategory[] = [
+      { id: 'b-hdb', category: 'HDB / Rent', bucket: 'Needs', monthlyLimitSgd: 1800 },
+      { id: 'b-food', category: 'Hawker & Dining', bucket: 'Wants', monthlyLimitSgd: 400 },
+    ];
+    const txns: Transaction[] = [
+      { id: 't1', date: '2026-11-01', type: 'Income', category: 'Salary', amountSgd: 5000, note: 'Pay' },
+      { id: 't2', date: '2026-11-02', type: 'Expense', category: 'HDB / Rent', amountSgd: 1800, note: 'Rent' },
+      { id: 't3', date: '2026-11-10', type: 'Expense', category: 'Gift Shop', amountSgd: 150, note: 'Unbudgeted spend' },
+    ];
+    const summary = computeMonthlySummary(txns, budgets, '2026-11');
+    expect(summary.totalExpensesSgd).toBe(1950);
+    expect(summary.unbudgetedSpentSgd).toBe(150);
+    const wants = summary.buckets.find((b) => b.bucket === 'Wants')!;
+    expect(wants.actualSgd).toBe(150);
+  });
+
+  it('prefers real Income+Spend month over leftover starter demo transactions in deriveInitialActiveMonth', () => {
+    const mixed: Transaction[] = [
+      { id: 'txn-dec-01', date: '2026-12-01', type: 'Income', category: 'Salary', amountSgd: 6500, note: 'Demo' },
+      { id: 'real-1', date: '2026-11-04', type: 'Income', category: 'Salary', amountSgd: 5200, note: 'Real salary' },
+      { id: 'real-2', date: '2026-11-15', type: 'Expense', category: 'Groceries', amountSgd: 210, note: 'Real grocery' },
+    ];
+    expect(deriveInitialActiveMonth(mixed)).toBe('2026-11');
+  });
+
+  it('computes Net Worth MoM/YTD deltas, allocation segments, and deduplicates daily checkpoints', () => {
+    const log = [
+      { date: '2025-12-31', netWorthSgd: 50000, cashAndSavingsSgd: 30000, investmentsSgd: 21000, liabilitiesSgd: 1000, source: 'backfill' as const },
+      { date: '2026-11-30', netWorthSgd: 61500, cashAndSavingsSgd: 35000, investmentsSgd: 27000, liabilitiesSgd: 500, source: 'backfill' as const },
+    ];
+    const deltas = computeNetWorthDeltas(62350, log, '2026-12-12');
+    expect(deltas.lastMonthDeltaSgd).toBe(850);
+    expect(deltas.ytdDeltaSgd).toBe(12350);
+
+    const summary = computeNetWorth(
+      [
+        { id: 'a1', name: 'Bank', kind: 'Cash', balanceSgd: 40000, institution: 'DBS', updatedAt: '2026-12-12' },
+        { id: 'a2', name: 'Card', kind: 'CreditCard', balanceSgd: 10000, institution: 'Citi', updatedAt: '2026-12-12' },
+      ],
+      50000,
+    );
+    const segs = computeNetWorthSegments(summary);
+    expect(segs.cashPct).toBeCloseTo(40, 5);
+    expect(segs.investmentsPct).toBeCloseTo(50, 5);
+    expect(segs.liabilitiesPct).toBeCloseTo(10, 5);
+
+    const updatedLog = upsertDailyNetWorthSnapshot(log, summary, '2026-12-12', 'auto');
+    const updatedSameDay = upsertDailyNetWorthSnapshot(updatedLog, { ...summary, netWorthSgd: 81000 }, '2026-12-12', 'auto');
+    expect(updatedSameDay.filter((e) => e.date === '2026-12-12')).toHaveLength(1);
+    expect(updatedSameDay.find((e) => e.date === '2026-12-12')?.netWorthSgd).toBe(81000);
+  });
+});
+

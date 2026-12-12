@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: Stage 2 Complete
-LAST_COMPLETED_STAGE: Stage 2
-NEXT_STAGE: Stage 3
-RESUME_FROM: Stage 3 (see docs/EXECUTION_PLAN.md#stage-3)
+CURRENT_STAGE: Stage 3 Complete
+LAST_COMPLETED_STAGE: Stage 3
+NEXT_STAGE: Stage 4
+RESUME_FROM: Stage 4 (see docs/EXECUTION_PLAN.md#stage-4)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -60,3 +60,24 @@ READONLY_USER_SHEET_ENFORCED: true
   - Playwright `e2e/run_qa.py`: 12/12 scenarios passed on 390×844 / 820×1180 / 1440×900 (verified centre nav slot 2 hero position, zero FAB/nav overlap, LayoutEditor hide/reorder/reset persistence, 0 console errors, 0 horizontal overflow).
   - PII grep audit: `PII_CLEAN`.
 - **Next Action:** Execute Stage 3 (Net Worth segmented % bar & MoM/YTD deltas, Monthly Cashflow bar chart, broker savings & unbudgeted roll-up integrity fixes, `Budgets!E:F` blank guard, Accounts Modal 390px fix + Usage Guide, Template Cleanup modal, Category→Subcategory catalog & Manual/Imported source filters).
+
+---
+
+## Stage 3 — Overview Charts, Integrity Fixes, Accounts Guide, Cleanup & Subcategories
+- **Timestamp:** 2026-12-12T07:20:20Z
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - Data & formula fixes: marked `rule-transfer-broker` (`INTERACTIVE BROKERS|IBKR|...`) as `Cleared` `Savings`, rolled unbudgeted `Cleared` expenses into `Wants` (`unbudgetedSpentSgd`), added smart `deriveInitialActiveMonth` preferring real non-starter months, guarded `Budgets!E:F` formulas with `=IF(B${r}="","",...)`, and cleared trailing unused `Budgets!E:F` cells on sync.
+  - Created `src/services/netWorthHistory.ts` & optional `NetWorth_Log` Schema v3 tab; upgraded `NetWorthCard.tsx` with coloured segmented `%` allocation bar and green/red Last Month & YTD `S$` deltas; added Monthly Cashflow comparison bar chart + MoM delta pill in `OverviewTab.tsx`.
+  - Fixed `AccountsModal.tsx` `390px` row wrapping, added `formRef` scroll-to-edit focus, embedded collapsible Accounts/Credit Card/Travel/Salary usage guide, and published `docs/ACCOUNTS_GUIDE.md`.
+  - Created `src/services/templateCleanup.ts` & `src/components/TemplateCleanupModal.tsx` with one-time auto-prompt after first real entry/import plus manual `#btn-open-template-cleanup` trigger in Vault (keeping 50/30/20 budgets intact).
+  - Created `src/services/categoryCatalog.ts` Singapore Category→Subcategory taxonomy, extended `Transactions` with optional col `M` (`Subcategory`) while preserving Schema v1/v2 health score 100 compatibility, added Quick-Add Subcategory picker/chips, and added `All | Manual | Imported` filters & source badges in `ActivityTab.tsx`.
+- **Verification Gate Results:**
+  - `npx tsc --noEmit`: 0 errors
+  - `npx oxlint`: 0 warnings, 0 errors (56 files)
+  - `npx vitest run`: 5 test files, 82/82 passed
+  - `npx vite build`: PASS (`dist/` + Workbox SW built cleanly)
+  - `npm run security:check -- --strict`: PASS (0 critical, 0 high, 0 medium; 501 packages audited; 0 KEV matches)
+  - Playwright `e2e/run_qa.py`: 12/12 scenarios passed on 390×844 / 820×1180 / 1440×900 (0 console errors, 0 page errors, 0 horizontal overflow)
+  - PII grep audit: `PII_CLEAN`.
+- **Next Action:** Execute Stage 4 (BankImportModal 390px layout fix + Mass CSV export + Check-MCC link, Recurring Income `Recurring!I` Salary support, and deduplicated `recurringDetector.ts`).

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,7 +13,13 @@ import { unsanitizeDisplay } from '../security/sanitize';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { BudgetBucket, BudgetCategory } from '../types/finance';
-import { formatCurrency, formatMonthLabel } from '../utils/calculations';
+import {
+  computeMonthlySummary,
+  formatCurrency,
+  formatMonthLabel,
+  getMonthTransactions,
+  shiftYearMonth,
+} from '../utils/calculations';
 import AccountsModal from './AccountsModal';
 import CategoryModal from './CategoryModal';
 import NetWorthCard from './NetWorthCard';
@@ -111,6 +117,30 @@ export function OverviewTab({
       setQuickAddOpen(true);
     }
   };
+
+  const priorMonthSummary = useMemo(() => {
+    const prevYm = shiftYearMonth(activeMonth, -1);
+    const hasPrevActivity = getMonthTransactions(data.transactions, prevYm).some(
+      (t) => t.entryStatus !== 'Transfer' && t.entryStatus !== 'Excluded',
+    );
+    if (!hasPrevActivity) return null;
+    return computeMonthlySummary(data.transactions, data.budgets, prevYm);
+  }, [activeMonth, data.transactions, data.budgets]);
+
+  const cashflowDeltaSgd = priorMonthSummary
+    ? Number(
+        (
+          monthlySummary.netCashflowSgd - priorMonthSummary.netCashflowSgd
+        ).toFixed(2),
+      )
+    : null;
+
+  const cashflowBarMax = Math.max(
+    1,
+    monthlySummary.totalIncomeSgd,
+    monthlySummary.totalExpensesSgd,
+    monthlySummary.totalSavingsSgd,
+  );
 
   const savingsRateClass =
     monthlySummary.savingsRatePct >= 20
@@ -309,18 +339,82 @@ export function OverviewTab({
                   </div>
                 </div>
 
+                <div className="cashflow-bars" aria-label="Cashflow bar comparison">
+                  {[
+                    {
+                      id: 'income',
+                      label: 'Income',
+                      value: monthlySummary.totalIncomeSgd,
+                      cls: 'is-income',
+                    },
+                    {
+                      id: 'spent',
+                      label: 'Spent',
+                      value: monthlySummary.totalExpensesSgd,
+                      cls: 'is-spent',
+                    },
+                    {
+                      id: 'saved',
+                      label: 'Saved',
+                      value: monthlySummary.totalSavingsSgd,
+                      cls: 'is-saved',
+                    },
+                  ].map((bar) => (
+                    <div key={bar.id} className="cashflow-bar-row">
+                      <span className="cashflow-bar-label">{bar.label}</span>
+                      <div className="cashflow-bar-track">
+                        <div
+                          className={`cashflow-bar-fill ${bar.cls}`}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              (Math.max(0, bar.value) / cashflowBarMax) * 100,
+                            ).toFixed(1)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
                 <div className="cashflow-footer">
                   <span>Unallocated Cashflow</span>
-                  <span
-                    className={`tabular-num stealth-value ${
-                      monthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
-                    }`}
-                  >
-                    {formatCurrency(monthlySummary.netCashflowSgd, 'SGD', {
-                      signed: true,
-                    })}
-                  </span>
+                  <div className="cashflow-footer-right">
+                    {cashflowDeltaSgd !== null ? (
+                      <span
+                        id="cashflow-delta-mom"
+                        className={`nw-delta-chip tabular-num ${
+                          cashflowDeltaSgd >= 0 ? 'is-pos' : 'is-neg'
+                        }`}
+                      >
+                        <span className="stealth-value">
+                          {formatCurrency(cashflowDeltaSgd, 'SGD', {
+                            signed: true,
+                          })}
+                        </span>
+                        <span> vs last mo</span>
+                      </span>
+                    ) : null}
+                    <span
+                      className={`tabular-num stealth-value ${
+                        monthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
+                      }`}
+                    >
+                      {formatCurrency(monthlySummary.netCashflowSgd, 'SGD', {
+                        signed: true,
+                      })}
+                    </span>
+                  </div>
                 </div>
+                {(monthlySummary.unbudgetedSpentSgd ?? 0) > 0 ? (
+                  <p className="cashflow-unbudgeted-note">
+                    Includes{' '}
+                    <span className="tabular-num stealth-value">
+                      {formatCurrency(monthlySummary.unbudgetedSpentSgd ?? 0)}
+                    </span>{' '}
+                    unbudgeted spend counted in Wants.
+                  </p>
+                ) : null}
               </section>
             </div>
           );

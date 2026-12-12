@@ -145,6 +145,51 @@ export function getMonthTransactions(txns: Transaction[], yearMonth: string): Tr
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
+export function deriveInitialActiveMonth(txns: Transaction[]): string {
+  const validMonths = new Set<string>();
+  const realMonths = new Set<string>();
+  const richRealMonths = new Map<string, { hasIncome: boolean; hasSpend: boolean }>();
+
+  for (const txn of txns) {
+    if (typeof txn.date !== 'string' || !/^\d{4}-\d{2}/.test(txn.date)) continue;
+    const ym = txn.date.slice(0, 7);
+    validMonths.add(ym);
+
+    if (txn.entryStatus === 'Transfer' || txn.entryStatus === 'Excluded') {
+      continue;
+    }
+
+    const isStarterDemo = /^txn-(?:dec|nov)-\d+/i.test(txn.id);
+    if (!isStarterDemo) {
+      realMonths.add(ym);
+      const flags = richRealMonths.get(ym) ?? { hasIncome: false, hasSpend: false };
+      if (txn.type === 'Income') flags.hasIncome = true;
+      if (txn.type === 'Expense' || txn.type === 'Savings') flags.hasSpend = true;
+      richRealMonths.set(ym, flags);
+    }
+  }
+
+  const richSorted = Array.from(richRealMonths.entries())
+    .filter(([, f]) => f.hasIncome && f.hasSpend)
+    .map(([ym]) => ym)
+    .sort();
+  if (richSorted.length > 0) {
+    return richSorted[richSorted.length - 1];
+  }
+
+  const realSorted = Array.from(realMonths).sort();
+  if (realSorted.length > 0) {
+    return realSorted[realSorted.length - 1];
+  }
+
+  if (validMonths.size > 0) {
+    const allSorted = Array.from(validMonths).sort();
+    return allSorted[allSorted.length - 1];
+  }
+
+  return getCurrentYearMonth();
+}
+
 export function computeMonthlySummary(
   txns: Transaction[],
   budgets: BudgetCategory[],
@@ -155,6 +200,7 @@ export function computeMonthlySummary(
   let totalIncomeSgd = 0;
   let totalExpensesSgd = 0;
   let totalSavingsSgd = 0;
+  let unbudgetedSpentSgd = 0;
 
   const budgetByCategoryKey = new Map<string, BudgetCategory>();
   for (const b of budgets) {
@@ -196,6 +242,9 @@ export function computeMonthlySummary(
       bucketActual[matchedBudget.bucket] += amount;
     } else if (txn.type === 'Savings') {
       bucketActual.Savings += amount;
+    } else if (txn.type === 'Expense') {
+      bucketActual.Wants += amount;
+      unbudgetedSpentSgd += amount;
     }
   }
 
@@ -264,6 +313,7 @@ export function computeMonthlySummary(
     totalIncomeSgd,
     totalExpensesSgd,
     totalSavingsSgd,
+    unbudgetedSpentSgd,
     netCashflowSgd,
     savingsRatePct,
     buckets,

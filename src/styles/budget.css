@@ -1245,3 +1245,261 @@
   min-height: 38px;
 }
 
+/* Stage 3: Net Worth Deltas & Segmented Allocation Bar */
+.networth-deltas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nw-delta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--border-subtle);
+}
+
+.nw-delta-chip.is-pos {
+  background-color: var(--accent-emerald-dim);
+  color: var(--accent-emerald);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.nw-delta-chip.is-neg {
+  background-color: var(--accent-coral-dim);
+  color: var(--accent-coral);
+  border-color: rgba(244, 63, 94, 0.3);
+}
+
+.networth-alloc-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.networth-alloc-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background-color: var(--bg-elevated);
+  gap: 2px;
+}
+
+.nw-seg {
+  height: 100%;
+  min-width: 4px;
+  transition: width 0.25s ease;
+}
+
+.nw-seg-cash {
+  background-color: var(--accent-emerald);
+}
+
+.nw-seg-invest {
+  background-color: var(--accent-sky);
+}
+
+.nw-seg-debt {
+  background-color: var(--accent-coral);
+}
+
+.networth-alloc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.nw-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.nw-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+/* Stage 3: Monthly Cashflow Comparison Bars */
+.cashflow-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.cashflow-bar-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.cashflow-bar-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cashflow-bar-track {
+  height: 8px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.cashflow-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 0.25s ease;
+}
+
+.cashflow-bar-fill.is-income {
+  background-color: var(--accent-emerald);
+}
+
+.cashflow-bar-fill.is-spent {
+  background-color: var(--accent-coral);
+}
+
+.cashflow-bar-fill.is-saved {
+  background-color: var(--accent-sky);
+}
+
+.cashflow-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cashflow-unbudgeted-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* Stage 3: Accounts 390px Wrap & Usage Guide */
+.accounts-guide-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.accounts-guide-box strong {
+  color: var(--text-primary);
+}
+
+.accounts-guide-box ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.account-item-row {
+  flex-wrap: wrap;
+}
+
+.account-item-row.is-editing {
+  border-color: var(--accent-emerald);
+  background-color: var(--bg-interactive);
+}
+
+.account-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.account-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Stage 3: Template Cleanup Checklist & Subcategory Chips */
+.cleanup-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cleanup-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+
+.cleanup-check-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.cleanup-check-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.82rem;
+}
+
+.cleanup-check-copy span {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.quick-subcat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pill-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.pill-btn.is-active {
+  background-color: var(--accent-sky-dim);
+  color: var(--accent-sky);
+  border-color: var(--accent-sky);
+}
+
+

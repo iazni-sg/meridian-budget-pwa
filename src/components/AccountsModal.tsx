@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { AlertCircle, Pencil, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { AlertCircle, HelpCircle, Pencil, Trash2, X } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
 import { validateNonNegativeNumber } from '../security/validation';
 import { useFinance } from '../store/financeStore';
@@ -30,12 +30,16 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
   const { data, addAccount, updateAccount, deleteAccount, pushToast } =
     useFinance();
 
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<AccountKind>('Cash');
   const [balanceInput, setBalanceInput] = useState('');
   const [institution, setInstitution] = useState('');
   const [note, setNote] = useState('');
+  const [showGuide, setShowGuide] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const resetForm = () => {
@@ -66,6 +70,10 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
     setInstitution(unsanitizeDisplay(acc.institution));
     setNote(unsanitizeDisplay(acc.note ?? ''));
     setError(null);
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      nameInputRef.current?.focus();
+    });
   };
 
   const handleDelete = (acc: AccountItem) => {
@@ -134,9 +142,21 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
     >
       <div className="modal-sheet">
         <div className="modal-header">
-          <h2 id="accounts-modal-title" className="modal-title">
-            Manage Accounts
-          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h2 id="accounts-modal-title" className="modal-title">
+              Manage Accounts
+            </h2>
+            <button
+              id="btn-toggle-accounts-guide"
+              type="button"
+              className="btn btn-secondary btn-compact"
+              onClick={() => setShowGuide((prev) => !prev)}
+              aria-expanded={showGuide}
+            >
+              <HelpCircle size={14} aria-hidden="true" />
+              <span>{showGuide ? 'Hide Guide' : 'How it works'}</span>
+            </button>
+          </div>
           <button
             id="btn-close-accounts-modal"
             type="button"
@@ -147,6 +167,32 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
             <X size={20} aria-hidden="true" />
           </button>
         </div>
+
+        {showGuide ? (
+          <div id="accounts-usage-guide" className="accounts-guide-box">
+            <strong>How to organize Accounts &amp; Salary</strong>
+            <ul>
+              <li>
+                <strong>Bank Accounts (Cash / Savings):</strong> Add checking, salary, or
+                high-yield accounts (DBS Multiplier, OCBC 360, UOB One).
+              </li>
+              <li>
+                <strong>Credit Cards (CreditCard):</strong> Enter your current unpaid card
+                balance as a positive amount — Meridian subtracts it from Net Worth automatically.
+              </li>
+              <li>
+                <strong>Travel &amp; Sinking Funds:</strong> Create a dedicated{' '}
+                <em>Savings</em> account (e.g., &ldquo;Trip Pot&rdquo;) or log overseas spending
+                under the <em>Holiday Trips</em> category.
+              </li>
+              <li>
+                <strong>Monthly Salary:</strong> Log Salary via <strong>+ Quick Add → Income</strong>{' '}
+                or schedule it under the <strong>Recurring</strong> tab so cashflow stays separate
+                from bank balances.
+              </li>
+            </ul>
+          </div>
+        ) : null}
 
         <div className="accounts-list" aria-label="Linked accounts list">
           {data.accounts.length === 0 ? (
@@ -159,8 +205,12 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
               const displayInst = unsanitizeDisplay(acc.institution);
               const displayNote = unsanitizeDisplay(acc.note ?? '');
               const isDebt = acc.kind === 'Debt' || acc.kind === 'CreditCard';
+              const isBeingEdited = editingId === acc.id;
               return (
-                <div key={acc.id} className="account-item-row">
+                <div
+                  key={acc.id}
+                  className={`account-item-row${isBeingEdited ? ' is-editing' : ''}`}
+                >
                   <div className="account-item-info">
                     <div className="account-item-title-row">
                       <span className="account-item-name">{displayName}</span>
@@ -185,27 +235,29 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                         : formatCurrency(acc.balanceSgd)}
                     </span>
 
-                    <button
-                      id={`btn-edit-acc-${acc.id}`}
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => startEdit(acc)}
-                      aria-label={`Edit account ${displayName}`}
-                      title="Edit account"
-                    >
-                      <Pencil size={15} aria-hidden="true" />
-                    </button>
+                    <div className="account-item-actions">
+                      <button
+                        id={`btn-edit-acc-${acc.id}`}
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => startEdit(acc)}
+                        aria-label={`Edit account ${displayName}`}
+                        title="Edit account"
+                      >
+                        <Pencil size={15} aria-hidden="true" />
+                      </button>
 
-                    <button
-                      id={`btn-del-acc-${acc.id}`}
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => handleDelete(acc)}
-                      aria-label={`Delete account ${displayName}`}
-                      title="Delete account"
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
+                      <button
+                        id={`btn-del-acc-${acc.id}`}
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => handleDelete(acc)}
+                        aria-label={`Delete account ${displayName}`}
+                        title="Delete account"
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -215,7 +267,7 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
 
         <hr className="modal-section-divider" />
 
-        <form onSubmit={handleSubmit} className="tab-stack" noValidate>
+        <form ref={formRef} onSubmit={handleSubmit} className="tab-stack" noValidate>
           <h3 className="section-heading">
             {editingId ? 'Edit Account' : 'Add Account'}
           </h3>
@@ -233,6 +285,7 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                 Account Name
               </label>
               <input
+                ref={nameInputRef}
                 id="input-acc-name"
                 type="text"
                 className="field-input"

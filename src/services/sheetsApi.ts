@@ -9,6 +9,7 @@ import {
   OPTIONAL_V2_TABS,
   parseWorkbookRawTabs,
   serializeAppDataToTabRows,
+  serializeNetWorthLogRows,
   serializeSettingsRows,
   TAB_FULL_RANGES,
   TAB_HEADERS,
@@ -413,9 +414,73 @@ export async function syncOptionalSettingsTab(
 }
 
 /**
- * Non-destructively upgrades an existing Schema v1 workbook to Schema v2:
- * adds missing Merchant_Rules / Import_Log tabs, extends Transactions!A1:L1 header,
- * and upgrades Budgets SUMIFS formulas to exclude Transfer & Excluded entries.
+ * Lazily ensures the optional Schema v3 NetWorth_Log tab exists and persists
+ * chronological Net Worth checkpoints without altering existing v1/v2 workbook tabs.
+ */
+export async function syncOptionalNetWorthLogTab(
+  spreadsheetId: string,
+  token: string,
+  entries: NonNullable<AppDataState['netWorthLog']>,
+): Promise<void> {
+  const rows = serializeNetWorthLogRows(entries);
+  if (rows.length === 0) return;
+
+  const id = resolveSpreadsheetId(spreadsheetId);
+  const base = `${SHEETS_API_BASE}/${encodeURIComponent(id)}`;
+
+  const meta = await sheetsFetch<SpreadsheetMetadataResponse>(
+    `${base}?fields=sheets.properties(sheetId,title)`,
+    token,
+    { method: 'GET' },
+  );
+  const existingTitles = new Set(
+    (meta.sheets ?? []).map((s) => s.properties?.title ?? '').filter(Boolean),
+  );
+
+  if (!existingTitles.has('NetWorth_Log')) {
+    await sheetsFetch(`${base}:batchUpdate`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            addSheet: {
+              properties: {
+                title: 'NetWorth_Log',
+                gridProperties: { frozenRowCount: 1 },
+              },
+            },
+          },
+        ],
+      }),
+    });
+  }
+
+  await sheetsFetch(`${base}/values:batchClear`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      ranges: [`NetWorth_Log!${V3_INPUT_COLUMN_RANGES.NetWorth_Log}`],
+    }),
+  });
+
+  await sheetsFetch(`${base}/values:batchUpdate`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      valueInputOption: 'USER_ENTERED',
+      data: [
+        {
+          range: 'NetWorth_Log!A1',
+          majorDimension: 'ROWS',
+          values: [[...V3_TAB_HEADERS.NetWorth_Log], ...rows],
+        },
+      ],
+    }),
+  });
+}
+
+/**
+ * Non-destructively upgrades an existing Schema v1 workbook to Schema v2/v3:
+ * adds missing Merchant_Rules / Import_Log tabs, extends Transactions!A1:M1 header,
+ * and upgrades Budgets SUMIFS formulas to guard blank rows and exclude Transfer & Excluded entries.
  */
 export async function ensureSchemaV2(
   spreadsheetId: string,
@@ -455,7 +520,7 @@ export async function ensureSchemaV2(
     majorDimension: 'ROWS',
     valueRenderOption: 'FORMULA',
   });
-  checkParams.append('ranges', 'Transactions!A1:L1');
+  checkParams.append('ranges', 'Transactions!A1:M1');
   if (existingTitles.has('Budgets') && budgets.length > 0) {
     checkParams.append('ranges', 'Budgets!E2:E2');
   }
@@ -473,7 +538,7 @@ export async function ensureSchemaV2(
   const needsBudgetFormulaUpgrade =
     existingTitles.has('Budgets') &&
     budgets.length > 0 &&
-    !budgetFormulaCell.includes('Transfer');
+    (!budgetFormulaCell.includes('Transfer') || !budgetFormulaCell.includes('IF(B2=""'));
 
   const headerAndFormulaUpdates: Array<{
     range: string;
@@ -534,10 +599,11 @@ export async function syncAllInputTabs(
 
   await ensureSchemaV2(id, token, data.budgets);
 
-  // Clear ONLY input column ranges (never Budgets!E:F and never Holdings)
-  const clearRanges = EDITABLE_V2_TABS.map(
-    (tab) => `${tab}!${V2_INPUT_COLUMN_RANGES[tab]}`,
-  );
+  // Clear input column ranges plus trailing unused Budgets!E:F formula rows
+  const clearRanges: string[] = [
+    ...EDITABLE_V2_TABS.map((tab) => `${tab}!${V2_INPUT_COLUMN_RANGES[tab]}`),
+    `Budgets!E${2 + data.budgets.length}:F`,
+  ];
 
   await sheetsFetch(`${base}/values:batchClear`, token, {
     method: 'POST',
@@ -560,6 +626,17 @@ export async function syncAllInputTabs(
         values: rows,
       });
     }
+  }
+
+  if (data.budgets.length > 0) {
+    updates.push({
+      range: `Budgets!E2:F${1 + data.budgets.length}`,
+      majorDimension: 'ROWS',
+      values: data.budgets.map((b, idx) => {
+        const row = buildBudgetFormulaRow(idx + 2, b);
+        return [row[4], row[5]];
+      }),
+    });
   }
 
   if (updates.length > 0) {

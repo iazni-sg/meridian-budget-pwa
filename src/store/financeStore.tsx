@@ -50,8 +50,15 @@ import {
   ensureSchemaV2,
   fetchWorkbook,
   syncAllInputTabs,
+  syncOptionalNetWorthLogTab,
   syncOptionalSettingsTab,
 } from '../services/sheetsApi';
+import {
+  detectStarterDemoItems,
+  type StarterDemoSummary,
+  type TemplateCleanupSelection,
+} from '../services/templateCleanup';
+import { upsertDailyNetWorthSnapshot } from '../services/netWorthHistory';
 import {
   createDefaultLayoutConfig,
   parseLayoutConfigJson,
@@ -106,6 +113,7 @@ import {
   computeMonthlyRecurringTotal,
   computeMonthlySummary,
   computeNetWorth,
+  deriveInitialActiveMonth as deriveInitialMonthFromTxns,
   getCurrentYearMonth,
   getMonthTransactions,
   shiftYearMonth,
@@ -125,6 +133,7 @@ interface StoredAppPrefs {
   savedSheets: SheetRecord[];
   activeMonth: string;
   autoSyncOnImport: boolean;
+  templateCleanupPrompted?: boolean;
 }
 
 interface DoctorRawTabsContext {
@@ -151,6 +160,8 @@ export interface FinanceContextValue {
   densityMode: DensityMode;
   userLayoutConfig: UserLayoutConfig;
   layoutEditorOpen: boolean;
+  templateCleanupOpen: boolean;
+  templateCleanupSummary: StarterDemoSummary;
   syncStatus: SyncStatus;
   autoSyncOnImport: boolean;
   needsGoogleReconnect: boolean;
@@ -188,6 +199,9 @@ export interface FinanceContextValue {
   resetUserLayoutConfig: () => void;
   openLayoutEditor: () => void;
   closeLayoutEditor: () => void;
+  openTemplateCleanup: () => void;
+  closeTemplateCleanup: () => void;
+  applyTemplateCleanup: (selection: TemplateCleanupSelection) => void;
   dismissReconnectBanner: () => void;
   dismissLegacyUpgradePrompt: () => void;
   dismissToast: (id: string) => void;
@@ -317,22 +331,13 @@ function normalizeLoadedAppData(raw: AppDataState): AppDataState {
         ? raw.merchantRules
         : createDefaultSingaporeMerchantRules(),
     importLogs: Array.isArray(raw.importLogs) ? raw.importLogs : [],
+    ...(raw.settings ? { settings: raw.settings } : {}),
+    ...(Array.isArray(raw.netWorthLog) ? { netWorthLog: raw.netWorthLog } : {}),
   };
 }
 
 function deriveInitialActiveMonth(data: AppDataState): string {
-  const currentYm = getCurrentYearMonth();
-  if (data.transactions.some((t) => t.date.startsWith(currentYm))) {
-    return currentYm;
-  }
-  if (data.transactions.length > 0) {
-    const latest = data.transactions
-      .map((t) => t.date.slice(0, 7))
-      .filter((ym) => /^\d{4}-\d{2}$/.test(ym))
-      .sort((a, b) => b.localeCompare(a))[0];
-    if (latest) return latest;
-  }
-  return '2026-12';
+  return deriveInitialMonthFromTxns(data.transactions);
 }
 
 function loadStoredPrefs(): Partial<StoredAppPrefs> {
@@ -538,6 +543,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       sanitizeLayoutConfig(initialPrefs.layoutConfig),
     );
   const [layoutEditorOpen, setLayoutEditorOpen] = useState<boolean>(false);
+  const [templateCleanupOpen, setTemplateCleanupOpen] = useState<boolean>(false);
+  const [templateCleanupPrompted, setTemplateCleanupPrompted] =
+    useState<boolean>(() => Boolean(initialPrefs.templateCleanupPrompted));
+  const withDailyCheckpoint = useCallback((state: AppDataState): AppDataState => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const portfolioVal = computeHoldingsFromLedger(
+      state.investmentTxns,
+      state.holdingsMeta,
+    ).totalValueSgd;
+    const nwSummary = computeNetWorth(state.accounts, portfolioVal);
+    return {
+      ...state,
+      netWorthLog: upsertDailyNetWorthSnapshot(
+        state.netWorthLog,
+        nwSummary,
+        todayIso,
+        'auto',
+      ),
+    };
+  }, []);
   const [clientId, setClientIdState] = useState<string>(
     typeof initialPrefs.clientId === 'string' ? initialPrefs.clientId : '',
   );
@@ -675,6 +700,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       savedSheets,
       activeMonth,
       autoSyncOnImport,
+      templateCleanupPrompted,
     });
   }, [
     mode,
@@ -688,6 +714,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     savedSheets,
     activeMonth,
     autoSyncOnImport,
+    templateCleanupPrompted,
   ]);
 
   // Persist vault data whenever unlocked data changes (encrypted when PIN lock enabled)
@@ -823,6 +850,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [mode],
   );
 
+  const maybePromptTemplateCleanup = useCallback(
+    (nextState: AppDataState) => {
+      if (templateCleanupPrompted) return;
+      const summary = detectStarterDemoItems(nextState);
+      if (
+        summary.hasAny &&
+        (summary.hasRealUserTransactions || summary.hasRealUserInvestments)
+      ) {
+        setTemplateCleanupPrompted(true);
+        setTemplateCleanupOpen(true);
+      }
+    },
+    [templateCleanupPrompted],
+  );
+
   // Transactions CRUD
   const addTransaction = useCallback(
     (input: Omit<Transaction, 'id'>): Transaction => {
@@ -830,14 +872,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ...input,
         id: makeId('txn'),
       };
-      setData((prev) => ({
-        ...prev,
-        transactions: [created, ...prev.transactions],
-      }));
+      setData((prev) => {
+        const nextState = {
+          ...prev,
+          transactions: [created, ...prev.transactions],
+        };
+        queueMicrotask(() => maybePromptTemplateCleanup(nextState));
+        return nextState;
+      });
       markLocalEdit();
       return created;
     },
-    [markLocalEdit],
+    [markLocalEdit, maybePromptTemplateCleanup],
   );
 
   const addSplitTransactions = useCallback(
@@ -850,15 +896,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         id: makeId('txn'),
         splitGroupId,
       }));
-      setData((prev) => ({
-        ...prev,
-        transactions: [...created, ...prev.transactions],
-      }));
+      setData((prev) => {
+        const nextState = {
+          ...prev,
+          transactions: [...created, ...prev.transactions],
+        };
+        queueMicrotask(() => maybePromptTemplateCleanup(nextState));
+        return nextState;
+      });
       markLocalEdit();
       pushToast('success', `Logged ${created.length} split transactions.`);
       return created;
     },
-    [markLocalEdit, pushToast],
+    [markLocalEdit, maybePromptTemplateCleanup, pushToast],
   );
 
   const updateTransaction = useCallback(
@@ -894,6 +944,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         date: source.date,
         type: source.type,
         category: source.category,
+        ...(source.subcategory ? { subcategory: source.subcategory } : {}),
         amountSgd: source.amountSgd,
         note: source.note,
       };
@@ -1142,14 +1193,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         snapshotId: snapRecord.id,
       };
 
-      const nextData: AppDataState = {
+      const nextData: AppDataState = withDailyCheckpoint({
         ...data,
         investmentTxns: plan.nextInvestmentTxns,
         holdingsMeta: plan.nextHoldingsMeta,
         importLogs: [logEntry, ...data.importLogs].slice(0, 100),
-      };
+      });
 
       setData(nextData);
+      maybePromptTemplateCleanup(nextData);
       setHealthReport(null);
       doctorRawTabsRef.current = null;
       markLocalEdit(
@@ -1229,6 +1281,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       data,
       snapshots,
       persistSnapshotList,
+      withDailyCheckpoint,
+      maybePromptTemplateCleanup,
       markLocalEdit,
       pushToast,
     ],
@@ -1370,14 +1424,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         b.date.localeCompare(a.date),
       );
 
-      const nextData: AppDataState = {
+      const nextData: AppDataState = withDailyCheckpoint({
         ...data,
         transactions: mergedTransactions,
         accounts: nextAccounts,
         importLogs: [logEntry, ...data.importLogs].slice(0, 100),
-      };
+      });
 
       setData(nextData);
+      maybePromptTemplateCleanup(nextData);
       setHealthReport(null);
       doctorRawTabsRef.current = null;
       markLocalEdit(
@@ -1450,6 +1505,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       data,
       snapshots,
       persistSnapshotList,
+      withDailyCheckpoint,
+      maybePromptTemplateCleanup,
       markLocalEdit,
       pushToast,
     ],
@@ -1462,38 +1519,44 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ...input,
         id: makeId('acc'),
       };
-      setData((prev) => ({
-        ...prev,
-        accounts: [...prev.accounts, created],
-      }));
+      setData((prev) =>
+        withDailyCheckpoint({
+          ...prev,
+          accounts: [...prev.accounts, created],
+        }),
+      );
       markLocalEdit();
       return created;
     },
-    [markLocalEdit],
+    [withDailyCheckpoint, markLocalEdit],
   );
 
   const updateAccount = useCallback(
     (id: string, patch: Partial<Omit<AccountItem, 'id'>>) => {
-      setData((prev) => ({
-        ...prev,
-        accounts: prev.accounts.map((a) =>
-          a.id === id ? { ...a, ...patch } : a,
-        ),
-      }));
+      setData((prev) =>
+        withDailyCheckpoint({
+          ...prev,
+          accounts: prev.accounts.map((a) =>
+            a.id === id ? { ...a, ...patch } : a,
+          ),
+        }),
+      );
       markLocalEdit();
     },
-    [markLocalEdit],
+    [withDailyCheckpoint, markLocalEdit],
   );
 
   const deleteAccount = useCallback(
     (id: string) => {
-      setData((prev) => ({
-        ...prev,
-        accounts: prev.accounts.filter((a) => a.id !== id),
-      }));
+      setData((prev) =>
+        withDailyCheckpoint({
+          ...prev,
+          accounts: prev.accounts.filter((a) => a.id !== id),
+        }),
+      );
       markLocalEdit();
     },
-    [markLocalEdit],
+    [withDailyCheckpoint, markLocalEdit],
   );
 
   // Snapshots
@@ -1682,7 +1745,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
         setActiveSheet(record);
         setSavedSheets((prev) => upsertSheetRecord(prev, record));
-        setData(normalizeLoadedAppData(workbook.data));
+        const loadedNormalized = withDailyCheckpoint(
+          normalizeLoadedAppData(workbook.data),
+        );
+        setData(loadedNormalized);
+        setActiveMonthState(deriveInitialActiveMonth(loadedNormalized));
         applyRemoteSettings(workbook.data.settings);
         dirtyCounterRef.current = 0;
         lastPullMsRef.current = Date.now();
@@ -1720,7 +1787,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setIsSyncing(false);
       }
     },
-    [applyRemoteSettings, pushToast],
+    [applyRemoteSettings, pushToast, withDailyCheckpoint],
   );
 
   const signInGoogle = useCallback(async (): Promise<boolean> => {
@@ -1948,8 +2015,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             token,
             buildSettingsPayload(),
           );
+          if (data.netWorthLog && data.netWorthLog.length > 0) {
+            await syncOptionalNetWorthLogTab(
+              activeSheet.spreadsheetId,
+              token,
+              data.netWorthLog,
+            );
+          }
         } catch {
-          // Optional v3 Settings tab sync should not block core ledger sync
+          // Optional v3 Settings / NetWorth_Log sync should not block core ledger sync
         }
         dirtyCounterRef.current = 0;
         lastPullMsRef.current = Date.now();
@@ -2039,8 +2113,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           token,
           buildSettingsPayload(),
         );
+        if (data.netWorthLog && data.netWorthLog.length > 0) {
+          await syncOptionalNetWorthLogTab(
+            activeSheet.spreadsheetId,
+            token,
+            data.netWorthLog,
+          );
+        }
       } catch {
-        // Non-fatal optional v3 Settings write failure
+        // Non-fatal optional v3 Settings / NetWorth_Log write failure
       }
       if (dirtyCounterRef.current <= snapshotDirtyCount) {
         dirtyCounterRef.current = 0;
@@ -2781,6 +2862,70 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setLayoutEditorOpen(false);
   }, []);
 
+  const templateCleanupSummary = useMemo(
+    () => detectStarterDemoItems(data),
+    [data],
+  );
+
+  const openTemplateCleanup = useCallback(() => {
+    if (!templateCleanupSummary.hasAny) {
+      pushToast('info', 'No starter template entries remain in this workspace.');
+      return;
+    }
+    setTemplateCleanupOpen(true);
+  }, [templateCleanupSummary.hasAny, pushToast]);
+
+  const closeTemplateCleanup = useCallback(() => {
+    setTemplateCleanupPrompted(true);
+    setTemplateCleanupOpen(false);
+  }, []);
+
+  const applyTemplateCleanup = useCallback(
+    (selection: TemplateCleanupSelection) => {
+      const txnRemove = new Set(
+        selection.removeTransactions ? templateCleanupSummary.txnIds : [],
+      );
+      const recRemove = new Set(
+        selection.removeRecurring ? templateCleanupSummary.recurringIds : [],
+      );
+      const accRemove = new Set(
+        selection.removeAccounts ? templateCleanupSummary.accountIds : [],
+      );
+      const invRemove = new Set(
+        selection.removeInvestments
+          ? templateCleanupSummary.investmentTxnIds
+          : [],
+      );
+
+      const nextState = withDailyCheckpoint({
+        ...data,
+        transactions: data.transactions.filter((t) => !txnRemove.has(t.id)),
+        recurring: data.recurring.filter((r) => !recRemove.has(r.id)),
+        accounts: data.accounts.filter((a) => !accRemove.has(a.id)),
+        investmentTxns: data.investmentTxns.filter(
+          (inv) => !invRemove.has(inv.id),
+        ),
+      });
+
+      setData(nextState);
+      setActiveMonthState(deriveInitialActiveMonth(nextState));
+      setTemplateCleanupPrompted(true);
+      setTemplateCleanupOpen(false);
+      markLocalEdit('Removed selected starter template items');
+      pushToast(
+        'success',
+        'Starter template entries cleaned. Your budgets remain intact.',
+      );
+    },
+    [
+      data,
+      templateCleanupSummary,
+      withDailyCheckpoint,
+      markLocalEdit,
+      pushToast,
+    ],
+  );
+
   const dismissReconnectBanner = useCallback(() => {
     setNeedsGoogleReconnect(false);
   }, []);
@@ -2834,6 +2979,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       densityMode,
       userLayoutConfig,
       layoutEditorOpen,
+      templateCleanupOpen,
+      templateCleanupSummary,
       syncStatus,
       autoSyncOnImport,
       needsGoogleReconnect,
@@ -2865,6 +3012,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       resetUserLayoutConfig,
       openLayoutEditor,
       closeLayoutEditor,
+      openTemplateCleanup,
+      closeTemplateCleanup,
+      applyTemplateCleanup,
       dismissReconnectBanner,
       dismissLegacyUpgradePrompt,
       dismissToast,
@@ -2930,6 +3080,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       densityMode,
       userLayoutConfig,
       layoutEditorOpen,
+      templateCleanupOpen,
+      templateCleanupSummary,
       syncStatus,
       autoSyncOnImport,
       needsGoogleReconnect,
@@ -2961,6 +3113,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       resetUserLayoutConfig,
       openLayoutEditor,
       closeLayoutEditor,
+      openTemplateCleanup,
+      closeTemplateCleanup,
+      applyTemplateCleanup,
       dismissReconnectBanner,
       dismissLegacyUpgradePrompt,
       dismissToast,
