@@ -266,8 +266,9 @@ def main() -> int:
             "Vault data in localStorage is not AES-GCM encrypted!"
         )
         assert "HDB / Rent" not in vault_raw, "Plaintext category leaked in encrypted vault!"
-        assert "NVDA" not in vault_raw, "Plaintext ticker leaked in encrypted vault!"
-        assert "UOB" not in vault_raw, "Plaintext account leaked in encrypted vault!"
+        assert "NVIDIA Corporation" not in vault_raw, "Plaintext holding leaked in encrypted vault!"
+        assert "QA UOB Stash" not in vault_raw, "Plaintext account leaked in encrypted vault!"
+        assert '"transactions"' not in vault_raw, "Plaintext schema key leaked in encrypted vault!"
 
         # Lock app, reject wrong PIN, unlock with 2468
         page.locator("#btn-vault-lock-now").click()

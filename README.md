@@ -37,8 +37,9 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
   - Direct **Drive Version History** link for native Google Drive point-in-time recovery.
   - **Sheet Doctor** health scanner (0–100 score) that detects missing tabs, invalid headers, `#REF!` / `#N/A` / `#ERROR!` cells, duplicate IDs, and malformed dates or tickers — then automatically saves a pre-repair snapshot and either repairs in place or clones salvaged rows into a clean new sheet.
   - Up to **15 local JSON Snapshots**, full workbook JSON backup import/export, and OWASP-safe CSV exports for every worksheet tab.
-- **OWASP Security:**
-  - Optional 4–8 digit numeric PIN Lock encrypting both `localStorage` vault data and snapshots using **PBKDF2-SHA256 (210,000 iterations) + AES-256-GCM** with auto-lock inactivity timeout and exponential-backoff brute-force lockout.
+- **OWASP Security & Automated Security Sentinel:**
+  - Optional 4–8 digit numeric PIN Lock encrypting both `localStorage` vault data and snapshots using **PBKDF2-SHA256 (600,000 iterations) + AES-256-GCM** with auto-lock inactivity timeout and exponential-backoff brute-force lockout.
+  - Automated weekly & CI **Security Sentinel** (`npm run security:check`) checking `npm audit`, live **OSV.dev**, **CISA KEV**, **Node 24 LTS** status, **2026 PQC CBOM**, SHA-pinned GitHub Actions, HSTS/CSP headers, and leaked secrets, plus weekly **Dependabot** updates.
   - Memory-only Google OAuth tokens (never stored in `localStorage`, `sessionStorage`, or Service Worker caches).
   - Strict spreadsheet/CSV formula-injection sanitization and URL/input allowlisting.
 
@@ -62,25 +63,27 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 
 ```text
 meridian-budget-pwa/
-├── .github/workflows/deploy.yml   # Automated GitHub Pages build, test & deploy pipeline
+├── .agents/skills/security-sentinel/ # Portable multi-stack Security Sentinel skill (reusable across repos)
+├── .github/workflows/                # SHA-pinned CI, Security Sentinel & GitHub Pages pipelines + Dependabot
 ├── docs/
-│   ├── BANK_IMPORT_GUIDE.md       # Non-technical SG bank PDF/CSV import, Clean CSV & privacy guide
-│   ├── IBKR_IMPORT_GUIDE.md       # Beginner step-by-step IBKR CSV download, format choice & upload guide
-│   ├── QA_REPORT.md               # Full verification matrix, E2E checks & defect triage log
-│   └── SHEETS_SCHEMA.md           # Exact 8-tab Schema v2 Google Sheets tables & formulas
-├── e2e/run_qa.py                  # Playwright automated mobile & desktop E2E suite
-├── public/                        # Favicon & iOS/Android PWA icons (180, 192, 512)
+│   ├── BANK_IMPORT_GUIDE.md          # Non-technical SG bank PDF/CSV import, Clean CSV & privacy guide
+│   ├── IBKR_IMPORT_GUIDE.md          # Beginner step-by-step IBKR CSV download, format choice & upload guide
+│   ├── QA_REPORT.md                  # Full verification matrix, E2E checks & defect triage log
+│   └── SHEETS_SCHEMA.md              # Exact 8-tab Schema v2 Google Sheets tables & formulas
+├── e2e/run_qa.py                     # Playwright automated mobile & desktop E2E suite
+├── public/                           # Favicon & iOS/Android PWA icons (180, 192, 512)
+├── scripts/security-check.mjs        # Zero-dependency CVE/KEV/PQC/CI security checker
 ├── src/
-│   ├── components/                # UI tabs, modals, Bank/IBKR importers, PIN lock screen & sparklines
-│   ├── security/                  # AES-GCM crypto, PIN lock, sanitization & URL/input validation
-│   ├── services/                  # Google OAuth, Sheets API v4, PDF/CSV bank & IBKR parsers, merchant rules & Sheet Doctor
-│   ├── store/financeStore.tsx     # Application state, persistence queue, auto-sync & snapshot orchestration
-│   ├── styles/                    # Obsidian/emerald Vanilla CSS design system
-│   ├── types/finance.ts           # Core TypeScript domain types
-│   └── utils/calculations.ts      # 50/30/20 math, FX/cost-basis holdings, net worth & UTC date math
-├── index.html                     # iOS PWA meta tags & Content-Security-Policy
-├── vercel.json                    # Static hosting OWASP HTTP security headers
-└── vite.config.ts                 # Vite + Workbox PWA manifest & NetworkOnly API rules
+│   ├── components/                   # UI tabs, modals, Bank/IBKR importers, PIN lock screen & sparklines
+│   ├── security/                     # AES-GCM crypto, PIN lock, sanitization & URL/input validation
+│   ├── services/                     # Google OAuth, Sheets API v4, PDF/CSV bank & IBKR parsers, merchant rules & Sheet Doctor
+│   ├── store/financeStore.tsx        # Application state, persistence queue, auto-sync & snapshot orchestration
+│   ├── styles/                       # Obsidian/emerald Vanilla CSS design system
+│   ├── types/finance.ts              # Core TypeScript domain types
+│   └── utils/calculations.ts         # 50/30/20 math, FX/cost-basis holdings, net worth & UTC date math
+├── index.html                        # iOS PWA meta tags & Content-Security-Policy
+├── vercel.json                       # Static hosting OWASP HTTP security headers (CSP, HSTS, COOP)
+└── vite.config.ts                    # Vite + Workbox PWA manifest & NetworkOnly API rules
 ```
 
 ---
@@ -96,10 +99,11 @@ npm install
 # 2. Start local dev server (http://localhost:5173)
 npm run dev
 
-# 3. Run TypeScript checks, unit tests, and linter
+# 3. Run TypeScript checks, unit tests, linter & automated security scan
 npm run typecheck
 npm test
 npm run lint
+npm run security:check -- --strict
 
 # 4. Build production PWA bundle into dist/
 npm run build
@@ -116,7 +120,8 @@ npm run build
 - [SETUP.md](./SETUP.md) — Beginner-friendly step-by-step guide to push to GitHub, deploy for \$0, configure Google Cloud OAuth, and install Meridian on your iPhone
 - [docs/BANK_IMPORT_GUIDE.md](./docs/BANK_IMPORT_GUIDE.md) — Step-by-step guide to importing Singapore bank/credit card PDFs and CSVs, exporting clean CSVs, transfer exclusion, and privacy protections
 - [docs/IBKR_IMPORT_GUIDE.md](./docs/IBKR_IMPORT_GUIDE.md) — Non-technical guide explaining which IBKR CSV statement to download (**YTD** vs Daily vs Transaction History), how to import holdings, and privacy protections
-- [SECURITY.md](./SECURITY.md) — Threat model, OWASP defenses, CSP/HTTP headers, AES-256-GCM vault cryptography, and dependency audit
+- [SECURITY.md](./SECURITY.md) — Threat model, OWASP defenses, CSP/HTTP headers, AES-256-GCM vault cryptography, 2026 PQC CBOM, and dependency audit
+- [.agents/skills/security-sentinel/README.md](./.agents/skills/security-sentinel/README.md) — How to reuse the open-source Security Sentinel Antigravity skill across any GitHub repo
 - [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact 8-tab Google Sheets Schema v2 column tables, input-only sync ranges, and `GOOGLEFINANCE` / `SUMIFS` formulas
 - [docs/QA_REPORT.md](./docs/QA_REPORT.md) — Build, lint, unit test, audit, Playwright E2E, and visual mobile QA report with defect triage
 - [AGENT_LOGS.md](./AGENT_LOGS.md) — Multi-agent build execution ledger

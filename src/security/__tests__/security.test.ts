@@ -265,13 +265,39 @@ describe('crypto', () => {
     expect(isEncryptedEnvelope(env1)).toBe(true);
     expect(env1.v).toBe(1);
     expect(env1.alg).toBe('AES-GCM');
-    expect(env1.iter).toBe(210000);
+    expect(env1.iter).toBe(600000);
     expect(env1.salt).not.toBe(env2.salt);
     expect(env1.iv).not.toBe(env2.iv);
     expect(env1.ct).not.toBe(env2.ct);
 
     const decrypted = await decryptJson<typeof payload>(env1, '246810');
     expect(decrypted).toEqual(payload);
+  });
+
+  it('decrypts legacy 210,000-iteration v1 envelopes cleanly for backward compatibility', async () => {
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey('246810', salt, 210_000);
+    const encoded = new TextEncoder().encode(JSON.stringify({ legacy: true, total: 99 }));
+    const cipherBuf = await globalThis.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      encoded,
+    );
+    const toB64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+    const legacyEnv = {
+      v: 1 as const,
+      alg: 'AES-GCM' as const,
+      iter: 210_000,
+      salt: toB64(salt),
+      iv: toB64(iv),
+      ct: toB64(new Uint8Array(cipherBuf)),
+    };
+    const decoded = await decryptJson<{ legacy: boolean; total: number }>(
+      legacyEnv,
+      '246810',
+    );
+    expect(decoded).toEqual({ legacy: true, total: 99 });
   });
 
   it('rejects wrong PIN with a descriptive error', async () => {

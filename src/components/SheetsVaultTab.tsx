@@ -749,7 +749,7 @@ export function SheetsVaultTab() {
               <code className="mono-num">= + - @</code> triggers in Sheets and CSV exports.
             </li>
             <li>
-              PBKDF2-SHA256 (210,000 iterations) derives an AES-256-GCM key for local vault data &amp; snapshots.
+              PBKDF2-SHA256 (600,000 iterations) derives an AES-256-GCM key for local vault data &amp; snapshots.
             </li>
           </ul>
 

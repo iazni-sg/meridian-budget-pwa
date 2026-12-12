@@ -1,6 +1,6 @@
 import type { EncryptedEnvelope } from '../types/finance';
 
-const PBKDF2_ITERATIONS = 210_000;
+const PBKDF2_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const MAX_PBKDF2_ITERATIONS = 5_000_000;
