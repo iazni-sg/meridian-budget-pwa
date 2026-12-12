@@ -154,6 +154,19 @@ export function diagnoseWorkbook(
             'Transactions uses Schema v2 headers (A:L). Optional Subcategory column M will be added cleanly on Sync.',
           repairable: true,
         });
+      } else if (
+        tab === 'Recurring' &&
+        headersMatch(rows[0], expectedHeaders.slice(0, 8))
+      ) {
+        pushIssue({
+          tab,
+          row: 1,
+          severity: 'info',
+          code: 'SCHEMA_UPGRADE_AVAILABLE',
+          message:
+            'Recurring uses Schema v1/v2 headers (A:H). Optional Type column I (Expense/Income/Savings) will be added cleanly on Sync.',
+          repairable: true,
+        });
       } else {
         pushIssue({
           tab,

@@ -584,30 +584,54 @@ export function advanceRecurringDate(
   }
 }
 
-export function computeMonthlyRecurringTotal(recurring: RecurringItem[]): number {
-  let total = 0;
+export interface RecurringMonthlySummary {
+  billsMonthlySgd: number;
+  incomeMonthlySgd: number;
+  savingsMonthlySgd: number;
+}
+
+function toMonthlyEquivalent(item: RecurringItem): number {
+  const amount = Number.isFinite(item.amountSgd) ? item.amountSgd : 0;
+  switch (item.frequency) {
+    case 'Weekly':
+      return amount * (52 / 12);
+    case 'Biweekly':
+      return amount * (26 / 12);
+    case 'Monthly':
+      return amount;
+    case 'Quarterly':
+      return amount / 3;
+    case 'Yearly':
+      return amount / 12;
+  }
+}
+
+export function computeMonthlyRecurringSummary(
+  recurring: RecurringItem[],
+): RecurringMonthlySummary {
+  let billsMonthlySgd = 0;
+  let incomeMonthlySgd = 0;
+  let savingsMonthlySgd = 0;
+
   for (const item of recurring) {
     if (!item.active) continue;
-    const amount = Number.isFinite(item.amountSgd) ? item.amountSgd : 0;
-    switch (item.frequency) {
-      case 'Weekly':
-        total += amount * (52 / 12);
-        break;
-      case 'Biweekly':
-        total += amount * (26 / 12);
-        break;
-      case 'Monthly':
-        total += amount;
-        break;
-      case 'Quarterly':
-        total += amount / 3;
-        break;
-      case 'Yearly':
-        total += amount / 12;
-        break;
+    const eq = toMonthlyEquivalent(item);
+    const t = item.type ?? 'Expense';
+    if (t === 'Income') {
+      incomeMonthlySgd += eq;
+    } else if (t === 'Savings') {
+      savingsMonthlySgd += eq;
+      billsMonthlySgd += eq;
+    } else {
+      billsMonthlySgd += eq;
     }
   }
-  return total;
+
+  return { billsMonthlySgd, incomeMonthlySgd, savingsMonthlySgd };
+}
+
+export function computeMonthlyRecurringTotal(recurring: RecurringItem[]): number {
+  return computeMonthlyRecurringSummary(recurring).billsMonthlySgd;
 }
 
 export function formatCurrency(

@@ -521,8 +521,13 @@ export async function ensureSchemaV2(
     valueRenderOption: 'FORMULA',
   });
   checkParams.append('ranges', 'Transactions!A1:M1');
-  if (existingTitles.has('Budgets') && budgets.length > 0) {
+  const checksBudgetFormula = existingTitles.has('Budgets') && budgets.length > 0;
+  if (checksBudgetFormula) {
     checkParams.append('ranges', 'Budgets!E2:E2');
+  }
+  const recRangeIdx = checksBudgetFormula ? 2 : 1;
+  if (existingTitles.has('Recurring')) {
+    checkParams.append('ranges', 'Recurring!A1:I1');
   }
 
   const checkResp = await sheetsFetch<BatchGetResponse>(
@@ -534,11 +539,20 @@ export async function ensureSchemaV2(
   const txnHeaderRow = checkResp.valueRanges?.[0]?.values?.[0] ?? [];
   const needsTxnHeader = txnHeaderRow.length < TAB_HEADERS.Transactions.length;
 
-  const budgetFormulaCell = String(checkResp.valueRanges?.[1]?.values?.[0]?.[0] ?? '');
+  const budgetFormulaCell = checksBudgetFormula
+    ? String(checkResp.valueRanges?.[1]?.values?.[0]?.[0] ?? '')
+    : '';
   const needsBudgetFormulaUpgrade =
-    existingTitles.has('Budgets') &&
-    budgets.length > 0 &&
+    checksBudgetFormula &&
     (!budgetFormulaCell.includes('Transfer') || !budgetFormulaCell.includes('IF(B2=""'));
+
+  const recHeaderRow = existingTitles.has('Recurring')
+    ? checkResp.valueRanges?.[recRangeIdx]?.values?.[0] ?? []
+    : [];
+  const needsRecHeader =
+    existingTitles.has('Recurring') &&
+    recHeaderRow.length > 0 &&
+    recHeaderRow.length < TAB_HEADERS.Recurring.length;
 
   const headerAndFormulaUpdates: Array<{
     range: string;
@@ -551,6 +565,14 @@ export async function ensureSchemaV2(
       range: 'Transactions!A1',
       majorDimension: 'ROWS',
       values: [[...TAB_HEADERS.Transactions]],
+    });
+  }
+
+  if (needsRecHeader) {
+    headerAndFormulaUpdates.push({
+      range: 'Recurring!A1',
+      majorDimension: 'ROWS',
+      values: [[...TAB_HEADERS.Recurring]],
     });
   }
 

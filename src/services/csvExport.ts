@@ -91,6 +91,7 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           r.nextDueDate,
           r.active ? 'TRUE' : 'FALSE',
           r.note ?? '',
+          r.type ?? 'Expense',
         ]),
       );
 

@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: Stage 3 Complete
-LAST_COMPLETED_STAGE: Stage 3
-NEXT_STAGE: Stage 4
-RESUME_FROM: Stage 4 (see docs/EXECUTION_PLAN.md#stage-4)
+CURRENT_STAGE: Stage 4 Complete
+LAST_COMPLETED_STAGE: Stage 4
+NEXT_STAGE: Stage 5
+RESUME_FROM: Stage 5 (see docs/EXECUTION_PLAN.md#part-b)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -81,3 +81,23 @@ READONLY_USER_SHEET_ENFORCED: true
   - Playwright `e2e/run_qa.py`: 12/12 scenarios passed on 390×844 / 820×1180 / 1440×900 (0 console errors, 0 page errors, 0 horizontal overflow)
   - PII grep audit: `PII_CLEAN`.
 - **Next Action:** Execute Stage 4 (BankImportModal 390px layout fix + Mass CSV export + Check-MCC link, Recurring Income `Recurring!I` Salary support, and deduplicated `recurringDetector.ts`).
+
+---
+
+## Stage 4 — Bank Importer Mobile Fix, Mass CSV Export, Check-MCC Link & Smart Recurring
+- **Timestamp:** 2026-12-12T07:33:30Z
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - Bank statement upload & CSV export (`src/services/bankStatementParser.ts`, `src/components/BankImportModal.tsx`, `src/styles/wealth.css`): defined `.sr-only-input`, `.bank-upload-zone`, prominent `.bank-upload-cta` button, `.bank-modal-sheet` `390px` responsive layout fixes, and `--accent-coral`; added external Check-MCC parser link (`#link-check-mcc-parser`), clarified Cleared Savings broker funding copy, added Subcategory datalist input on review rows, and added **Mass Export All Clean CSVs** (`exportCombinedBankStatementsToCsv`, `#btn-mass-export-bank-csv`).
+  - Recurring Income & Savings (`src/types/finance.ts`, `src/services/sheetsSchema.ts`, `sheetsApi.ts`, `sheetDoctor.ts`, `csvExport.ts`, `calculations.ts`, `demoData.ts`, `financeStore.tsx`, `src/components/RecurringTab.tsx`): extended `Recurring` schema with optional col `I` (`Type: Income | Expense | Savings`) while preserving score-100 compatibility on legacy 8-column workbooks; added Income/Expense/Savings schedule type toggle, Monthly Recurring Income hero split, and starter Salary income entry.
+  - Smart Auto-Detection (`src/services/recurringDetector.ts`): added pattern + multi-month variance recurring suggestion engine deduplicated against existing schedules and dismissed keys, wired into both `BankImportModal.tsx` (`#bank-recurring-suggestions`) and `RecurringTab.tsx` (`#recurring-suggestions-card`).
+- **Verification Gate Results:**
+  - `npx tsc --noEmit`: 0 errors
+  - `npx oxlint`: 0 warnings, 0 errors (58 files, 116 rules)
+  - `npx vitest run`: 6 test files, 86/86 passed (including `recurringDetector.test.ts` + combined CSV + Recurring col `I` round-trip)
+  - `npx vite build`: PASS (`dist/` + Workbox SW 15 precached entries)
+  - `npm run security:check -- --strict`: PASS (0 critical, 0 high, 0 medium; 501 packages audited; 0 KEV matches)
+  - Playwright `e2e/run_qa.py`: 12/12 scenarios passed (including Check-MCC link, prominent bank CTA, Mass CSV download, Recurring `Income` schedule logging, and deduplicated bank recurring suggestions) with 0 console errors, 0 page errors, and 0 horizontal overflow on `390×844`, `820×1180`, and `1440×900`.
+  - PII grep audit (`src`, `e2e`, `docs`, `SECURITY.md`): 0 statement/account matches (`PII_CLEAN`).
+- **Next Action:** Execute Stage 5 (Investments toolbar mobile fix, Yahoo Finance 2026 note, IBKR multi-file Smart Auto-Merge + expanded exchange dictionary + closed-ticker filter, Hybrid `Price_History` + `portfolioPerformance.ts` + interactive `PerformanceChart.tsx`).
+

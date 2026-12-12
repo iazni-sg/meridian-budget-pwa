@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createStarterSingaporeData } from '../demoData';
 import {
   buildBankAccountProposals,
+  exportCombinedBankStatementsToCsv,
   exportParsedBankStatementToCsv,
   parseBankCsv,
   parseBankPdfPages,
@@ -243,5 +244,17 @@ describe('bankStatementParser', () => {
       oldBalanceSgd: 8450,
       newBalanceSgd: 21000,
     });
+
+    const combined = exportCombinedBankStatementsToCsv([parsedDbs, parsedOcbc], [
+      ...parsedDbs.rows,
+      { ...parsedOcbc.rows[0], included: true, subcategory: 'Online Groceries' },
+      { ...parsedOcbc.rows[1], included: false },
+    ]);
+    const combinedLines = combined.split('\n');
+    expect(combinedLines[0]).toContain('StatementFile,Institution,Date,PostDate,Account,Description,Type,Category,Subcategory');
+    expect(combinedLines).toHaveLength(4); // header + 2 DBS + 1 included OCBC (excluded OCBC filtered out)
+    expect(combined).toContain('Online Groceries');
+    expect(combined).not.toContain('BONUS INTEREST');
   });
 });
+

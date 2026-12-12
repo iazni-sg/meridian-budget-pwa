@@ -1050,7 +1050,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           target.category.trim().toLowerCase(),
       );
       const txnType: Transaction['type'] =
-        matchingBudget?.bucket === 'Savings' ? 'Savings' : 'Expense';
+        target.type ??
+        (matchingBudget?.bucket === 'Savings' ? 'Savings' : 'Expense');
       const loggedDate = target.nextDueDate;
       const nextDueDate = advanceRecurringDate(
         target.nextDueDate,
@@ -1342,6 +1343,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           date: row.date,
           type: row.type,
           category: row.category,
+          ...(row.subcategory ? { subcategory: row.subcategory } : {}),
           amountSgd: Number(row.amountSgd.toFixed(2)),
           note: row.foreignCurrencyNote
             ? `${row.description} (${row.foreignCurrencyNote})`

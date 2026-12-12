@@ -3,20 +3,30 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileText,
   HelpCircle,
   KeyRound,
   Landmark,
+  Repeat,
   ShieldCheck,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
 import {
   buildBankAccountProposals,
+  exportCombinedBankStatementsToCsv,
   exportParsedBankStatementToCsv,
   parseBankCsv,
   parseBankPdfPages,
 } from '../services/bankStatementParser';
+import { getSubcategoriesForCategory } from '../services/categoryCatalog';
+import {
+  detectRecurringSuggestions,
+  rowsToCandidates,
+  type RecurringSuggestion,
+} from '../services/recurringDetector';
 import {
   extractPdfPagesFromBuffer,
   PdfPasswordRequiredError,
@@ -113,6 +123,7 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
     activeSheet,
     autoSyncOnImport,
     importBankStatements,
+    addRecurring,
     pushToast,
   } = useFinance();
 
@@ -127,6 +138,10 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
   const [autoSync, setAutoSync] = useState(autoSyncOnImport);
   const [isParsing, setIsParsing] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
+  const [dismissedRecKeys, setDismissedRecKeys] = useState<string[]>([]);
+  const [recOverrides, setRecOverrides] = useState<
+    Record<string, { name: string; amountSgd: string }>
+  >({});
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -397,6 +412,16 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const recurringSuggestions = useMemo(
+    () =>
+      detectRecurringSuggestions(
+        rowsToCandidates(rows),
+        data.recurring,
+        new Set(dismissedRecKeys),
+      ),
+    [rows, data.recurring, dismissedRecKeys],
+  );
+
   const handleDownloadCleanCsv = (stmt: ParsedBankStatement) => {
     const csv = exportParsedBankStatementToCsv(stmt);
     const slug = stmt.accountName
@@ -407,6 +432,49 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
     const periodTag = stmt.inferredYearMonth || stmt.statementDate || 'extract';
     triggerCsvDownload(`meridian_${slug || 'bank'}_${periodTag}.csv`, csv);
     pushToast('info', `Downloaded clean CSV (${stmt.rows.length} rows).`);
+  };
+
+  const handleDownloadAllCleanCsv = () => {
+    if (entries.length === 0) return;
+    const csv = exportCombinedBankStatementsToCsv(
+      entries.map((e) => e.statement),
+      rows,
+    );
+    const exportDate = new Date().toISOString().slice(0, 10);
+    const count = rows.filter((r) => r.included).length;
+    triggerCsvDownload(`meridian_bank_statements_combined_${exportDate}.csv`, csv);
+    pushToast(
+      'success',
+      `Exported ${entries.length} statement(s) (${count} selected rows) as combined clean CSV.`,
+    );
+  };
+
+  const handleAcceptRecurringSuggestion = (sug: RecurringSuggestion) => {
+    const ov = recOverrides[sug.key];
+    const cleanName = (ov?.name ?? sug.name).trim();
+    const rawAmt = ov ? Number(ov.amountSgd) : sug.amountSgd;
+    if (!cleanName || !Number.isFinite(rawAmt) || rawAmt <= 0) {
+      pushToast('error', 'Enter a valid schedule name and positive SGD amount.');
+      return;
+    }
+    addRecurring({
+      name: cleanName,
+      category: sug.category,
+      type: sug.type,
+      amountSgd: Number(rawAmt.toFixed(2)),
+      frequency: sug.frequency,
+      nextDueDate: sug.nextDueDate,
+      active: true,
+      note: 'Auto-detected from imported bank statement',
+    });
+    setDismissedRecKeys((prev) =>
+      prev.includes(sug.key) ? prev : [...prev, sug.key],
+    );
+    pushToast('success', `Added "${cleanName}" (${sug.type}) to Recurring.`);
+  };
+
+  const handleDismissRecurringSuggestion = (key: string) => {
+    setDismissedRecKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
   };
 
   const updateRowPatch = (
@@ -432,6 +500,8 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
     setPdfPassword('');
     setParseErrors([]);
     setReviewFilter('all');
+    setDismissedRecKeys([]);
+    setRecOverrides({});
   };
 
   const counts = useMemo(() => {
@@ -537,18 +607,18 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <label className="ibkr-upload-zone" htmlFor="input-bank-files">
-          <Upload size={22} className="text-pos" aria-hidden="true" />
-          <div className="ibkr-upload-text">
-            <strong>
+        <label className="bank-upload-zone" htmlFor="input-bank-files">
+          <span className="bank-upload-cta">
+            <Upload size={18} aria-hidden="true" />
+            <span>
               {hasStatements
                 ? 'Add More Bank PDFs or CSVs'
-                : 'Select One or More Bank PDF / CSV Statements'}
-            </strong>
-            <span>
-              UOB Bank Account PDF, UOB Credit Card PDF, Check-MCC CSV, DBS &amp; OCBC CSV/PDF
+                : 'Choose Bank PDF / CSV Files'}
             </span>
-          </div>
+          </span>
+          <span className="bank-upload-subtext">
+            UOB Bank Account PDF, UOB Credit Card PDF, Check-MCC CSV, DBS &amp; OCBC CSV/PDF (100% browser-local)
+          </span>
           <input
             id="input-bank-files"
             type="file"
@@ -561,6 +631,27 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
             className="sr-only-input"
           />
         </label>
+
+        <div className="bank-external-helper">
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ fontSize: '0.82rem', display: 'block' }}>
+              Need Check-MCC CSV format first?
+            </strong>
+            <span className="field-hint" style={{ margin: 0 }}>
+              You can parse UOB/DBS/OCBC PDFs directly above or open Check-MCC externally and upload its CSV.
+            </span>
+          </div>
+          <a
+            id="link-check-mcc-parser"
+            className="bank-external-link"
+            href="https://www.check-mcc.sg/tools/bank-statement-parser"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>Open Check-MCC Parser</span>
+            <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        </div>
 
         {isParsing ? (
           <div className="ibkr-banner is-caution">
@@ -683,9 +774,10 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
                 </div>
                 <p className="field-hint" style={{ margin: 0 }}>
                   Card repayments (<code className="mono-num">PAYMT THRU E-BANK</code>,{' '}
-                  <code className="mono-num">mBK-UOB Cards</code>) and broker transfers (
-                  <code className="mono-num">INTERACTIVE BROKERS</code>) are tagged{' '}
-                  <strong>Transfer</strong> and excluded from 50/30/20 budgets. Scanned image PDFs (e.g. OCR-only statements) are not supported.
+                  <code className="mono-num">mBK-UOB Cards</code>) are tagged{' '}
+                  <strong>Transfer</strong> (excluded from 50/30/20 budgets), while brokerage transfers (
+                  <code className="mono-num">INTERACTIVE BROKERS</code>) are logged as{' '}
+                  <strong>Cleared Savings</strong> toward your 20% Savings goal. Scanned image PDFs are not supported.
                 </p>
               </div>
             </div>
@@ -695,9 +787,22 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
         {hasStatements ? (
           <>
             <div className="field-group">
-              <span className="field-label">
-                Parsed Statements ({entries.length})
-              </span>
+              <div className="bank-file-card-top">
+                <span className="field-label" style={{ margin: 0 }}>
+                  Parsed Statements ({entries.length})
+                </span>
+                {rows.length > 0 ? (
+                  <button
+                    type="button"
+                    id="btn-mass-export-bank-csv"
+                    className="btn btn-secondary btn-compact"
+                    onClick={handleDownloadAllCleanCsv}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    <span>Mass Export All Clean CSVs ({counts.added} rows)</span>
+                  </button>
+                ) : null}
+              </div>
               <div className="bank-file-list">
                 {entries.map((ent, idx) => {
                   const st = ent.statement;
@@ -787,6 +892,98 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
                 })}
               </div>
             </div>
+
+            {recurringSuggestions.length > 0 ? (
+              <div
+                id="bank-recurring-suggestions"
+                className="field-group"
+                role="region"
+                aria-label="Suggested recurring payments from statements"
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Repeat size={15} className="text-pos" aria-hidden="true" />
+                  <span className="field-label" style={{ margin: 0 }}>
+                    Detected Recurring Schedules ({recurringSuggestions.length})
+                  </span>
+                </div>
+                <p className="field-hint" style={{ margin: '2px 0 6px' }}>
+                  Review, adjust amount or name, and add straight to Recurring (already-tracked schedules are auto-deduplicated).
+                </p>
+                <div className="rec-suggest-list">
+                  {recurringSuggestions.slice(0, 6).map((sug, sIdx) => {
+                    const ov = recOverrides[sug.key];
+                    const nameVal = ov?.name ?? sug.name;
+                    const amtVal = ov?.amountSgd ?? String(sug.amountSgd);
+                    return (
+                      <div key={sug.key} className="rec-suggest-row">
+                        <div className="rec-suggest-top">
+                          <span className="pill pill-sky">{sug.type}</span>
+                          <span className="pill pill-neutral">
+                            {sug.category} · {sug.frequency}
+                          </span>
+                          <span className="field-hint" style={{ margin: 0 }}>
+                            Next: {sug.nextDueDate}
+                          </span>
+                        </div>
+                        <div className="bank-review-controls">
+                          <input
+                            type="text"
+                            aria-label={`Suggested schedule name ${sIdx + 1}`}
+                            className="field-input bank-review-subinput"
+                            value={nameVal}
+                            onChange={(e) =>
+                              setRecOverrides((prev) => ({
+                                ...prev,
+                                [sug.key]: {
+                                  name: e.target.value,
+                                  amountSgd: prev[sug.key]?.amountSgd ?? String(sug.amountSgd),
+                                },
+                              }))
+                            }
+                          />
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            aria-label={`Suggested schedule amount ${sIdx + 1}`}
+                            className="field-input bank-review-subinput"
+                            value={amtVal}
+                            onChange={(e) =>
+                              setRecOverrides((prev) => ({
+                                ...prev,
+                                [sug.key]: {
+                                  name: prev[sug.key]?.name ?? sug.name,
+                                  amountSgd: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="rec-suggest-actions">
+                          <button
+                            type="button"
+                            id={`btn-bank-add-rec-${sIdx}`}
+                            className="btn btn-primary btn-compact"
+                            onClick={() => handleAcceptRecurringSuggestion(sug)}
+                          >
+                            <Sparkles size={14} aria-hidden="true" />
+                            <span>Add to Recurring</span>
+                          </button>
+                          <button
+                            type="button"
+                            id={`btn-bank-dismiss-rec-${sIdx}`}
+                            className="btn btn-secondary btn-compact"
+                            onClick={() => handleDismissRecurringSuggestion(sug.key)}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
 
             <div className="field-group">
               <span className="field-label">
@@ -958,6 +1155,29 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
                             </option>
                           ))}
                         </select>
+
+                        <input
+                          type="text"
+                          list={`subcat-list-${row.tempId}`}
+                          aria-label={`Subcategory for ${row.description}`}
+                          placeholder="Subcategory (optional)"
+                          className="field-input bank-review-subinput"
+                          value={row.subcategory ?? ''}
+                          onChange={(e) =>
+                            updateRowPatch(row.tempId, {
+                              subcategory: e.target.value,
+                            })
+                          }
+                          disabled={isApplying}
+                        />
+                        <datalist id={`subcat-list-${row.tempId}`}>
+                          {getSubcategoriesForCategory(
+                            row.category,
+                            data.transactions,
+                          ).map((sub) => (
+                            <option key={sub} value={sub} />
+                          ))}
+                        </datalist>
 
                         <select
                           aria-label={`Entry status for ${row.description}`}

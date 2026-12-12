@@ -56,6 +56,7 @@ export interface RecurringItem {
   nextDueDate: string; // YYYY-MM-DD
   active: boolean;
   note?: string;
+  type?: TransactionType;
 }
 
 export interface InvestmentTxn {
@@ -408,6 +409,7 @@ export interface ParsedBankRow {
   entryStatus: TransactionEntryStatus;
   accountName: string;
   importSource: string;
+  subcategory?: string;
   externalRef: string;
   foreignCurrencyNote?: string;
   matchedRuleId?: string;

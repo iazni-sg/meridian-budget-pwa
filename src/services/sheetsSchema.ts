@@ -118,6 +118,7 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
     'NextDueDate',
     'Active',
     'Note',
+    'Type',
   ],
   Investment_Txns: [
     'ID',
@@ -182,7 +183,7 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
 export const INPUT_COLUMN_RANGES: Record<EditableTabName, string> = {
   Transactions: 'A2:M',
   Budgets: 'A2:D',
-  Recurring: 'A2:H',
+  Recurring: 'A2:I',
   Investment_Txns: 'A2:I',
   Accounts: 'A2:G',
 };
@@ -196,7 +197,7 @@ export const V2_INPUT_COLUMN_RANGES: Record<EditableV2TabName, string> = {
 export const TAB_FULL_RANGES: Record<WorkbookTabName, string> = {
   Transactions: 'A1:M',
   Budgets: 'A1:F',
-  Recurring: 'A1:H',
+  Recurring: 'A1:I',
   Investment_Txns: 'A1:I',
   Holdings: 'A1:Q',
   Accounts: 'A1:G',
@@ -490,6 +491,7 @@ export function parseWorkbookRawTabs(
     const nextDueDate = getCell(row, 5);
     const active = parseBooleanCell(getCell(row, 6), true);
     const note = unsanitizeDisplay(getCell(row, 7));
+    const parsedType = normalizeTransactionType(getCell(row, 8));
 
     if (
       !id ||
@@ -510,6 +512,7 @@ export function parseWorkbookRawTabs(
       id,
       name,
       category,
+      type: parsedType ?? 'Expense',
       amountSgd,
       frequency,
       nextDueDate,
@@ -893,6 +896,7 @@ export function serializeAppDataToTabRows(
       r.nextDueDate,
       r.active,
       sanitizeForSheetCell(r.note ?? ''),
+      r.type ?? 'Expense',
     ]),
     Investment_Txns: data.investmentTxns.map((inv) => [
       inv.id,

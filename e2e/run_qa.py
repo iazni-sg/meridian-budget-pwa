@@ -237,10 +237,13 @@ def main() -> int:
         page.locator("#btn-activity-next-month").click()
         page.get_by_text("December 2026").wait_for(state="visible")
 
-        # Scenario 5: Recurring Tab + Search + Log & Advance
-        print("5/12 Verifying Recurring schedule add, search & 1-tap Log & Advance...")
+        # Scenario 5: Recurring Tab + Search + Income Schedule + Log & Advance
+        print("5/12 Verifying Recurring schedule add (Expense & Income), search & 1-tap Log & Advance...")
         page.locator("#nav-recurring").click()
         assert_no_overflow(page, "Recurring mobile")
+        page.locator(".summary-mini-label", has_text="Monthly Recurring Income").wait_for(
+            state="visible"
+        )
         page.locator("#btn-add-recurring").click()
         page.locator("#input-rec-name").fill("QA Fiber Plan")
         page.locator("#select-rec-category").select_option("Utilities & Telco")
@@ -255,6 +258,21 @@ def main() -> int:
         rec_card.locator('[id^="btn-log-recurring-"]').click()
         rec_card.get_by_text("Next due: 2027-01-12").wait_for(state="visible")
         page.locator("#input-recurring-search").fill("")
+
+        # Add an Income recurring schedule and verify it renders + logs as Income
+        page.locator("#btn-add-recurring").click()
+        page.locator("#btn-rec-type-Income").click()
+        page.locator("#input-rec-name").fill("QA Side Income")
+        page.locator("#select-rec-category").select_option("Side Income")
+        page.locator("#input-rec-amount").fill("500")
+        page.locator("#select-rec-freq").select_option("Monthly")
+        page.locator("#input-rec-date").fill("2026-12-12")
+        page.locator("#btn-save-recurring").click()
+        inc_rec_card = page.locator("article.recurring-card", has_text="QA Side Income")
+        inc_rec_card.wait_for(state="visible")
+        inc_rec_card.locator(".rec-badge-income").wait_for(state="visible")
+        inc_rec_card.locator('[id^="btn-log-recurring-"]').click()
+        inc_rec_card.get_by_text("Next due: 2027-01-12").wait_for(state="visible")
 
         # Scenario 6: Investments Tab + Search + Ticker Detail Modal
         print("6/12 Verifying Yahoo Finance Investments tab, search, Sparklines, Detail Modal & BUY trade...")
@@ -536,6 +554,11 @@ def main() -> int:
         page.locator("#nav-activity").click()
         page.locator("#btn-import-bank-activity").click()
         page.locator("#modal-bank-import").wait_for(state="visible")
+        page.locator("#modal-bank-import .bank-upload-cta").wait_for(state="visible")
+        check_mcc_href = page.locator("#link-check-mcc-parser").get_attribute("href")
+        assert check_mcc_href == "https://www.check-mcc.sg/tools/bank-statement-parser", (
+            f"Unexpected Check-MCC link: {check_mcc_href}"
+        )
         assert_no_overflow(page, "Bank Modal Empty Mobile 390px")
 
         def build_minimal_uob_pdf() -> bytes:
@@ -625,6 +648,10 @@ def main() -> int:
             page.locator("#btn-download-extracted-csv-0").click()
         assert csv_dl_info.value.suggested_filename.endswith(".csv")
 
+        with page.expect_download() as mass_dl_info:
+            page.locator("#btn-mass-export-bank-csv").click()
+        assert "combined" in mass_dl_info.value.suggested_filename
+
         assert_no_overflow(page, "Bank Modal Preview Mobile 390px")
         page.set_viewport_size({"width": 820, "height": 1180})
         page.wait_for_timeout(150)
@@ -663,6 +690,34 @@ def main() -> int:
 
         page.locator("#nav-sheets").click()
         page.locator(".snapshot-label", has_text="Pre-Bank Import").first.wait_for(
+            state="visible"
+        )
+
+        # Verify Bank Import recurring suggestion review/confirm + deduplication
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#nav-activity").click()
+        page.locator("#btn-import-bank-activity").click()
+        page.locator("#modal-bank-import").wait_for(state="visible")
+        dbs_rec_csv = (
+            "Account Details,DBS Multiplier\n"
+            "Transaction Date,Reference,Debit Amount,Credit Amount,Transaction Ref1\n"
+            "10 Dec 2026,GIRO,10.98,,SPOTIFY PREMIUM SINGAPORE\n"
+        )
+        page.locator("#input-bank-files").set_input_files(
+            {
+                "name": "dbs_spotify_test.csv",
+                "mimeType": "text/csv",
+                "buffer": dbs_rec_csv.encode("utf-8"),
+            }
+        )
+        page.locator("#bank-recurring-suggestions").wait_for(state="visible")
+        page.locator("#btn-bank-add-rec-0").click()
+        page.locator("#bank-recurring-suggestions").wait_for(state="hidden")
+        page.locator("#btn-close-bank-modal").click()
+        page.locator("#modal-bank-import").wait_for(state="hidden")
+
+        page.locator("#nav-recurring").click()
+        page.locator("article.recurring-card", has_text="Spotify").first.wait_for(
             state="visible"
         )
 

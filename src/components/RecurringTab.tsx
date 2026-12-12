@@ -1,11 +1,36 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Calendar, Check, Pause, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
+import {
+  Calendar,
+  Check,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { validateISODate, validatePositiveNumber } from '../security/validation';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
+import {
+  detectRecurringSuggestions,
+  txnsToCandidates,
+  type RecurringSuggestion,
+} from '../services/recurringDetector';
 import { useFinance } from '../store/financeStore';
-import type { RecurringFrequency, RecurringItem } from '../types/finance';
-import { formatCurrency } from '../utils/calculations';
+import type {
+  RecurringFrequency,
+  RecurringItem,
+  TransactionType,
+} from '../types/finance';
+import {
+  computeMonthlyRecurringSummary,
+  formatCurrency,
+} from '../utils/calculations';
 import '../styles/wealth.css';
+
+const DISMISSED_REC_SUGGESTIONS_KEY = 'meridian_dismissed_recurring_suggestions_v1';
 
 const FREQUENCIES: readonly RecurringFrequency[] = [
   'Weekly',
@@ -23,6 +48,15 @@ const FALLBACK_CATEGORIES = [
   'MRT & Transport',
   'ETF Investing',
   'Insurance',
+  'Other',
+];
+
+const INCOME_FALLBACK_CATEGORIES = [
+  'Salary',
+  'Bonus',
+  'Dividends',
+  'Side Income',
+  'Refund',
   'Other',
 ];
 
@@ -48,6 +82,7 @@ function diffDaysFromToday(isoDate: string, todayIso: string): number | null {
 }
 
 interface RecurringFormState {
+  type: TransactionType;
   name: string;
   categoryChoice: string;
   customCategory: string;
@@ -56,6 +91,19 @@ interface RecurringFormState {
   nextDueDate: string;
   active: boolean;
   note: string;
+}
+
+function loadDismissedSuggestionKeys(): string[] {
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_REC_SUGGESTIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string')
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 export function RecurringTab() {
@@ -74,7 +122,29 @@ export function RecurringTab() {
 
   const todayIso = getTodayIso();
 
-  const categoryOptions = useMemo(() => {
+  const recurringSummary = useMemo(
+    () => computeMonthlyRecurringSummary(data.recurring),
+    [data.recurring],
+  );
+
+  const [dismissedKeys, setDismissedKeys] = useState<string[]>(() =>
+    loadDismissedSuggestionKeys(),
+  );
+  const [pendingSuggestionKey, setPendingSuggestionKey] = useState<string | null>(
+    null,
+  );
+
+  const recurringSuggestions = useMemo(
+    () =>
+      detectRecurringSuggestions(
+        txnsToCandidates(data.transactions),
+        data.recurring,
+        new Set(dismissedKeys),
+      ),
+    [data.transactions, data.recurring, dismissedKeys],
+  );
+
+  const expenseAndSavingsCategoryOptions = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];
     for (const b of data.budgets) {
@@ -93,13 +163,35 @@ export function RecurringTab() {
     return list;
   }, [data.budgets]);
 
+  const incomeCategoryOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const fallback of INCOME_FALLBACK_CATEGORIES) {
+      if (!seen.has(fallback)) {
+        seen.add(fallback);
+        list.push(fallback);
+      }
+    }
+    for (const t of data.transactions) {
+      if (t.type === 'Income') {
+        const cat = t.category.trim();
+        if (cat && !seen.has(cat)) {
+          seen.add(cat);
+          list.push(cat);
+        }
+      }
+    }
+    return list;
+  }, [data.transactions]);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState<RecurringFormState>(() => ({
+    type: 'Expense',
     name: '',
-    categoryChoice: categoryOptions[0] ?? 'Subscriptions',
+    categoryChoice: expenseAndSavingsCategoryOptions[0] ?? 'Subscriptions',
     customCategory: '',
     amount: '',
     frequency: 'Monthly',
@@ -107,6 +199,11 @@ export function RecurringTab() {
     active: true,
     note: '',
   }));
+
+  const activeCategoryOptions =
+    form.type === 'Income'
+      ? incomeCategoryOptions
+      : expenseAndSavingsCategoryOptions;
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -160,12 +257,32 @@ export function RecurringTab() {
     return { upcomingCount: upcoming, overdueCount: overdue, activeCount: active };
   }, [data.recurring, todayIso]);
 
+  const persistDismissedKeys = (nextKeys: string[]) => {
+    setDismissedKeys(nextKeys);
+    try {
+      window.localStorage.setItem(
+        DISMISSED_REC_SUGGESTIONS_KEY,
+        JSON.stringify(nextKeys),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const dismissSuggestion = (key: string) => {
+    if (!dismissedKeys.includes(key)) {
+      persistDismissedKeys([...dismissedKeys, key]);
+    }
+  };
+
   const openAddModal = () => {
     setEditingId(null);
+    setPendingSuggestionKey(null);
     setFormError(null);
     setForm({
+      type: 'Expense',
       name: '',
-      categoryChoice: categoryOptions[0] ?? 'Subscriptions',
+      categoryChoice: expenseAndSavingsCategoryOptions[0] ?? 'Subscriptions',
       customCategory: '',
       amount: '',
       frequency: 'Monthly',
@@ -177,10 +294,17 @@ export function RecurringTab() {
   };
 
   const openEditModal = (item: RecurringItem) => {
-    const inList = categoryOptions.includes(item.category);
+    const itemType: TransactionType = item.type ?? 'Expense';
+    const opts =
+      itemType === 'Income'
+        ? incomeCategoryOptions
+        : expenseAndSavingsCategoryOptions;
+    const inList = opts.includes(item.category);
     setEditingId(item.id);
+    setPendingSuggestionKey(null);
     setFormError(null);
     setForm({
+      type: itemType,
       name: item.name,
       categoryChoice: inList ? item.category : CUSTOM_CATEGORY_VALUE,
       customCategory: inList ? '' : item.category,
@@ -193,6 +317,48 @@ export function RecurringTab() {
     setModalOpen(true);
   };
 
+  const openSuggestionModal = (sug: RecurringSuggestion) => {
+    const opts =
+      sug.type === 'Income'
+        ? incomeCategoryOptions
+        : expenseAndSavingsCategoryOptions;
+    const inList = opts.includes(sug.category);
+    setEditingId(null);
+    setPendingSuggestionKey(sug.key);
+    setFormError(null);
+    setForm({
+      type: sug.type,
+      name: sug.name,
+      categoryChoice: inList ? sug.category : CUSTOM_CATEGORY_VALUE,
+      customCategory: inList ? '' : sug.category,
+      amount: String(sug.amountSgd),
+      frequency: sug.frequency,
+      nextDueDate: sug.nextDueDate,
+      active: true,
+      note: `Auto-detected (${sug.reason})`,
+    });
+    setModalOpen(true);
+  };
+
+  const handleFormTypeChange = (nextType: TransactionType) => {
+    const nextOpts =
+      nextType === 'Income'
+        ? incomeCategoryOptions
+        : expenseAndSavingsCategoryOptions;
+    setForm((prev) => {
+      const keepExisting =
+        prev.categoryChoice === CUSTOM_CATEGORY_VALUE ||
+        nextOpts.includes(prev.categoryChoice);
+      return {
+        ...prev,
+        type: nextType,
+        categoryChoice: keepExisting
+          ? prev.categoryChoice
+          : (nextOpts[0] ?? 'Other'),
+      };
+    });
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleanName = form.name.trim();
@@ -203,7 +369,7 @@ export function RecurringTab() {
     const parsedAmount = Number(form.amount);
 
     if (!cleanName) {
-      setFormError('Enter a name for this recurring payment.');
+      setFormError('Enter a name for this recurring schedule.');
       return;
     }
     if (!cleanCategory) {
@@ -222,6 +388,7 @@ export function RecurringTab() {
     const payload: Omit<RecurringItem, 'id'> = {
       name: cleanName,
       category: cleanCategory,
+      type: form.type,
       amountSgd: Number(parsedAmount.toFixed(2)),
       frequency: form.frequency,
       nextDueDate: form.nextDueDate,
@@ -234,8 +401,12 @@ export function RecurringTab() {
       pushToast('success', `Updated "${cleanName}".`);
     } else {
       addRecurring(payload);
-      pushToast('success', `Added "${cleanName}".`);
+      if (pendingSuggestionKey) {
+        dismissSuggestion(pendingSuggestionKey);
+      }
+      pushToast('success', `Added "${cleanName}" (${form.type}).`);
     }
+    setPendingSuggestionKey(null);
     setModalOpen(false);
   };
 
@@ -268,42 +439,126 @@ export function RecurringTab() {
       {orderedCards.map((cardId) => {
         if (cardId === 'recurring-summary') {
           return (
-            <div key={cardId} className="card recurring-summary-card">
-              <div className="recurring-summary-top">
-                <div>
-                  <div className="recurring-total-label">Monthly Committed Total</div>
-                  <div className="recurring-total-value">
-                    <span className="tabular-num stealth-value">
-                      {formatCurrency(monthlyRecurringTotalSgd, 'SGD')}
+            <div key={cardId} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="card recurring-summary-card">
+                <div className="recurring-summary-top">
+                  <div>
+                    <div className="recurring-total-label">Monthly Committed Bills</div>
+                    <div className="recurring-total-value">
+                      <span className="tabular-num stealth-value">
+                        {formatCurrency(monthlyRecurringTotalSgd, 'SGD')}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="pill pill-neutral tabular-num">
+                    {activeCount} active
+                  </span>
+                </div>
+
+                <div className="rec-summary-split">
+                  <div className="summary-mini-stat">
+                    <span className="summary-mini-label">Monthly Recurring Income</span>
+                    <span className="summary-mini-value text-pos tabular-num stealth-value">
+                      +{formatCurrency(recurringSummary.incomeMonthlySgd, 'SGD')}
+                    </span>
+                  </div>
+                  <div className="summary-mini-stat">
+                    <span className="summary-mini-label">Net Recurring Delta</span>
+                    <span
+                      className={`summary-mini-value tabular-num stealth-value ${
+                        recurringSummary.netMonthlyRecurringSgd >= 0 ? 'text-pos' : ''
+                      }`}
+                    >
+                      {recurringSummary.netMonthlyRecurringSgd >= 0 ? '+' : ''}
+                      {formatCurrency(recurringSummary.netMonthlyRecurringSgd, 'SGD')}
                     </span>
                   </div>
                 </div>
-                <span className="pill pill-neutral tabular-num">
-                  {activeCount} active
-                </span>
+
+                <div className="recurring-summary-meta">
+                  <div className="summary-mini-stat">
+                    <span className="summary-mini-label">Upcoming Within 7 Days</span>
+                    <span className="summary-mini-value tabular-num">
+                      {upcomingCount}
+                      {overdueCount > 0 ? (
+                        <span className="text-neg" style={{ marginLeft: 8, fontSize: '0.8125rem' }}>
+                          ({overdueCount} overdue)
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <div className="summary-mini-stat">
+                    <span className="summary-mini-label">Annualized Commitment</span>
+                    <span className="summary-mini-value">
+                      <span className="tabular-num stealth-value">
+                        {formatCurrency(monthlyRecurringTotalSgd * 12, 'SGD')}
+                      </span>
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <div className="recurring-summary-meta">
-                <div className="summary-mini-stat">
-                  <span className="summary-mini-label">Upcoming Within 7 Days</span>
-                  <span className="summary-mini-value tabular-num">
-                    {upcomingCount}
-                    {overdueCount > 0 ? (
-                      <span className="text-neg" style={{ marginLeft: 8, fontSize: '0.8125rem' }}>
-                        ({overdueCount} overdue)
-                      </span>
-                    ) : null}
-                  </span>
+              {recurringSuggestions.length > 0 ? (
+                <div
+                  id="recurring-suggestions-card"
+                  className="card rec-suggest-card"
+                  role="region"
+                  aria-label="Smart recurring payment suggestions"
+                >
+                  <div className="recurring-summary-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Sparkles size={18} className="text-pos" aria-hidden="true" />
+                      <strong>Suggested From Statements &amp; Activity ({recurringSuggestions.length})</strong>
+                    </div>
+                  </div>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Repeated salaries, bills, and subscriptions detected without duplicating existing schedules.
+                  </p>
+                  <div className="rec-suggest-list">
+                    {recurringSuggestions.slice(0, 6).map((sug, sIdx) => (
+                      <div key={sug.key} className="rec-suggest-row">
+                        <div className="rec-suggest-top">
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ fontSize: '0.9rem', display: 'block' }}>
+                              {sug.name}
+                            </strong>
+                            <span className="field-hint" style={{ margin: 0 }}>
+                              {sug.category} · {sug.frequency} · Next: {sug.nextDueDate} ({sug.reason})
+                            </span>
+                          </div>
+                          <span
+                            className={`tabular-num stealth-value ${
+                              sug.type === 'Income' ? 'text-pos' : ''
+                            }`}
+                            style={{ fontWeight: 700, fontSize: '0.92rem' }}
+                          >
+                            {sug.type === 'Income' ? '+' : ''}
+                            {formatCurrency(sug.amountSgd, 'SGD')}
+                          </span>
+                        </div>
+                        <div className="rec-suggest-actions">
+                          <button
+                            type="button"
+                            id={`btn-accept-rec-suggest-${sIdx}`}
+                            className="btn btn-primary btn-compact"
+                            onClick={() => openSuggestionModal(sug)}
+                          >
+                            Review &amp; Add
+                          </button>
+                          <button
+                            type="button"
+                            id={`btn-dismiss-rec-suggest-${sIdx}`}
+                            className="btn btn-secondary btn-compact"
+                            onClick={() => dismissSuggestion(sug.key)}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="summary-mini-stat">
-                  <span className="summary-mini-label">Annualized Commitment</span>
-                  <span className="summary-mini-value">
-                    <span className="tabular-num stealth-value">
-                      {formatCurrency(monthlyRecurringTotalSgd * 12, 'SGD')}
-                    </span>
-                  </span>
-                </div>
-              </div>
+              ) : null}
             </div>
           );
         }
@@ -383,6 +638,11 @@ export function RecurringTab() {
                       <div className="recurring-item-info">
                         <h2 className="recurring-item-name">{item.name}</h2>
                         <div className="recurring-badges-row">
+                          {item.type === 'Income' ? (
+                            <span className="pill rec-badge-income">Income</span>
+                          ) : item.type === 'Savings' ? (
+                            <span className="pill rec-badge-savings">Savings</span>
+                          ) : null}
                           <span className="pill pill-sky">{item.category}</span>
                           <span className="pill pill-neutral">{item.frequency}</span>
                           <span className={duePillClass}>
@@ -393,7 +653,12 @@ export function RecurringTab() {
                       </div>
                       <div className="recurring-amount-col">
                         <div className="recurring-amount-main">
-                          <span className="tabular-num stealth-value">
+                          <span
+                            className={`tabular-num stealth-value ${
+                              item.type === 'Income' ? 'text-pos' : ''
+                            }`}
+                          >
+                            {item.type === 'Income' ? '+' : ''}
                             {formatCurrency(item.amountSgd, 'SGD')}
                           </span>
                         </div>
@@ -506,6 +771,28 @@ export function RecurringTab() {
 
             <form className="form-stack" onSubmit={handleSubmit}>
               <div className="field-group">
+                <span className="field-label">Schedule Type</span>
+                <div className="rec-type-segmented" role="group" aria-label="Recurring schedule type">
+                  {(['Expense', 'Income', 'Savings'] as const).map((tOpt) => (
+                    <button
+                      key={tOpt}
+                      type="button"
+                      id={`btn-rec-type-${tOpt}`}
+                      className={`rec-type-pill ${form.type === tOpt ? 'is-active' : ''}`}
+                      aria-pressed={form.type === tOpt}
+                      onClick={() => handleFormTypeChange(tOpt)}
+                    >
+                      {tOpt === 'Income'
+                        ? 'Income (Salary)'
+                        : tOpt === 'Savings'
+                          ? 'Savings / DCA'
+                          : 'Expense / Bill'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="field-group">
                 <label className="field-label" htmlFor="input-rec-name">
                   Name
                 </label>
@@ -513,7 +800,13 @@ export function RecurringTab() {
                   id="input-rec-name"
                   className="field-input"
                   type="text"
-                  placeholder="e.g. Circles.Life Mobile"
+                  placeholder={
+                    form.type === 'Income'
+                      ? 'e.g. Monthly Base Salary'
+                      : form.type === 'Savings'
+                        ? 'e.g. Monthly ETF DCA'
+                        : 'e.g. Circles.Life Mobile'
+                  }
                   aria-label="Recurring payment name"
                   value={form.name}
                   onChange={(e) =>
@@ -538,7 +831,7 @@ export function RecurringTab() {
                     }))
                   }
                 >
-                  {categoryOptions.map((cat) => (
+                  {activeCategoryOptions.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>

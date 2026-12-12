@@ -129,7 +129,7 @@ describe('sheetsSchema & formula builders', () => {
     expect(INPUT_COLUMN_RANGES).toEqual({
       Transactions: 'A2:M',
       Budgets: 'A2:D',
-      Recurring: 'A2:H',
+      Recurring: 'A2:I',
       Investment_Txns: 'A2:I',
       Accounts: 'A2:G',
     });
@@ -518,7 +518,7 @@ describe('sheetsApi input-range protection and error handling', () => {
     expect(clearBody.ranges).toEqual([
       'Transactions!A2:M',
       'Budgets!A2:D',
-      'Recurring!A2:H',
+      'Recurring!A2:I',
       'Investment_Txns!A2:I',
       'Accounts!A2:G',
       'Merchant_Rules!A2:F',
@@ -533,7 +533,7 @@ describe('sheetsApi input-range protection and error handling', () => {
     expect(updatedRanges).toEqual([
       'Transactions!A2:M',
       'Budgets!A2:D',
-      'Recurring!A2:H',
+      'Recurring!A2:I',
       'Investment_Txns!A2:I',
       'Accounts!A2:G',
       'Merchant_Rules!A2:F',
@@ -738,7 +738,7 @@ describe('googleAuth memory-only OAuth & demoData invariants', () => {
   it('starter Singapore data covers 2026-11 and 2026-12, 11 budgets, 5 recurring, 4 holdings, 3 accounts', () => {
     const starter = createStarterSingaporeData();
     expect(starter.budgets).toHaveLength(11);
-    expect(starter.recurring).toHaveLength(5);
+    expect(starter.recurring).toHaveLength(6);
     expect(starter.accounts).toHaveLength(3);
     expect(starter.holdingsMeta).toHaveLength(4);
     expect(starter.transactions.some((t) => t.date.startsWith('2026-12'))).toBe(true);
@@ -901,6 +901,60 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
     expect(v2Report.status).toBe('healthy');
     expect(v2Report.score).toBe(100);
   });
+
+  it('round-trips Recurring Type column (Income/Expense/Savings) and keeps legacy 8-col Recurring healthy', () => {
+    const base = createStarterSingaporeData();
+    const withIncomeAndSavings = {
+      ...base,
+      recurring: [
+        ...base.recurring,
+        {
+          id: 'rec-inc-test',
+          name: 'Salary Monthly',
+          category: 'Salary',
+          type: 'Income' as const,
+          amountSgd: 7100,
+          frequency: 'Monthly' as const,
+          nextDueDate: '2027-01-01',
+          active: true,
+        },
+        {
+          id: 'rec-sav-test',
+          name: 'IBKR DCA',
+          category: 'ETF Investing',
+          type: 'Savings' as const,
+          amountSgd: 1200,
+          frequency: 'Monthly' as const,
+          nextDueDate: '2027-01-05',
+          active: true,
+        },
+      ],
+    };
+
+    const rawTabs = appDataToHealthyRawTabs(withIncomeAndSavings);
+    expect(rawTabs.Recurring[0]).toHaveLength(9);
+    expect(rawTabs.Recurring[0][8]).toBe('Type');
+
+    const reparsed = parseWorkbookRawTabs(rawTabs);
+    const inc = reparsed.recurring.find((r) => r.id === 'rec-inc-test');
+    const sav = reparsed.recurring.find((r) => r.id === 'rec-sav-test');
+    expect(inc?.type).toBe('Income');
+    expect(sav?.type).toBe('Savings');
+
+    const recCsv = exportTabCsv('Recurring', reparsed);
+    expect(recCsv).toContain('ID,Name,Category,Amount_SGD,Frequency,NextDueDate,Active,Note,Type');
+    expect(recCsv).toContain('rec-inc-test,Salary Monthly,Salary,7100,Monthly,2027-01-01,TRUE,,Income');
+
+    // Legacy 8-column Recurring!A1:H remains healthy (0 penalty)
+    const legacyRecurringTabs = {
+      ...rawTabs,
+      Recurring: rawTabs.Recurring.map((r) => r.slice(0, 8)),
+    };
+    const legacyDiag = diagnoseWorkbook(legacyRecurringTabs, [...ALL_WORKBOOK_TABS]);
+    expect(legacyDiag.status).toBe('healthy');
+    expect(legacyDiag.score).toBe(100);
+  });
 });
+
 
 

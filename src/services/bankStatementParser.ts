@@ -14,6 +14,7 @@ import type {
   TransactionEntryStatus,
   TransactionType,
 } from '../types/finance';
+import { inferSubcategoryFromText } from './categoryCatalog';
 import { parseCsvRows } from './ibkrParser';
 import { classifyBankTransaction, scrubBankDescriptionPii } from './merchantRules';
 import type { PdfPageItems } from './pdfTextExtractor';
@@ -425,6 +426,7 @@ function finalizeBankRow(
     direction: raw.direction,
     type: finalType,
     category: finalCategory,
+    subcategory: inferSubcategoryFromText(finalCategory, cleanDesc) || undefined,
     entryStatus: finalStatus,
     accountName: raw.accountName,
     importSource: raw.importSource,
@@ -1599,6 +1601,7 @@ export function exportParsedBankStatementToCsv(
     'Description',
     'Type',
     'Category',
+    'Subcategory',
     'Status',
     'Amount_SGD',
     'Direction',
@@ -1613,6 +1616,7 @@ export function exportParsedBankStatementToCsv(
     r.description,
     r.type,
     r.category,
+    r.subcategory ?? '',
     r.entryStatus,
     r.amountSgd.toFixed(2),
     r.direction,
@@ -1621,6 +1625,69 @@ export function exportParsedBankStatementToCsv(
   ]);
 
   return [headers, ...dataRows]
+    .map((row) => row.map((cell) => sanitizeCsvField(cell)).join(','))
+    .join('\n');
+}
+
+export function exportCombinedBankStatementsToCsv(
+  statements: ParsedBankStatement[],
+  editedRows?: ParsedBankRow[],
+): string {
+  const headers = [
+    'StatementFile',
+    'Institution',
+    'Date',
+    'PostDate',
+    'Account',
+    'Description',
+    'Type',
+    'Category',
+    'Subcategory',
+    'Status',
+    'Amount_SGD',
+    'Direction',
+    'ExternalRef',
+    'ForeignCurrency',
+  ];
+
+  const editedByTempId = new Map<string, ParsedBankRow>();
+  if (editedRows) {
+    for (const er of editedRows) {
+      editedByTempId.set(er.tempId, er);
+    }
+  }
+
+  const combined: Array<{ sortDate: string; cells: string[] }> = [];
+
+  for (const stmt of statements) {
+    for (const orig of stmt.rows) {
+      const r = editedByTempId.get(orig.tempId) ?? orig;
+      if (editedRows && !r.included) continue;
+      combined.push({
+        sortDate: r.date,
+        cells: [
+          stmt.fileName,
+          stmt.institution,
+          r.date,
+          r.postDate ?? '',
+          r.accountName,
+          r.description,
+          r.type,
+          r.category,
+          r.subcategory ?? '',
+          r.entryStatus,
+          r.amountSgd.toFixed(2),
+          r.direction,
+          r.externalRef,
+          r.foreignCurrencyNote ?? '',
+        ],
+      });
+    }
+  }
+
+  combined.sort((a, b) => a.sortDate.localeCompare(b.sortDate));
+
+  return [headers, ...combined.map((entry) => entry.cells)]
     .map((row) => row.map((cell) => sanitizeCsvField(cell)).join(','))
     .join('\n');
 }
