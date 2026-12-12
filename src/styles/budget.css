@@ -110,6 +110,16 @@
   color: var(--accent-emerald);
 }
 
+.top-bar-wide-only {
+  display: none;
+}
+
+@media (min-width: 600px) {
+  .top-bar-wide-only {
+    display: inline-flex;
+  }
+}
+
 @keyframes meridian-spin {
   from {
     transform: rotate(0deg);
@@ -130,7 +140,7 @@
   left: 50%;
   transform: translateX(-50%);
   width: 100%;
-  max-width: var(--app-max-width);
+  max-width: var(--shell-max-width, var(--app-max-width));
   z-index: 45;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -140,6 +150,7 @@
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-top: 1px solid var(--border-subtle);
+  transition: max-width 0.22s var(--ease-out);
 }
 
 .bottom-nav-btn {
@@ -540,7 +551,7 @@
 .fab-quick-add {
   position: fixed;
   bottom: calc(74px + var(--sab));
-  right: max(16px, calc(50% - 230px + 16px));
+  right: max(16px, calc(50% - (var(--shell-max-width, 460px) / 2) + 20px));
   z-index: 42;
   width: 54px;
   height: 54px;
@@ -551,7 +562,7 @@
   align-items: center;
   justify-content: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  transition: transform 0.15s var(--ease-out), background-color 0.15s ease;
+  transition: transform 0.15s var(--ease-out), background-color 0.15s ease, right 0.22s var(--ease-out);
 }
 
 .fab-quick-add:hover {
@@ -977,3 +988,83 @@
   border-top: 1px solid var(--border-subtle);
   margin: 4px 0;
 }
+
+/* ==========================================================================
+   Responsive iPad & MacBook Layouts (Active in Auto & Fullscreen Wide modes)
+   ========================================================================== */
+.overview-hero-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.category-groups-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.category-group-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .app-viewport:not(.layout-compact) .sheet-pill-inner {
+    max-width: 240px;
+  }
+
+  .app-viewport:not(.layout-compact) .overview-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: stretch;
+  }
+
+  .app-viewport:not(.layout-compact) .cashflow-card {
+    justify-content: space-between;
+  }
+
+  .app-viewport:not(.layout-compact) .allocation-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .app-viewport:not(.layout-compact) .allocation-row {
+    padding-top: 0;
+    border-top: none;
+    padding-left: 16px;
+    border-left: 1px solid var(--border-subtle);
+  }
+
+  .app-viewport:not(.layout-compact) .allocation-row:first-child {
+    padding-left: 0;
+    border-left: none;
+  }
+}
+
+@media (min-width: 840px) {
+  .app-viewport:not(.layout-compact) .category-groups-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
+  .app-viewport:not(.layout-compact) .activity-filters-card {
+    display: grid;
+    grid-template-columns: minmax(200px, 1.3fr) auto minmax(180px, 0.7fr);
+    align-items: center;
+    gap: 12px;
+  }
+}
+
+@media (min-width: 1100px) {
+  .app-viewport:not(.layout-compact) .category-groups-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+

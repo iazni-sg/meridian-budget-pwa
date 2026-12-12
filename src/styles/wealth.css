@@ -1121,7 +1121,7 @@
   bottom: calc(82px + var(--sab));
   transform: translateX(-50%);
   width: calc(100% - 24px);
-  max-width: calc(var(--app-max-width) - 24px);
+  max-width: min(520px, calc(var(--shell-max-width, var(--app-max-width)) - 24px));
   z-index: 80;
   display: flex;
   flex-direction: column;
@@ -1193,3 +1193,97 @@
   font-size: 0.875rem;
   color: var(--text-secondary);
 }
+
+/* ==========================================================================
+   Display & Fullscreen Layout Selector + iPad / MacBook Responsive Grids
+   ========================================================================== */
+.layout-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.layout-option-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 70px;
+  padding: 10px 6px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  text-align: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.layout-option-btn:hover {
+  background-color: var(--bg-interactive);
+  color: var(--text-primary);
+}
+
+.layout-option-btn.is-active {
+  background-color: var(--accent-emerald-dim);
+  border-color: rgba(0, 200, 150, 0.4);
+  color: var(--accent-emerald);
+}
+
+.layout-option-label {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.layout-option-hint {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.layout-option-btn.is-active .layout-option-hint {
+  color: var(--text-secondary);
+}
+
+@media (min-width: 768px) {
+  .app-viewport:not(.layout-compact) .recurring-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+
+  .app-viewport:not(.layout-compact) .holding-row {
+    grid-template-columns: minmax(0, 1.5fr) 128px minmax(0, 1fr);
+    padding: 14px 20px;
+  }
+
+  .app-viewport:not(.layout-compact) .holding-spark .sparkline-svg {
+    width: 112px;
+    height: 34px;
+  }
+}
+
+@media (min-width: 860px) {
+  .app-viewport:not(.layout-compact) .ledger-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+
+  .app-viewport:not(.layout-compact) .vault-stack {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+}
+
+@media (min-width: 1180px) {
+  .app-viewport:not(.layout-compact) .recurring-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+

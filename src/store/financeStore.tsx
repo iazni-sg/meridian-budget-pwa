@@ -61,6 +61,7 @@ import type {
   AppDataState,
   BudgetCategory,
   InvestmentTxn,
+  LayoutMode,
   MonthlySummary,
   NavTab,
   NetWorthSummary,
@@ -90,6 +91,7 @@ export type AppMode = 'demo' | 'live';
 interface StoredAppPrefs {
   mode: AppMode;
   stealthMode: boolean;
+  layoutMode: LayoutMode;
   clientId: string;
   activeSheet: SheetRecord | null;
   savedSheets: SheetRecord[];
@@ -114,6 +116,7 @@ export interface FinanceContextValue {
   activeMonth: string;
   activeTab: NavTab;
   stealthMode: boolean;
+  layoutMode: LayoutMode;
   syncStatus: SyncStatus;
   clientId: string;
   signedIn: boolean;
@@ -137,6 +140,8 @@ export interface FinanceContextValue {
   setActiveTab: (tab: NavTab) => void;
   setActiveMonth: (yearMonth: string) => void;
   shiftActiveMonth: (delta: number) => void;
+  setLayoutMode: (mode: LayoutMode) => void;
+  cycleLayoutMode: () => void;
   dismissToast: (id: string) => void;
   pushToast: (kind: ToastMessage['kind'], text: string) => void;
 
@@ -432,6 +437,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [stealthMode, setStealthMode] = useState<boolean>(
     Boolean(initialPrefs.stealthMode),
   );
+  const [layoutMode, setLayoutModeState] = useState<LayoutMode>(() => {
+    const saved = initialPrefs.layoutMode;
+    return saved === 'compact' || saved === 'wide' || saved === 'auto'
+      ? saved
+      : 'auto';
+  });
   const [clientId, setClientIdState] = useState<string>(
     typeof initialPrefs.clientId === 'string' ? initialPrefs.clientId : '',
   );
@@ -517,12 +528,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     saveStoredPrefs({
       mode,
       stealthMode,
+      layoutMode,
       clientId,
       activeSheet,
       savedSheets,
       activeMonth,
     });
-  }, [mode, stealthMode, clientId, activeSheet, savedSheets, activeMonth]);
+  }, [mode, stealthMode, layoutMode, clientId, activeSheet, savedSheets, activeMonth]);
 
   // Persist vault data whenever unlocked data changes (encrypted when PIN lock enabled)
   const enqueueVaultPersist = useCallback(
@@ -1804,6 +1816,25 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setStealthMode((prev) => !prev);
   }, []);
 
+  const setLayoutMode = useCallback((nextMode: LayoutMode) => {
+    setLayoutModeState(nextMode);
+  }, []);
+
+  const cycleLayoutMode = useCallback(() => {
+    setLayoutModeState((prev) => {
+      const next: LayoutMode =
+        prev === 'auto' ? 'wide' : prev === 'wide' ? 'compact' : 'auto';
+      const label =
+        next === 'wide'
+          ? 'Fullscreen Wide (iPad / MacBook)'
+          : next === 'compact'
+            ? 'Compact (iPhone frame)'
+            : 'Adaptive (Auto)';
+      pushToast('info', `Display layout: ${label}`);
+      return next;
+    });
+  }, [pushToast]);
+
   // Derived calculations
   const monthTransactions = useMemo(
     () => getMonthTransactions(data.transactions, activeMonth),
@@ -1837,6 +1868,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       activeMonth,
       activeTab,
       stealthMode,
+      layoutMode,
       syncStatus,
       clientId,
       signedIn,
@@ -1856,6 +1888,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setActiveTab,
       setActiveMonth,
       shiftActiveMonth,
+      setLayoutMode,
+      cycleLayoutMode,
       dismissToast,
       pushToast,
       addTransaction,
@@ -1905,6 +1939,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       activeMonth,
       activeTab,
       stealthMode,
+      layoutMode,
       syncStatus,
       clientId,
       signedIn,
@@ -1923,6 +1958,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       monthlyRecurringTotalSgd,
       setActiveMonth,
       shiftActiveMonth,
+      setLayoutMode,
+      cycleLayoutMode,
       dismissToast,
       pushToast,
       addTransaction,

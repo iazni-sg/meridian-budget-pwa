@@ -282,8 +282,8 @@ def main() -> int:
         page.locator("#btn-unlock-pin").click()
         page.locator("#pin-lock-screen").wait_for(state="hidden")
 
-        # Scenario 10: PWA Manifest + Desktop Viewport Check
-        print("10/10 Verifying PWA Manifest HTTP 200 & Desktop 1280x800 Layout...")
+        # Scenario 10: PWA Manifest + iPad & MacBook Responsive Fullscreen Resize Checks
+        print("10/10 Verifying PWA Manifest & iPad (820x1180) + MacBook (1440x900) Fullscreen Resize...")
         with urllib.request.urlopen(f"{BASE_URL}/manifest.webmanifest") as resp:
             assert resp.status == 200
             manifest = json.loads(resp.read().decode("utf-8"))
@@ -294,9 +294,50 @@ def main() -> int:
                 with urllib.request.urlopen(icon_url) as icon_resp:
                     assert icon_resp.status == 200
 
-        page.set_viewport_size({"width": 1280, "height": 800})
+        # iPad Portrait (820x1180)
+        page.set_viewport_size({"width": 820, "height": 1180})
         page.locator("#nav-overview").click()
-        assert_no_overflow(page, "Desktop 1280x800")
+        page.wait_for_timeout(250)
+        ipad_w = page.evaluate(
+            "() => document.querySelector('.app-shell').getBoundingClientRect().width"
+        )
+        assert ipad_w >= 800, f"Expected iPad Auto shell >= 800px, got {ipad_w}"
+        assert_no_overflow(page, "iPad 820x1180")
+
+        # MacBook (1440x900): Auto (~1180px) -> Wide (1440px) -> Compact (460px) -> Auto
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(250)
+        auto_w = page.evaluate(
+            "() => document.querySelector('.app-shell').getBoundingClientRect().width"
+        )
+        assert 1140 <= auto_w <= 1200, f"Expected MacBook Auto width ~1180px, got {auto_w}"
+        assert_no_overflow(page, "MacBook Auto 1440x900")
+
+        page.locator("#btn-layout-toggle").click()
+        page.wait_for_timeout(300)
+        wide_w = page.evaluate(
+            "() => document.querySelector('.app-shell').getBoundingClientRect().width"
+        )
+        assert wide_w >= 1400, f"Expected MacBook Wide width >= 1400px, got {wide_w}"
+        assert_no_overflow(page, "MacBook Wide 1440x900")
+
+        page.locator("#btn-layout-toggle").click()
+        page.wait_for_timeout(300)
+        compact_w = page.evaluate(
+            "() => document.querySelector('.app-shell').getBoundingClientRect().width"
+        )
+        assert 450 <= compact_w <= 470, f"Expected Compact width ~460px, got {compact_w}"
+        assert_no_overflow(page, "MacBook Compact 1440x900")
+
+        # Verify Card 6 in Sheets Vault switches cleanly back to Auto
+        page.locator("#nav-sheets").click()
+        page.locator("#btn-layout-auto").click()
+        page.wait_for_timeout(300)
+        restored_w = page.evaluate(
+            "() => document.querySelector('.app-shell').getBoundingClientRect().width"
+        )
+        assert 1140 <= restored_w <= 1200, f"Expected restored Auto width ~1180px, got {restored_w}"
+        assert_no_overflow(page, "MacBook Sheets Vault Auto")
 
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"

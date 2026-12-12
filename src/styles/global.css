@@ -50,17 +50,42 @@ a:hover {
   text-decoration: underline;
 }
 
-/* App Shell */
+/* App Shell & Responsive Device Modes (iPhone / iPad / MacBook) */
 .app-viewport {
+  --shell-max-width: var(--app-max-width);
   min-height: 100dvh;
   display: flex;
   justify-content: center;
   background: radial-gradient(circle at 50% 0%, #131a24 0%, var(--bg-canvas) 62%);
 }
 
+.app-viewport.layout-compact {
+  --shell-max-width: 460px;
+}
+
+.app-viewport.layout-auto {
+  --shell-max-width: 100%;
+}
+
+@media (min-width: 768px) {
+  .app-viewport.layout-auto {
+    --shell-max-width: 920px;
+  }
+}
+
+@media (min-width: 1120px) {
+  .app-viewport.layout-auto {
+    --shell-max-width: 1180px;
+  }
+}
+
+.app-viewport.layout-wide {
+  --shell-max-width: 100%;
+}
+
 .app-shell {
   width: 100%;
-  max-width: var(--app-max-width);
+  max-width: var(--shell-max-width, var(--app-max-width));
   min-height: 100dvh;
   background-color: var(--bg-canvas);
   position: relative;
@@ -68,6 +93,19 @@ a:hover {
   flex-direction: column;
   border-left: 1px solid var(--border-subtle);
   border-right: 1px solid var(--border-subtle);
+  transition: max-width 0.22s var(--ease-out);
+}
+
+.app-viewport.layout-wide .app-shell {
+  border-left: none;
+  border-right: none;
+}
+
+@media (max-width: 767px) {
+  .app-viewport.layout-auto .app-shell {
+    border-left: none;
+    border-right: none;
+  }
 }
 
 @media (max-width: 480px) {
@@ -83,6 +121,13 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+@media (min-width: 768px) {
+  .app-viewport:not(.layout-compact) .app-main {
+    padding: 18px max(24px, var(--sar)) calc(98px + var(--sab)) max(24px, var(--sal));
+    gap: 20px;
+  }
 }
 
 /* Typography & Numbers */
@@ -345,6 +390,12 @@ a:hover {
   .modal-sheet {
     border-radius: var(--radius-xl);
     padding: 20px;
+  }
+}
+
+@media (min-width: 768px) {
+  .app-viewport:not(.layout-compact) .modal-sheet {
+    max-width: 540px;
   }
 }
 

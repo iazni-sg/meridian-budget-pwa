@@ -2,19 +2,25 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Copy,
   Download,
+  Expand,
   ExternalLink,
   FileSpreadsheet,
   History,
   KeyRound,
   Lock,
+  Maximize2,
+  Minimize2,
+  Monitor,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Smartphone,
   Stethoscope,
   Trash2,
   Unlock,
 } from 'lucide-react';
 import { useFinance } from '../store/financeStore';
+import type { LayoutMode } from '../types/finance';
 import { SheetDoctorModal } from './SheetDoctorModal';
 import '../styles/wealth.css';
 
@@ -32,6 +38,7 @@ function formatTimestamp(iso: string): string {
 export function SheetsVaultTab() {
   const {
     mode,
+    layoutMode,
     clientId,
     signedIn,
     activeSheet,
@@ -41,6 +48,7 @@ export function SheetsVaultTab() {
     pinMeta,
     isSyncing,
     syncStatus,
+    setLayoutMode,
     setClientId,
     signInGoogle,
     signOutGoogle,
@@ -826,6 +834,113 @@ export function SheetsVaultTab() {
               </button>
             ) : null}
           </div>
+        </article>
+
+        {/* 6. Display & Fullscreen Layout Card */}
+        <article className="card vault-card">
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <Monitor size={18} className="text-sky" aria-hidden="true" />
+              <span>6. Display &amp; Fullscreen Layout</span>
+            </h2>
+            <span className="pill pill-sky">
+              {layoutMode === 'wide'
+                ? 'Fullscreen Wide'
+                : layoutMode === 'compact'
+                  ? 'Compact'
+                  : 'Adaptive Auto'}
+            </span>
+          </div>
+
+          <p className="field-hint" style={{ margin: 0 }}>
+            Choose how Meridian adapts across iPhone, iPad, and MacBook screens. Your Google Sheet data and OAuth setup remain untouched.
+          </p>
+
+          <div
+            className="layout-mode-grid"
+            role="radiogroup"
+            aria-label="Screen size and layout mode"
+          >
+            {(
+              [
+                {
+                  id: 'auto',
+                  label: 'Auto',
+                  hint: 'iPhone / iPad / Mac',
+                  Icon: Monitor,
+                },
+                {
+                  id: 'compact',
+                  label: 'Compact',
+                  hint: '460px iPhone',
+                  Icon: Smartphone,
+                },
+                {
+                  id: 'wide',
+                  label: 'Fullscreen',
+                  hint: 'Edge-to-edge',
+                  Icon: Maximize2,
+                },
+              ] as const
+            ).map(({ id, label, hint, Icon }) => {
+              const active = layoutMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  id={`btn-layout-${id}`}
+                  role="radio"
+                  aria-checked={active}
+                  aria-label={`Set layout to ${label} (${hint})`}
+                  className={
+                    active ? 'layout-option-btn is-active' : 'layout-option-btn'
+                  }
+                  onClick={() => {
+                    setLayoutMode(id as LayoutMode);
+                    pushToast('info', `Display layout set to ${label}.`);
+                  }}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                  <span className="layout-option-label">{label}</span>
+                  <span className="layout-option-hint">{hint}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {typeof document !== 'undefined' && document.fullscreenEnabled ? (
+            <button
+              type="button"
+              id="btn-vault-fullscreen"
+              className="btn btn-secondary btn-full"
+              aria-label="Toggle browser fullscreen mode"
+              onClick={async () => {
+                try {
+                  if (document.fullscreenElement) {
+                    await document.exitFullscreen();
+                  } else if (document.documentElement.requestFullscreen) {
+                    await document.documentElement.requestFullscreen();
+                  }
+                } catch {
+                  pushToast(
+                    'info',
+                    'Browser fullscreen is controlled by your browser window or Home Screen PWA mode.',
+                  );
+                }
+              }}
+            >
+              {typeof document !== 'undefined' && document.fullscreenElement ? (
+                <Minimize2 size={16} aria-hidden="true" />
+              ) : (
+                <Expand size={16} aria-hidden="true" />
+              )}
+              <span>Toggle Browser Fullscreen</span>
+            </button>
+          ) : (
+            <p className="field-hint" style={{ margin: 0 }}>
+              Tip: On iPhone &amp; iPad, open Meridian from your Home Screen icon for true full-screen standalone mode without Safari bars.
+            </p>
+          )}
         </article>
       </div>
 

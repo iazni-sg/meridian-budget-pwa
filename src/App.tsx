@@ -14,7 +14,7 @@ import { useFinance } from './store/financeStore';
 import type { Transaction } from './types/finance';
 
 export function App() {
-  const { activeTab, stealthMode, locked } = useFinance();
+  const { activeTab, stealthMode, layoutMode, locked } = useFinance();
   const [globalQuickAddOpen, setGlobalQuickAddOpen] = useState(false);
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
   const [globalSplitOpen, setGlobalSplitOpen] = useState(false);
@@ -34,7 +34,7 @@ export function App() {
   };
 
   return (
-    <div className="app-viewport">
+    <div className={`app-viewport layout-${layoutMode}`}>
       <div className={`app-shell${stealthMode ? ' stealth-active' : ''}`}>
         <TopBar onOpenQuickAdd={() => openQuickAdd(null)} />
 

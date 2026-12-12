@@ -126,50 +126,52 @@ export function OverviewTab({
         </div>
       </div>
 
-      <NetWorthCard onManageAccounts={handleManageAccounts} />
+      <div className="overview-hero-grid">
+        <NetWorthCard onManageAccounts={handleManageAccounts} />
 
-      <section className="card cashflow-card" aria-label="Monthly Cashflow Summary">
-        <div className="cashflow-header">
-          <h2 className="section-heading">Monthly Cashflow</h2>
-          <span className={savingsRateClass}>
-            Savings Rate {monthlySummary.savingsRatePct.toFixed(1)}%
-          </span>
-        </div>
-
-        <div className="cashflow-grid">
-          <div className="cashflow-cell">
-            <span className="cashflow-cell-label">Income</span>
-            <span className="tabular-num stealth-value cashflow-cell-value text-pos">
-              {formatCurrency(monthlySummary.totalIncomeSgd)}
+        <section className="card cashflow-card" aria-label="Monthly Cashflow Summary">
+          <div className="cashflow-header">
+            <h2 className="section-heading">Monthly Cashflow</h2>
+            <span className={savingsRateClass}>
+              Savings Rate {monthlySummary.savingsRatePct.toFixed(1)}%
             </span>
           </div>
 
-          <div className="cashflow-cell">
-            <span className="cashflow-cell-label">Spent</span>
-            <span className="tabular-num stealth-value cashflow-cell-value text-neg">
-              {formatCurrency(monthlySummary.totalExpensesSgd)}
-            </span>
+          <div className="cashflow-grid">
+            <div className="cashflow-cell">
+              <span className="cashflow-cell-label">Income</span>
+              <span className="tabular-num stealth-value cashflow-cell-value text-pos">
+                {formatCurrency(monthlySummary.totalIncomeSgd)}
+              </span>
+            </div>
+
+            <div className="cashflow-cell">
+              <span className="cashflow-cell-label">Spent</span>
+              <span className="tabular-num stealth-value cashflow-cell-value text-neg">
+                {formatCurrency(monthlySummary.totalExpensesSgd)}
+              </span>
+            </div>
+
+            <div className="cashflow-cell">
+              <span className="cashflow-cell-label">Saved</span>
+              <span className="tabular-num stealth-value cashflow-cell-value text-sky">
+                {formatCurrency(monthlySummary.totalSavingsSgd)}
+              </span>
+            </div>
           </div>
 
-          <div className="cashflow-cell">
-            <span className="cashflow-cell-label">Saved</span>
-            <span className="tabular-num stealth-value cashflow-cell-value text-sky">
-              {formatCurrency(monthlySummary.totalSavingsSgd)}
+          <div className="cashflow-footer">
+            <span>Unallocated Cashflow</span>
+            <span
+              className={`tabular-num stealth-value ${
+                monthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
+              }`}
+            >
+              {formatCurrency(monthlySummary.netCashflowSgd, 'SGD', { signed: true })}
             </span>
           </div>
-        </div>
-
-        <div className="cashflow-footer">
-          <span>Unallocated Cashflow</span>
-          <span
-            className={`tabular-num stealth-value ${
-              monthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
-            }`}
-          >
-            {formatCurrency(monthlySummary.netCashflowSgd, 'SGD', { signed: true })}
-          </span>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <section className="card allocation-card" aria-label="50 30 20 Allocation">
         <div className="cashflow-header">
@@ -256,14 +258,15 @@ export function OverviewTab({
               </button>
             </div>
           ) : (
-            BUCKET_ORDER.map((bucketName) => {
+            <div className="category-groups-grid">
+            {BUCKET_ORDER.map((bucketName) => {
               const items = monthlySummary.categories.filter(
                 (c) => c.bucket === bucketName,
               );
               if (items.length === 0) return null;
 
               return (
-                <div key={bucketName}>
+                <div key={bucketName} className="category-group-col">
                   <div className="category-group-label">{bucketName}</div>
                   {items.map((cat) => {
                     const displayName = unsanitizeDisplay(cat.category);
@@ -325,7 +328,8 @@ export function OverviewTab({
                   })}
                 </div>
               );
-            })
+            })}
+            </div>
           )}
         </div>
       </section>

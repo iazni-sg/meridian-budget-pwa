@@ -11,6 +11,7 @@ export type CurrencyCode = 'SGD' | 'USD';
 export type AccountKind = 'Cash' | 'Savings' | 'Debt' | 'CreditCard';
 
 export type NavTab = 'overview' | 'activity' | 'recurring' | 'investments' | 'sheets';
+export type LayoutMode = 'auto' | 'compact' | 'wide';
 
 export interface Transaction {
   id: string;
