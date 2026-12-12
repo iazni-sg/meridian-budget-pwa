@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Stethoscope,
   Sun,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import { isPlatformAuthenticatorAvailable } from '../security/passkey';
 import { FIXED_PIN_LENGTH } from '../security/pinLock';
+import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { DensityMode, LayoutMode, ThemeMode } from '../types/finance';
 import { BankImportModal } from './BankImportModal';
@@ -53,6 +55,7 @@ export function SheetsVaultTab() {
     themeMode,
     resolvedTheme,
     densityMode,
+    userLayoutConfig,
     autoSyncOnImport,
     clientId,
     signedIn,
@@ -66,6 +69,7 @@ export function SheetsVaultTab() {
     setLayoutMode,
     setThemeMode,
     setDensityMode,
+    openLayoutEditor,
     setAutoSyncOnImport,
     setClientId,
     signInGoogle,
@@ -232,30 +236,44 @@ export function SheetsVaultTab() {
       )
     : snapshots;
 
-  const showCard1 = matchesVaultCard(
-    '1. google connection auth oauth client id setup sync sign in',
-    clientIdInput,
-    syncStatus.message ?? '',
-  );
-  const showCard2 =
+  const orderedVaultCards = getOrderedVisibleCards(userLayoutConfig, 'sheets');
+  const vaultOrderOf = (cardId: string) => orderedVaultCards.indexOf(cardId);
+  const showCard1 =
+    orderedVaultCards.includes('vault-google') &&
     matchesVaultCard(
+      '1. google connection auth oauth client id setup sync sign in',
+      clientIdInput,
+      syncStatus.message ?? '',
+    );
+  const showCard2 =
+    orderedVaultCards.includes('vault-sheet') &&
+    (matchesVaultCard(
       '2. paste switch google sheet link copy drive version history saved switcher fresh template starter blank create reset',
       activeSheet?.title ?? '',
       activeSheet?.spreadsheetId ?? '',
-    ) || filteredSavedSheets.length > 0;
-  const showCard3 = matchesVaultCard(
-    '3. sheet doctor recovery schema v2 corruption repair health scan',
-  );
-  const showCard4 =
+    ) ||
+      filteredSavedSheets.length > 0);
+  const showCard3 =
+    orderedVaultCards.includes('vault-doctor') &&
     matchesVaultCard(
+      '3. sheet doctor recovery schema v2 corruption repair health scan',
+    );
+  const showCard4 =
+    orderedVaultCards.includes('vault-snapshots') &&
+    (matchesVaultCard(
       '4. snapshots portability json csv backup export import ibkr bank pdf auto-sync',
-    ) || filteredSnapshots.length > 0;
-  const showCard5 = matchesVaultCard(
-    '5. owasp security encryption aes-256-gcm pbkdf2 pin lock 6-digit passkey face id touch id biometric wipe',
-  );
-  const showCard6 = matchesVaultCard(
-    '6. display theme appearance dark light system auto density compact standard screen size layout fullscreen iphone ipad mac',
-  );
+    ) ||
+      filteredSnapshots.length > 0);
+  const showCard5 =
+    orderedVaultCards.includes('vault-security') &&
+    matchesVaultCard(
+      '5. owasp security encryption aes-256-gcm pbkdf2 pin lock 6-digit passkey face id touch id biometric wipe',
+    );
+  const showCard6 =
+    orderedVaultCards.includes('vault-display') &&
+    matchesVaultCard(
+      '6. display theme appearance dark light system auto density compact standard screen size layout fullscreen iphone ipad mac',
+    );
 
   return (
     <section className="wealth-page" aria-label="Sheets and Security Vault">
@@ -266,6 +284,16 @@ export function SheetsVaultTab() {
             Google Sheets live sync, Sheet Doctor recovery &amp; AES-GCM PIN lock
           </p>
         </div>
+        <button
+          id="btn-customize-layout-vault-header"
+          type="button"
+          className="btn btn-secondary btn-compact"
+          onClick={openLayoutEditor}
+          aria-label="Customize navigation and card layout"
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" />
+          <span>Layout</span>
+        </button>
       </header>
 
       <div className="tab-search-bar">
@@ -284,7 +312,10 @@ export function SheetsVaultTab() {
       <div className="vault-stack">
         {/* 1. Google Connection & Auth Card */}
         {showCard1 && (
-        <article className="card vault-card">
+        <article
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-google') }}
+        >
           <div className="vault-card-header">
             <h2 className="vault-card-title">
               <KeyRound size={18} className="text-sky" aria-hidden="true" />
@@ -402,7 +433,10 @@ export function SheetsVaultTab() {
 
         {/* 2. Paste & Switch Google Sheet Card */}
         {showCard2 && (
-        <article className="card vault-card">
+        <article
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-sheet') }}
+        >
           <div className="vault-card-header">
             <h2 className="vault-card-title">
               <FileSpreadsheet size={18} className="text-pos" aria-hidden="true" />
@@ -578,7 +612,10 @@ export function SheetsVaultTab() {
 
         {/* 3. Sheet Doctor & Recovery Card */}
         {showCard3 && (
-        <article className="card vault-card">
+        <article
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-doctor') }}
+        >
           <div className="vault-card-header">
             <h2 className="vault-card-title">
               <Stethoscope size={18} className="text-sky" aria-hidden="true" />
@@ -664,7 +701,10 @@ export function SheetsVaultTab() {
 
         {/* 4. Snapshots & Portability Card */}
         {showCard4 && (
-        <article className="card vault-card">
+        <article
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-snapshots') }}
+        >
           <div className="vault-card-header">
             <h2 className="vault-card-title">
               <History size={18} className="text-warn" aria-hidden="true" />
@@ -827,7 +867,10 @@ export function SheetsVaultTab() {
 
         {/* 5. OWASP Security & AES-GCM PIN Lock Card */}
         {showCard5 && (
-        <article className="card vault-card">
+        <article
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-security') }}
+        >
           <div className="vault-card-header">
             <h2 className="vault-card-title">
               <ShieldCheck size={18} className="text-pos" aria-hidden="true" />
@@ -1074,7 +1117,10 @@ export function SheetsVaultTab() {
 
         {/* 6. Display, Theme & Fullscreen Layout Card */}
         {showCard6 && (
-        <article className="card vault-card">
+        <article
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-display') }}
+        >
           <div className="vault-card-header">
             <h2 className="vault-card-title">
               <Monitor size={18} className="text-sky" aria-hidden="true" />
@@ -1247,6 +1293,17 @@ export function SheetsVaultTab() {
               })}
             </div>
           </div>
+
+          <button
+            type="button"
+            id="btn-customize-layout-vault"
+            className="btn btn-secondary btn-full"
+            aria-label="Customize navigation bar order and tab cards"
+            onClick={openLayoutEditor}
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            <span>Customize Navigation Tabs &amp; Cards</span>
+          </button>
 
           {typeof document !== 'undefined' && document.fullscreenEnabled ? (
             <button

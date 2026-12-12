@@ -1123,7 +1123,7 @@
 .toast-stack {
   position: fixed;
   left: 50%;
-  bottom: calc(82px + var(--sab));
+  bottom: calc(94px + var(--sab));
   transform: translateX(-50%);
   width: calc(100% - 24px);
   max-width: min(520px, calc(var(--shell-max-width, var(--app-max-width)) - 24px));

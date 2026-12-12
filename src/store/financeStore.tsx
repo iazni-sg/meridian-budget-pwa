@@ -50,7 +50,14 @@ import {
   ensureSchemaV2,
   fetchWorkbook,
   syncAllInputTabs,
+  syncOptionalSettingsTab,
 } from '../services/sheetsApi';
+import {
+  createDefaultLayoutConfig,
+  parseLayoutConfigJson,
+  sanitizeLayoutConfig,
+  serializeLayoutConfig,
+} from '../services/layoutConfig';
 import { createDefaultSingaporeMerchantRules } from '../services/merchantRules';
 import {
   ALL_WORKBOOK_TABS,
@@ -91,6 +98,7 @@ import type {
   ThemeMode,
   ToastMessage,
   Transaction,
+  UserLayoutConfig,
 } from '../types/finance';
 import {
   advanceRecurringDate,
@@ -111,6 +119,7 @@ interface StoredAppPrefs {
   layoutMode: LayoutMode;
   themeMode: ThemeMode;
   densityMode: DensityMode;
+  layoutConfig?: UserLayoutConfig;
   clientId: string;
   activeSheet: SheetRecord | null;
   savedSheets: SheetRecord[];
@@ -140,6 +149,8 @@ export interface FinanceContextValue {
   themeMode: ThemeMode;
   resolvedTheme: 'dark' | 'light';
   densityMode: DensityMode;
+  userLayoutConfig: UserLayoutConfig;
+  layoutEditorOpen: boolean;
   syncStatus: SyncStatus;
   autoSyncOnImport: boolean;
   needsGoogleReconnect: boolean;
@@ -171,6 +182,12 @@ export interface FinanceContextValue {
   setThemeMode: (theme: ThemeMode) => void;
   cycleThemeMode: () => void;
   setDensityMode: (density: DensityMode) => void;
+  setUserLayoutConfig: (
+    next: UserLayoutConfig | ((prev: UserLayoutConfig) => UserLayoutConfig),
+  ) => void;
+  resetUserLayoutConfig: () => void;
+  openLayoutEditor: () => void;
+  closeLayoutEditor: () => void;
   dismissReconnectBanner: () => void;
   dismissLegacyUpgradePrompt: () => void;
   dismissToast: (id: string) => void;
@@ -516,6 +533,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const saved = initialPrefs.densityMode;
     return saved === 'compact' || saved === 'standard' ? saved : 'standard';
   });
+  const [userLayoutConfig, setUserLayoutConfigState] =
+    useState<UserLayoutConfig>(() =>
+      sanitizeLayoutConfig(initialPrefs.layoutConfig),
+    );
+  const [layoutEditorOpen, setLayoutEditorOpen] = useState<boolean>(false);
   const [clientId, setClientIdState] = useState<string>(
     typeof initialPrefs.clientId === 'string' ? initialPrefs.clientId : '',
   );
@@ -647,6 +669,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       layoutMode,
       themeMode,
       densityMode,
+      layoutConfig: userLayoutConfig,
       clientId,
       activeSheet,
       savedSheets,
@@ -659,6 +682,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     layoutMode,
     themeMode,
     densityMode,
+    userLayoutConfig,
     clientId,
     activeSheet,
     savedSheets,
@@ -1603,6 +1627,32 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [pushToast],
   );
 
+  const applyRemoteSettings = useCallback(
+    (settings?: Record<string, string>) => {
+      if (!settings) return;
+      if (settings.layout_config) {
+        const parsedLayout = parseLayoutConfigJson(settings.layout_config);
+        if (parsedLayout) {
+          setUserLayoutConfigState(parsedLayout);
+        }
+      }
+      if (
+        settings.theme_mode === 'auto' ||
+        settings.theme_mode === 'dark' ||
+        settings.theme_mode === 'light'
+      ) {
+        setThemeModeState(settings.theme_mode);
+      }
+      if (
+        settings.density_mode === 'standard' ||
+        settings.density_mode === 'compact'
+      ) {
+        setDensityModeState(settings.density_mode);
+      }
+    },
+    [],
+  );
+
   const loadLiveSheetIntoState = useCallback(
     async (spreadsheetId: string, token: string): Promise<boolean> => {
       setIsSyncing(true);
@@ -1633,6 +1683,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setActiveSheet(record);
         setSavedSheets((prev) => upsertSheetRecord(prev, record));
         setData(normalizeLoadedAppData(workbook.data));
+        applyRemoteSettings(workbook.data.settings);
         dirtyCounterRef.current = 0;
         lastPullMsRef.current = Date.now();
         setMode('live');
@@ -1669,7 +1720,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setIsSyncing(false);
       }
     },
-    [pushToast],
+    [applyRemoteSettings, pushToast],
   );
 
   const signInGoogle = useCallback(async (): Promise<boolean> => {
@@ -1868,6 +1919,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [pushToast],
   );
 
+  const buildSettingsPayload = useCallback((): Record<string, string> => {
+    return {
+      layout_config: serializeLayoutConfig(userLayoutConfig),
+      theme_mode: themeMode,
+      density_mode: densityMode,
+    };
+  }, [userLayoutConfig, themeMode, densityMode]);
+
   const syncNow = useCallback(async (): Promise<boolean> => {
     const token = getValidToken();
     if (mode === 'live' && activeSheet && token) {
@@ -1883,6 +1942,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           token,
           data,
         );
+        try {
+          await syncOptionalSettingsTab(
+            activeSheet.spreadsheetId,
+            token,
+            buildSettingsPayload(),
+          );
+        } catch {
+          // Optional v3 Settings tab sync should not block core ledger sync
+        }
         dirtyCounterRef.current = 0;
         lastPullMsRef.current = Date.now();
         const updatedSheet: SheetRecord = {
@@ -1924,7 +1992,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     });
     pushToast('success', 'Demo Mode changes saved locally.');
     return true;
-  }, [mode, activeSheet, data, pushToast]);
+  }, [mode, activeSheet, data, buildSettingsPayload, pushToast]);
 
   const performBackgroundPush = useCallback(async (): Promise<void> => {
     if (
@@ -1965,6 +2033,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         token,
         data,
       );
+      try {
+        await syncOptionalSettingsTab(
+          activeSheet.spreadsheetId,
+          token,
+          buildSettingsPayload(),
+        );
+      } catch {
+        // Non-fatal optional v3 Settings write failure
+      }
       if (dirtyCounterRef.current <= snapshotDirtyCount) {
         dirtyCounterRef.current = 0;
       }
@@ -1990,7 +2067,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     } finally {
       syncInFlightRef.current = false;
     }
-  }, [locked, mode, activeSheet, clientId, data]);
+  }, [locked, mode, activeSheet, clientId, data, buildSettingsPayload]);
 
   useEffect(() => {
     performBackgroundPushRef.current = () => {
@@ -2042,6 +2119,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 };
                 setHealthReport(diagnoseWorkbook(wb.rawTabs, wb.tabTitles));
                 setData(normalizeLoadedAppData(wb.data));
+                applyRemoteSettings(wb.data.settings);
                 setSyncStatus({
                   phase: 'synced',
                   lastSyncedAt: new Date().toISOString(),
@@ -2064,7 +2142,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', handleVisibilityOrPageHide);
       window.removeEventListener('pagehide', handleVisibilityOrPageHide);
     };
-  }, [locked, mode, activeSheet, clientId, performBackgroundPush]);
+  }, [
+    locked,
+    mode,
+    activeSheet,
+    clientId,
+    performBackgroundPush,
+    applyRemoteSettings,
+  ]);
 
   // Silent Google reconnect once unlocked if Client ID + linked Sheet exist
   useEffect(() => {
@@ -2603,6 +2688,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setHealthReport(null);
     setSnapshots([]);
     setData(starter);
+    setUserLayoutConfigState(createDefaultLayoutConfig());
+    setLayoutEditorOpen(false);
     setActiveMonthState(deriveInitialActiveMonth(starter));
     setSyncStatus({
       phase: 'idle',
@@ -2635,9 +2722,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     });
   }, [pushToast]);
 
-  const setThemeMode = useCallback((nextTheme: ThemeMode) => {
-    setThemeModeState(nextTheme);
-  }, []);
+  const setThemeMode = useCallback(
+    (nextTheme: ThemeMode) => {
+      setThemeModeState(nextTheme);
+      if (mode === 'live') markLocalEdit('Appearance setting queued for sync');
+    },
+    [mode, markLocalEdit],
+  );
 
   const cycleThemeMode = useCallback(() => {
     setThemeModeState((prev) => {
@@ -2652,10 +2743,42 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       pushToast('info', `Appearance: ${label}`);
       return next;
     });
-  }, [pushToast]);
+    if (mode === 'live') markLocalEdit('Appearance setting queued for sync');
+  }, [mode, markLocalEdit, pushToast]);
 
-  const setDensityMode = useCallback((nextDensity: DensityMode) => {
-    setDensityModeState(nextDensity);
+  const setDensityMode = useCallback(
+    (nextDensity: DensityMode) => {
+      setDensityModeState(nextDensity);
+      if (mode === 'live') markLocalEdit('Density preference queued for sync');
+    },
+    [mode, markLocalEdit],
+  );
+
+  const setUserLayoutConfig = useCallback(
+    (
+      next: UserLayoutConfig | ((prev: UserLayoutConfig) => UserLayoutConfig),
+    ) => {
+      setUserLayoutConfigState((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        return sanitizeLayoutConfig(resolved);
+      });
+      if (mode === 'live') markLocalEdit('Layout customization queued for sync');
+    },
+    [mode, markLocalEdit],
+  );
+
+  const resetUserLayoutConfig = useCallback(() => {
+    setUserLayoutConfigState(createDefaultLayoutConfig());
+    if (mode === 'live') markLocalEdit('Layout reset queued for sync');
+    pushToast('info', 'Navigation & card layout reset to default.');
+  }, [mode, markLocalEdit, pushToast]);
+
+  const openLayoutEditor = useCallback(() => {
+    setLayoutEditorOpen(true);
+  }, []);
+
+  const closeLayoutEditor = useCallback(() => {
+    setLayoutEditorOpen(false);
   }, []);
 
   const dismissReconnectBanner = useCallback(() => {
@@ -2709,6 +2832,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       themeMode,
       resolvedTheme,
       densityMode,
+      userLayoutConfig,
+      layoutEditorOpen,
       syncStatus,
       autoSyncOnImport,
       needsGoogleReconnect,
@@ -2736,6 +2861,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setThemeMode,
       cycleThemeMode,
       setDensityMode,
+      setUserLayoutConfig,
+      resetUserLayoutConfig,
+      openLayoutEditor,
+      closeLayoutEditor,
       dismissReconnectBanner,
       dismissLegacyUpgradePrompt,
       dismissToast,
@@ -2799,6 +2928,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       themeMode,
       resolvedTheme,
       densityMode,
+      userLayoutConfig,
+      layoutEditorOpen,
       syncStatus,
       autoSyncOnImport,
       needsGoogleReconnect,
@@ -2826,6 +2957,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setThemeMode,
       cycleThemeMode,
       setDensityMode,
+      setUserLayoutConfig,
+      resetUserLayoutConfig,
+      openLayoutEditor,
+      closeLayoutEditor,
       dismissReconnectBanner,
       dismissLegacyUpgradePrompt,
       dismissToast,

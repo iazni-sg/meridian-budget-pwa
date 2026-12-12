@@ -6,9 +6,11 @@ import {
   Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
+import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { BudgetBucket, BudgetCategory } from '../types/finance';
 import { formatCurrency, formatMonthLabel } from '../utils/calculations';
@@ -53,6 +55,8 @@ export function OverviewTab({
     legacyPinNeedsUpgrade,
     activeSheet,
     isSyncing,
+    userLayoutConfig,
+    openLayoutEditor,
     signInGoogle,
     dismissReconnectBanner,
     migrateToSixDigitPin,
@@ -124,10 +128,22 @@ export function OverviewTab({
       )
     : monthlySummary.categories;
 
+  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'overview');
+
   return (
     <div className="tab-stack">
       <div className="tab-header-row">
         <h1 className="page-title">Budget Overview</h1>
+        <button
+          id="btn-customize-layout-overview"
+          type="button"
+          className="btn btn-secondary btn-compact"
+          onClick={openLayoutEditor}
+          aria-label="Customize navigation and dashboard cards"
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" />
+          <span>Customize</span>
+        </button>
       </div>
 
       <div className="sticky-date-bar" role="region" aria-label="Active month selector">
@@ -253,230 +269,263 @@ export function OverviewTab({
         </div>
       ) : null}
 
-      <div className="overview-hero-grid">
-        <NetWorthCard onManageAccounts={handleManageAccounts} />
+      {orderedCards.map((cardId) => {
+        if (cardId === 'overview-summary') {
+          return (
+            <div key={cardId} className="overview-hero-grid">
+              <NetWorthCard onManageAccounts={handleManageAccounts} />
 
-        <section className="card cashflow-card" aria-label="Monthly Cashflow Summary">
-          <div className="cashflow-header">
-            <h2 className="section-heading">Monthly Cashflow</h2>
-            <span className={savingsRateClass}>
-              Savings Rate {monthlySummary.savingsRatePct.toFixed(1)}%
-            </span>
-          </div>
-
-          <div className="cashflow-grid">
-            <div className="cashflow-cell">
-              <span className="cashflow-cell-label">Income</span>
-              <span className="tabular-num stealth-value cashflow-cell-value text-pos">
-                {formatCurrency(monthlySummary.totalIncomeSgd)}
-              </span>
-            </div>
-
-            <div className="cashflow-cell">
-              <span className="cashflow-cell-label">Spent</span>
-              <span className="tabular-num stealth-value cashflow-cell-value text-neg">
-                {formatCurrency(monthlySummary.totalExpensesSgd)}
-              </span>
-            </div>
-
-            <div className="cashflow-cell">
-              <span className="cashflow-cell-label">Saved</span>
-              <span className="tabular-num stealth-value cashflow-cell-value text-sky">
-                {formatCurrency(monthlySummary.totalSavingsSgd)}
-              </span>
-            </div>
-          </div>
-
-          <div className="cashflow-footer">
-            <span>Unallocated Cashflow</span>
-            <span
-              className={`tabular-num stealth-value ${
-                monthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
-              }`}
-            >
-              {formatCurrency(monthlySummary.netCashflowSgd, 'SGD', { signed: true })}
-            </span>
-          </div>
-        </section>
-      </div>
-
-      <section className="card allocation-card" aria-label="50 30 20 Allocation">
-        <div className="cashflow-header">
-          <h2 className="section-heading">50 / 30 / 20 Allocation</h2>
-          <span className="networth-subcaption">Target % of income</span>
-        </div>
-
-        <div className="allocation-list">
-          {monthlySummary.buckets.map((b) => {
-            const pctFill = Math.min(
-              100,
-              Math.max(
-                0,
-                b.budgetedSgd > 0
-                  ? (b.actualSgd / b.budgetedSgd) * 100
-                  : b.actualSgd > 0
-                    ? 100
-                    : 0,
-              ),
-            );
-            return (
-              <div key={b.bucket} className="allocation-row">
-                <div className="allocation-row-top">
-                  <div className="allocation-title-wrap">
-                    <span className="allocation-name">
-                      {b.bucket} {b.targetPct}%
-                    </span>
-                    <span className="allocation-income-pct">
-                      {b.actualPctOfIncome.toFixed(1)}% of income
-                    </span>
-                  </div>
-
-                  <div className="allocation-amounts">
-                    <strong className="tabular-num stealth-value">
-                      {formatCurrency(b.actualSgd)}
-                    </strong>
-                    {' / '}
-                    <span className="tabular-num stealth-value">
-                      {formatCurrency(b.budgetedSgd)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="progress-track" aria-hidden="true">
-                  <div
-                    className={getProgressFillClass(b.status)}
-                    style={{ width: `${pctFill}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="tab-stack" aria-label="Category Caps">
-        <div className="section-header-row">
-          <h2 className="section-heading">Category Caps</h2>
-          <button
-            id="btn-add-category"
-            type="button"
-            className="btn btn-secondary btn-compact"
-            onClick={handleNewCategory}
-            aria-label="Create new budget category"
-          >
-            <Plus size={15} aria-hidden="true" />
-            <span>New Category</span>
-          </button>
-        </div>
-
-        <div className="tab-search-bar">
-          <Search size={16} className="search-input-icon" aria-hidden="true" />
-          <input
-            id="input-overview-search"
-            type="search"
-            className="field-input"
-            value={categorySearch}
-            onChange={(e) => setCategorySearch(e.target.value)}
-            placeholder="Search categories or buckets..."
-            aria-label="Search overview budget categories"
-          />
-        </div>
-
-        <div className="card category-list-card">
-          {monthlySummary.categories.length === 0 ? (
-            <div className="empty-state-box">
-              <span>No budget categories configured yet.</span>
-              <button
-                id="btn-empty-add-category"
-                type="button"
-                className="btn btn-primary btn-compact"
-                onClick={handleNewCategory}
-                aria-label="Add your first budget category"
+              <section
+                className="card cashflow-card"
+                aria-label="Monthly Cashflow Summary"
               >
-                <Plus size={15} aria-hidden="true" />
-                <span>Add First Category</span>
-              </button>
-            </div>
-          ) : filteredCategories.length === 0 ? (
-            <div className="empty-state-box">
-              <span>No categories match &ldquo;{categorySearch}&rdquo;.</span>
-            </div>
-          ) : (
-            <div className="category-groups-grid">
-            {BUCKET_ORDER.map((bucketName) => {
-              const items = filteredCategories.filter(
-                (c) => c.bucket === bucketName,
-              );
-              if (items.length === 0) return null;
-
-              return (
-                <div key={bucketName} className="category-group-col">
-                  <div className="category-group-label">{bucketName}</div>
-                  {items.map((cat) => {
-                    const displayName = unsanitizeDisplay(cat.category);
-                    const pctFill = Math.min(100, Math.max(0, cat.pctUsed));
-                    const isOver = cat.remainingSgd < 0;
-
-                    return (
-                      <button
-                        key={cat.id}
-                        id={`btn-edit-category-${cat.id}`}
-                        type="button"
-                        className="category-row-btn"
-                        onClick={() => handleEditCategory(cat.id)}
-                        aria-label={`Edit ${displayName} budget category`}
-                      >
-                        <div className="category-row-top">
-                          <div className="category-row-name-wrap">
-                            <span className="category-row-name">
-                              {displayName}
-                            </span>
-                            <span className={getBucketBadgeClass(cat.bucket)}>
-                              {cat.bucket}
-                            </span>
-                          </div>
-
-                          <div className="category-row-nums">
-                            <span className="category-row-spent">
-                              <span className="tabular-num stealth-value">
-                                {formatCurrency(cat.spentSgd)}
-                              </span>
-                              <span className="category-row-limit">
-                                {' / '}
-                                <span className="tabular-num stealth-value">
-                                  {formatCurrency(cat.monthlyLimitSgd)}
-                                </span>
-                              </span>
-                            </span>
-                            <span
-                              className={`category-row-remaining${
-                                isOver ? ' text-neg' : ''
-                              }`}
-                            >
-                              <span className="tabular-num stealth-value">
-                                {formatCurrency(Math.abs(cat.remainingSgd))}
-                              </span>{' '}
-                              {isOver ? 'over' : 'left'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="progress-track" aria-hidden="true">
-                          <div
-                            className={getProgressFillClass(cat.status)}
-                            style={{ width: `${pctFill}%` }}
-                          />
-                        </div>
-                      </button>
-                    );
-                  })}
+                <div className="cashflow-header">
+                  <h2 className="section-heading">Monthly Cashflow</h2>
+                  <span className={savingsRateClass}>
+                    Savings Rate {monthlySummary.savingsRatePct.toFixed(1)}%
+                  </span>
                 </div>
-              );
-            })}
+
+                <div className="cashflow-grid">
+                  <div className="cashflow-cell">
+                    <span className="cashflow-cell-label">Income</span>
+                    <span className="tabular-num stealth-value cashflow-cell-value text-pos">
+                      {formatCurrency(monthlySummary.totalIncomeSgd)}
+                    </span>
+                  </div>
+
+                  <div className="cashflow-cell">
+                    <span className="cashflow-cell-label">Spent</span>
+                    <span className="tabular-num stealth-value cashflow-cell-value text-neg">
+                      {formatCurrency(monthlySummary.totalExpensesSgd)}
+                    </span>
+                  </div>
+
+                  <div className="cashflow-cell">
+                    <span className="cashflow-cell-label">Saved</span>
+                    <span className="tabular-num stealth-value cashflow-cell-value text-sky">
+                      {formatCurrency(monthlySummary.totalSavingsSgd)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="cashflow-footer">
+                  <span>Unallocated Cashflow</span>
+                  <span
+                    className={`tabular-num stealth-value ${
+                      monthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
+                    }`}
+                  >
+                    {formatCurrency(monthlySummary.netCashflowSgd, 'SGD', {
+                      signed: true,
+                    })}
+                  </span>
+                </div>
+              </section>
             </div>
-          )}
-        </div>
-      </section>
+          );
+        }
+
+        if (cardId === 'overview-allocation') {
+          return (
+            <section
+              key={cardId}
+              className="card allocation-card"
+              aria-label="50 30 20 Allocation"
+            >
+              <div className="cashflow-header">
+                <h2 className="section-heading">50 / 30 / 20 Allocation</h2>
+                <span className="networth-subcaption">Target % of income</span>
+              </div>
+
+              <div className="allocation-list">
+                {monthlySummary.buckets.map((b) => {
+                  const pctFill = Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      b.budgetedSgd > 0
+                        ? (b.actualSgd / b.budgetedSgd) * 100
+                        : b.actualSgd > 0
+                          ? 100
+                          : 0,
+                    ),
+                  );
+                  return (
+                    <div key={b.bucket} className="allocation-row">
+                      <div className="allocation-row-top">
+                        <div className="allocation-title-wrap">
+                          <span className="allocation-name">
+                            {b.bucket} {b.targetPct}%
+                          </span>
+                          <span className="allocation-income-pct">
+                            {b.actualPctOfIncome.toFixed(1)}% of income
+                          </span>
+                        </div>
+
+                        <div className="allocation-amounts">
+                          <strong className="tabular-num stealth-value">
+                            {formatCurrency(b.actualSgd)}
+                          </strong>
+                          {' / '}
+                          <span className="tabular-num stealth-value">
+                            {formatCurrency(b.budgetedSgd)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="progress-track" aria-hidden="true">
+                        <div
+                          className={getProgressFillClass(b.status)}
+                          style={{ width: `${pctFill}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        }
+
+        if (cardId === 'overview-categories') {
+          return (
+            <section
+              key={cardId}
+              className="tab-stack"
+              aria-label="Category Caps"
+            >
+              <div className="section-header-row">
+                <h2 className="section-heading">Category Caps</h2>
+                <button
+                  id="btn-add-category"
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={handleNewCategory}
+                  aria-label="Create new budget category"
+                >
+                  <Plus size={15} aria-hidden="true" />
+                  <span>New Category</span>
+                </button>
+              </div>
+
+              <div className="tab-search-bar">
+                <Search
+                  size={16}
+                  className="search-input-icon"
+                  aria-hidden="true"
+                />
+                <input
+                  id="input-overview-search"
+                  type="search"
+                  className="field-input"
+                  value={categorySearch}
+                  onChange={(e) => setCategorySearch(e.target.value)}
+                  placeholder="Search categories or buckets..."
+                  aria-label="Search overview budget categories"
+                />
+              </div>
+
+              <div className="card category-list-card">
+                {monthlySummary.categories.length === 0 ? (
+                  <div className="empty-state-box">
+                    <span>No budget categories configured yet.</span>
+                    <button
+                      id="btn-empty-add-category"
+                      type="button"
+                      className="btn btn-primary btn-compact"
+                      onClick={handleNewCategory}
+                      aria-label="Add your first budget category"
+                    >
+                      <Plus size={15} aria-hidden="true" />
+                      <span>Add First Category</span>
+                    </button>
+                  </div>
+                ) : filteredCategories.length === 0 ? (
+                  <div className="empty-state-box">
+                    <span>No categories match &ldquo;{categorySearch}&rdquo;.</span>
+                  </div>
+                ) : (
+                  <div className="category-groups-grid">
+                    {BUCKET_ORDER.map((bucketName) => {
+                      const items = filteredCategories.filter(
+                        (c) => c.bucket === bucketName,
+                      );
+                      if (items.length === 0) return null;
+
+                      return (
+                        <div key={bucketName} className="category-group-col">
+                          <div className="category-group-label">{bucketName}</div>
+                          {items.map((cat) => {
+                            const displayName = unsanitizeDisplay(cat.category);
+                            const pctFill = Math.min(100, Math.max(0, cat.pctUsed));
+                            const isOver = cat.remainingSgd < 0;
+
+                            return (
+                              <button
+                                key={cat.id}
+                                id={`btn-edit-category-${cat.id}`}
+                                type="button"
+                                className="category-row-btn"
+                                onClick={() => handleEditCategory(cat.id)}
+                                aria-label={`Edit ${displayName} budget category`}
+                              >
+                                <div className="category-row-top">
+                                  <div className="category-row-name-wrap">
+                                    <span className="category-row-name">
+                                      {displayName}
+                                    </span>
+                                    <span className={getBucketBadgeClass(cat.bucket)}>
+                                      {cat.bucket}
+                                    </span>
+                                  </div>
+
+                                  <div className="category-row-nums">
+                                    <span className="category-row-spent">
+                                      <span className="tabular-num stealth-value">
+                                        {formatCurrency(cat.spentSgd)}
+                                      </span>
+                                      <span className="category-row-limit">
+                                        {' / '}
+                                        <span className="tabular-num stealth-value">
+                                          {formatCurrency(cat.monthlyLimitSgd)}
+                                        </span>
+                                      </span>
+                                    </span>
+                                    <span
+                                      className={`category-row-remaining${
+                                        isOver ? ' text-neg' : ''
+                                      }`}
+                                    >
+                                      <span className="tabular-num stealth-value">
+                                        {formatCurrency(Math.abs(cat.remainingSgd))}
+                                      </span>{' '}
+                                      {isOver ? 'over' : 'left'}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="progress-track" aria-hidden="true">
+                                  <div
+                                    className={getProgressFillClass(cat.status)}
+                                    style={{ width: `${pctFill}%` }}
+                                  />
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        }
+
+        return null;
+      })}
 
       <button
         id="fab-quick-add"

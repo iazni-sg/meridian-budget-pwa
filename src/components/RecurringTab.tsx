@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Calendar, Check, Pause, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
 import { validateISODate, validatePositiveNumber } from '../security/validation';
+import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { RecurringFrequency, RecurringItem } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
@@ -61,12 +62,15 @@ export function RecurringTab() {
   const {
     data,
     monthlyRecurringTotalSgd,
+    userLayoutConfig,
     addRecurring,
     updateRecurring,
     deleteRecurring,
     logAndAdvanceRecurring,
     pushToast,
   } = useFinance();
+
+  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'recurring');
 
   const todayIso = getTodayIso();
 
@@ -261,198 +265,212 @@ export function RecurringTab() {
         </button>
       </header>
 
-      <div className="card recurring-summary-card">
-        <div className="recurring-summary-top">
-          <div>
-            <div className="recurring-total-label">Monthly Committed Total</div>
-            <div className="recurring-total-value">
-              <span className="tabular-num stealth-value">
-                {formatCurrency(monthlyRecurringTotalSgd, 'SGD')}
-              </span>
-            </div>
-          </div>
-          <span className="pill pill-neutral tabular-num">
-            {activeCount} active
-          </span>
-        </div>
-
-        <div className="recurring-summary-meta">
-          <div className="summary-mini-stat">
-            <span className="summary-mini-label">Upcoming Within 7 Days</span>
-            <span className="summary-mini-value tabular-num">
-              {upcomingCount}
-              {overdueCount > 0 ? (
-                <span className="text-neg" style={{ marginLeft: 8, fontSize: '0.8125rem' }}>
-                  ({overdueCount} overdue)
+      {orderedCards.map((cardId) => {
+        if (cardId === 'recurring-summary') {
+          return (
+            <div key={cardId} className="card recurring-summary-card">
+              <div className="recurring-summary-top">
+                <div>
+                  <div className="recurring-total-label">Monthly Committed Total</div>
+                  <div className="recurring-total-value">
+                    <span className="tabular-num stealth-value">
+                      {formatCurrency(monthlyRecurringTotalSgd, 'SGD')}
+                    </span>
+                  </div>
+                </div>
+                <span className="pill pill-neutral tabular-num">
+                  {activeCount} active
                 </span>
-              ) : null}
-            </span>
-          </div>
-          <div className="summary-mini-stat">
-            <span className="summary-mini-label">Annualized Commitment</span>
-            <span className="summary-mini-value">
-              <span className="tabular-num stealth-value">
-                {formatCurrency(monthlyRecurringTotalSgd * 12, 'SGD')}
-              </span>
-            </span>
-          </div>
-        </div>
-      </div>
+              </div>
 
-      <div className="tab-search-bar">
-        <Search size={16} className="search-input-icon" aria-hidden="true" />
-        <input
-          id="input-recurring-search"
-          type="search"
-          className="field-input"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search recurring bills, categories, or notes..."
-          aria-label="Search recurring schedules"
-        />
-      </div>
+              <div className="recurring-summary-meta">
+                <div className="summary-mini-stat">
+                  <span className="summary-mini-label">Upcoming Within 7 Days</span>
+                  <span className="summary-mini-value tabular-num">
+                    {upcomingCount}
+                    {overdueCount > 0 ? (
+                      <span className="text-neg" style={{ marginLeft: 8, fontSize: '0.8125rem' }}>
+                        ({overdueCount} overdue)
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+                <div className="summary-mini-stat">
+                  <span className="summary-mini-label">Annualized Commitment</span>
+                  <span className="summary-mini-value">
+                    <span className="tabular-num stealth-value">
+                      {formatCurrency(monthlyRecurringTotalSgd * 12, 'SGD')}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        }
 
-      {sortedRecurring.length === 0 ? (
-        <div className="card empty-state-card">
-          <Calendar size={28} className="text-muted" aria-hidden="true" />
-          <h2 className="empty-state-title">No recurring schedules yet</h2>
-          <p className="empty-state-desc">
-            Track rent, telco plans, insurance, and recurring ETF transfers in one place.
-          </p>
-          <button
-            type="button"
-            id="btn-empty-add-recurring"
-            className="btn btn-primary"
-            aria-label="Add your first recurring payment"
-            onClick={openAddModal}
-          >
-            <Plus size={18} aria-hidden="true" />
-            <span>Add Recurring</span>
-          </button>
-        </div>
-      ) : (
-        <div className="recurring-list">
-          {sortedRecurring.map((item) => {
-            const diffDays = diffDaysFromToday(item.nextDueDate, todayIso);
-            const isOverdue = item.active && diffDays !== null && diffDays < 0;
-            const isDueSoon =
-              item.active && diffDays !== null && diffDays >= 0 && diffDays <= 7;
+        if (cardId === 'recurring-search') {
+          return (
+            <div key={cardId} className="tab-search-bar">
+              <Search size={16} className="search-input-icon" aria-hidden="true" />
+              <input
+                id="input-recurring-search"
+                type="search"
+                className="field-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search recurring bills, categories, or notes..."
+                aria-label="Search recurring schedules"
+              />
+            </div>
+          );
+        }
 
-            const duePillClass = !item.active
-              ? 'pill pill-neutral'
-              : isOverdue
-                ? 'pill pill-neg'
-                : isDueSoon
-                  ? 'pill pill-warn'
-                  : 'pill pill-neutral';
-
-            const dueSuffix = !item.active
-              ? ' (Paused)'
-              : isOverdue
-                ? ' • Overdue'
-                : isDueSoon && diffDays === 0
-                  ? ' • Today'
-                  : isDueSoon
-                    ? ` • ${diffDays}d`
-                    : '';
-
-            return (
-              <article
-                key={item.id}
-                className={
-                  item.active
-                    ? 'card recurring-card'
-                    : 'card recurring-card is-paused'
-                }
+        if (cardId === 'recurring-list') {
+          return sortedRecurring.length === 0 ? (
+            <div key={cardId} className="card empty-state-card">
+              <Calendar size={28} className="text-muted" aria-hidden="true" />
+              <h2 className="empty-state-title">No recurring schedules yet</h2>
+              <p className="empty-state-desc">
+                Track rent, telco plans, insurance, and recurring ETF transfers in one place.
+              </p>
+              <button
+                type="button"
+                id="btn-empty-add-recurring"
+                className="btn btn-primary"
+                aria-label="Add your first recurring payment"
+                onClick={openAddModal}
               >
-                <div className="recurring-card-top">
-                  <div className="recurring-item-info">
-                    <h2 className="recurring-item-name">{item.name}</h2>
-                    <div className="recurring-badges-row">
-                      <span className="pill pill-sky">{item.category}</span>
-                      <span className="pill pill-neutral">{item.frequency}</span>
-                      <span className={duePillClass}>
-                        Next due: {item.nextDueDate}
-                        {dueSuffix}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="recurring-amount-col">
-                    <div className="recurring-amount-main">
-                      <span className="tabular-num stealth-value">
-                        {formatCurrency(item.amountSgd, 'SGD')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                <Plus size={18} aria-hidden="true" />
+                <span>Add Recurring</span>
+              </button>
+            </div>
+          ) : (
+            <div key={cardId} className="recurring-list">
+              {sortedRecurring.map((item) => {
+                const diffDays = diffDaysFromToday(item.nextDueDate, todayIso);
+                const isOverdue = item.active && diffDays !== null && diffDays < 0;
+                const isDueSoon =
+                  item.active && diffDays !== null && diffDays >= 0 && diffDays <= 7;
 
-                {item.note ? (
-                  <p className="recurring-note">{item.note}</p>
-                ) : null}
+                const duePillClass = !item.active
+                  ? 'pill pill-neutral'
+                  : isOverdue
+                    ? 'pill pill-neg'
+                    : isDueSoon
+                      ? 'pill pill-warn'
+                      : 'pill pill-neutral';
 
-                <div className="recurring-actions-row">
-                  <button
-                    type="button"
-                    id={`btn-log-recurring-${item.id}`}
-                    className="btn btn-primary btn-compact recurring-log-btn"
-                    aria-label={`Log and advance ${item.name}`}
-                    onClick={() => logAndAdvanceRecurring(item.id)}
-                  >
-                    <Check size={16} aria-hidden="true" />
-                    <span>Log &amp; Advance</span>
-                  </button>
-                  <button
-                    type="button"
-                    id={`btn-toggle-recurring-${item.id}`}
-                    className="icon-btn"
-                    aria-label={
+                const dueSuffix = !item.active
+                  ? ' (Paused)'
+                  : isOverdue
+                    ? ' • Overdue'
+                    : isDueSoon && diffDays === 0
+                      ? ' • Today'
+                      : isDueSoon
+                        ? ` • ${diffDays}d`
+                        : '';
+
+                return (
+                  <article
+                    key={item.id}
+                    className={
                       item.active
-                        ? `Pause ${item.name}`
-                        : `Resume ${item.name}`
+                        ? 'card recurring-card'
+                        : 'card recurring-card is-paused'
                     }
-                    title={item.active ? 'Pause schedule' : 'Resume schedule'}
-                    onClick={() => {
-                      updateRecurring(item.id, { active: !item.active });
-                      pushToast(
-                        'info',
-                        item.active
-                          ? `Paused "${item.name}".`
-                          : `Resumed "${item.name}".`,
-                      );
-                    }}
                   >
-                    {item.active ? (
-                      <Pause size={18} aria-hidden="true" />
-                    ) : (
-                      <Play size={18} aria-hidden="true" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    id={`btn-edit-recurring-${item.id}`}
-                    className="icon-btn"
-                    aria-label={`Edit ${item.name}`}
-                    title="Edit"
-                    onClick={() => openEditModal(item)}
-                  >
-                    <Pencil size={18} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    id={`btn-del-recurring-${item.id}`}
-                    className="icon-btn text-neg"
-                    aria-label={`Delete ${item.name}`}
-                    title="Delete"
-                    onClick={() => handleDelete(item)}
-                  >
-                    <Trash2 size={18} aria-hidden="true" />
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                    <div className="recurring-card-top">
+                      <div className="recurring-item-info">
+                        <h2 className="recurring-item-name">{item.name}</h2>
+                        <div className="recurring-badges-row">
+                          <span className="pill pill-sky">{item.category}</span>
+                          <span className="pill pill-neutral">{item.frequency}</span>
+                          <span className={duePillClass}>
+                            Next due: {item.nextDueDate}
+                            {dueSuffix}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="recurring-amount-col">
+                        <div className="recurring-amount-main">
+                          <span className="tabular-num stealth-value">
+                            {formatCurrency(item.amountSgd, 'SGD')}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {item.note ? (
+                      <p className="recurring-note">{item.note}</p>
+                    ) : null}
+
+                    <div className="recurring-actions-row">
+                      <button
+                        type="button"
+                        id={`btn-log-recurring-${item.id}`}
+                        className="btn btn-primary btn-compact recurring-log-btn"
+                        aria-label={`Log and advance ${item.name}`}
+                        onClick={() => logAndAdvanceRecurring(item.id)}
+                      >
+                        <Check size={16} aria-hidden="true" />
+                        <span>Log &amp; Advance</span>
+                      </button>
+                      <button
+                        type="button"
+                        id={`btn-toggle-recurring-${item.id}`}
+                        className="icon-btn"
+                        aria-label={
+                          item.active
+                            ? `Pause ${item.name}`
+                            : `Resume ${item.name}`
+                        }
+                        title={item.active ? 'Pause schedule' : 'Resume schedule'}
+                        onClick={() => {
+                          updateRecurring(item.id, { active: !item.active });
+                          pushToast(
+                            'info',
+                            item.active
+                              ? `Paused "${item.name}".`
+                              : `Resumed "${item.name}".`,
+                          );
+                        }}
+                      >
+                        {item.active ? (
+                          <Pause size={18} aria-hidden="true" />
+                        ) : (
+                          <Play size={18} aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        id={`btn-edit-recurring-${item.id}`}
+                        className="icon-btn"
+                        aria-label={`Edit ${item.name}`}
+                        title="Edit"
+                        onClick={() => openEditModal(item)}
+                      >
+                        <Pencil size={18} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        id={`btn-del-recurring-${item.id}`}
+                        className="icon-btn text-neg"
+                        aria-label={`Delete ${item.name}`}
+                        title="Delete"
+                        onClick={() => handleDelete(item)}
+                      >
+                        <Trash2 size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          );
+        }
+
+        return null;
+      })}
 
       {modalOpen && (
         <div

@@ -6,6 +6,7 @@ import {
   validateNonNegativeNumber,
   validatePositiveNumber,
 } from '../security/validation';
+import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type {
   CurrencyCode,
@@ -62,11 +63,14 @@ export function InvestmentsTab() {
   const {
     data,
     portfolio,
+    userLayoutConfig,
     addInvestmentTxn,
     updateInvestmentTxn,
     deleteInvestmentTxn,
     pushToast,
   } = useFinance();
+
+  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'investments');
 
   const [subView, setSubView] = useState<'holdings' | 'ledger'>('holdings');
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
@@ -283,367 +287,385 @@ export function InvestmentsTab() {
         </div>
       </header>
 
-      {/* Portfolio Summary Header Card */}
-      <div className="card portfolio-hero">
-        <div>
-          <div className="portfolio-hero-label">Total Portfolio Value (SGD)</div>
-          <div className="portfolio-hero-value">
-            <span className="tabular-num stealth-value">
-              {formatCurrency(portfolio.totalValueSgd, 'SGD')}
-            </span>
-          </div>
-          <div className="portfolio-pnl-row">
-            <span className="portfolio-pnl-caption">Today</span>
-            <span className={dayPos ? 'text-pos' : 'text-neg'}>
-              <span className="tabular-num stealth-value">
-                {formatCurrency(portfolio.dayChangeSgd, 'SGD', { signed: true })}
-              </span>
-            </span>
-            <span
-              className={
-                dayPos
-                  ? 'pill pill-pos tabular-num'
-                  : 'pill pill-neg tabular-num'
-              }
-            >
-              {dayPos ? '+' : ''}
-              {portfolio.dayChangePct.toFixed(2)}%
-            </span>
-          </div>
-        </div>
-
-        <div className="portfolio-stats-grid">
-          <div className="portfolio-stat-item">
-            <span className="portfolio-stat-label">Total Unrealized Return</span>
-            <span className={gainPos ? 'portfolio-stat-val text-pos' : 'portfolio-stat-val text-neg'}>
-              <span className="tabular-num stealth-value">
-                {formatCurrency(portfolio.totalGainSgd, 'SGD', { signed: true })}
-              </span>
-              <span className="portfolio-stat-pct tabular-num">
-                ({gainPos ? '+' : ''}
-                {portfolio.totalGainPct.toFixed(2)}%)
-              </span>
-            </span>
-          </div>
-          <div className="portfolio-stat-item">
-            <span className="portfolio-stat-label">Total Dividends</span>
-            <span className="portfolio-stat-val text-pos">
-              <span className="tabular-num stealth-value">
-                {formatCurrency(portfolio.totalDividendsSgd, 'SGD')}
-              </span>
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Sub-view Toolbar */}
-      <div className="investments-toolbar">
-        <div
-          className="segmented-control"
-          role="tablist"
-          aria-label="Investment views"
-        >
-          <button
-            type="button"
-            id="btn-inv-view-holdings"
-            role="tab"
-            aria-selected={subView === 'holdings'}
-            aria-label="Show holdings view"
-            className={
-              subView === 'holdings'
-                ? 'segmented-btn is-active'
-                : 'segmented-btn'
-            }
-            onClick={() => setSubView('holdings')}
-          >
-            Holdings
-          </button>
-          <button
-            type="button"
-            id="btn-inv-view-ledger"
-            role="tab"
-            aria-selected={subView === 'ledger'}
-            aria-label={`Show investment ledger (${data.investmentTxns.length} entries)`}
-            className={
-              subView === 'ledger'
-                ? 'segmented-btn is-active'
-                : 'segmented-btn'
-            }
-            onClick={() => setSubView('ledger')}
-          >
-            Ledger ({data.investmentTxns.length})
-          </button>
-        </div>
-
-        <div className="inv-toolbar-actions">
-          <button
-            type="button"
-            id="btn-import-ibkr"
-            className="btn btn-secondary btn-compact"
-            aria-label="Import Interactive Brokers CSV"
-            onClick={() => setIbkrModalOpen(true)}
-          >
-            <Upload size={16} aria-hidden="true" />
-            <span>Import IBKR</span>
-          </button>
-          <button
-            type="button"
-            id="btn-add-investment"
-            className="btn btn-primary btn-compact"
-            aria-label="Log investment trade"
-            onClick={() => openAddModal()}
-          >
-            <Plus size={18} aria-hidden="true" />
-            <span>Log Trade</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="tab-search-bar">
-        <Search size={16} className="search-input-icon" aria-hidden="true" />
-        <input
-          id="input-invest-search"
-          type="search"
-          className="field-input"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search tickers, holdings, actions, or notes..."
-          aria-label="Search investments and trade ledger"
-        />
-      </div>
-
-      {subView === 'holdings' ? (
-        portfolio.holdings.length === 0 ? (
-          <div className="card empty-state-card">
-            <TrendingUp size={28} className="text-muted" aria-hidden="true" />
-            <h2 className="empty-state-title">No open equity positions</h2>
-            <p className="empty-state-desc">
-              Log a BUY trade using EXCHANGE:TICKER format (e.g. NYSE:VOO or SGX:D05), or import your IBKR Activity Statement CSV.
-            </p>
-            <div className="inv-toolbar-actions" style={{ justifyContent: 'center' }}>
-              <button
-                type="button"
-                id="btn-empty-import-ibkr"
-                className="btn btn-secondary"
-                aria-label="Import Interactive Brokers CSV"
-                onClick={() => setIbkrModalOpen(true)}
-              >
-                <Upload size={16} aria-hidden="true" />
-                <span>Import IBKR CSV</span>
-              </button>
-              <button
-                type="button"
-                id="btn-empty-add-investment"
-                className="btn btn-primary"
-                aria-label="Log your first trade"
-                onClick={() => openAddModal()}
-              >
-                <Plus size={18} aria-hidden="true" />
-                <span>Log Trade</span>
-              </button>
-            </div>
-          </div>
-        ) : filteredHoldings.length === 0 ? (
-          <div className="card empty-state-card">
-            <Search size={24} className="text-muted" aria-hidden="true" />
-            <h2 className="empty-state-title">No matching holdings</h2>
-            <p className="empty-state-desc">
-              No open holdings match "{searchQuery.trim()}".
-            </p>
-          </div>
-        ) : (
-          <div className="card holdings-card" role="list" aria-label="Portfolio holdings">
-            {filteredHoldings.map((holding) => {
-              const sanitizedTicker = holding.exchangeTicker.replace(
-                /[^a-zA-Z0-9_-]/g,
-                '-',
-              );
-              const { exchange, symbol } = splitTicker(holding.exchangeTicker);
-              const rowPos = holding.dayChangePct >= 0;
-
-              return (
-                <button
-                  key={holding.exchangeTicker}
-                  type="button"
-                  id={`holding-row-${sanitizedTicker}`}
-                  className="holding-row"
-                  aria-label={`Inspect ${holding.exchangeTicker} ${holding.name}`}
-                  onClick={() => setSelectedTicker(holding.exchangeTicker)}
-                >
-                  <div className="holding-left">
-                    <div className="holding-ticker-line">
-                      <span className="holding-symbol">{symbol}</span>
-                      {exchange ? (
-                        <span className="exchange-tag">{exchange}</span>
-                      ) : null}
-                    </div>
-                    <div className="holding-name">{holding.name}</div>
-                    <div className="holding-sub">
-                      <span className="tabular-num">
-                        {formatShares(holding.shares)} sh
-                      </span>{' '}
-                      • Avg{' '}
-                      <span className="tabular-num stealth-value">
-                        {formatCurrency(holding.avgCostNative, holding.currency)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="holding-spark" aria-hidden="true">
-                    <Sparkline
-                      data={holding.sparkline30d}
-                      positive={rowPos}
-                      width={72}
-                      height={28}
-                      id={`row-${sanitizedTicker}`}
-                    />
-                  </div>
-
-                  <div className="holding-right">
-                    <div className="holding-price">
-                      <span className="tabular-num stealth-value">
-                        {formatCurrency(holding.livePriceNative, holding.currency)}
-                      </span>
-                    </div>
-                    <span
-                      className={
-                        rowPos
-                          ? 'holding-change-pill is-pos tabular-num'
-                          : 'holding-change-pill is-neg tabular-num'
-                      }
-                    >
-                      {rowPos ? '+' : ''}
-                      {holding.dayChangePct.toFixed(2)}%
-                    </span>
-                    <div className="holding-sgd-sub">
-                      <span className="tabular-num stealth-value">
-                        {formatCurrency(holding.marketValueSgd, 'SGD')}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )
-      ) : sortedLedger.length === 0 ? (
-        <div className="card empty-state-card">
-          <TrendingUp size={28} className="text-muted" aria-hidden="true" />
-          <h2 className="empty-state-title">No investment trades recorded</h2>
-          <p className="empty-state-desc">
-            Every BUY, SELL, and DIVIDEND entry syncs directly to the Investment_Txns tab.
-          </p>
-        </div>
-      ) : filteredLedger.length === 0 ? (
-        <div className="card empty-state-card">
-          <Search size={24} className="text-muted" aria-hidden="true" />
-          <h2 className="empty-state-title">No matching trades</h2>
-          <p className="empty-state-desc">
-            No investment trades match "{searchQuery.trim()}".
-          </p>
-        </div>
-      ) : (
-        <div className="ledger-list">
-          {filteredLedger.map((txn) => {
-            const actionPillClass =
-              txn.action === 'BUY'
-                ? 'pill pill-pos'
-                : txn.action === 'SELL'
-                  ? 'pill pill-neg'
-                  : 'pill pill-warn';
-            const totalNative =
-              txn.action === 'DIVIDEND'
-                ? txn.shares > 1
-                  ? txn.shares * txn.pricePerShare
-                  : txn.pricePerShare
-                : txn.shares * txn.pricePerShare;
-
-            return (
-              <article key={txn.id} className="card ledger-card">
-                <div className="ledger-top">
-                  <div className="ledger-title-group">
-                    <span className={actionPillClass}>{txn.action}</span>
-                    <span className="ledger-ticker">{txn.exchangeTicker}</span>
-                    <span className="ledger-date mono-num">{txn.date}</span>
-                  </div>
-                  <div className="ledger-amount-col">
-                    <span className="tabular-num stealth-value">
-                      {formatCurrency(totalNative, txn.currency)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="ledger-details">
-                  <span>
-                    {txn.action === 'DIVIDEND' ? (
-                      <>
-                        Dividend payout (
-                        <span className="tabular-num stealth-value">
-                          {formatCurrency(txn.pricePerShare, txn.currency)}
-                        </span>
-                        )
-                      </>
-                    ) : (
-                      <>
-                        <span className="tabular-num">
-                          {formatShares(txn.shares)}
-                        </span>{' '}
-                        sh ×{' '}
-                        <span className="tabular-num stealth-value">
-                          {formatCurrency(txn.pricePerShare, txn.currency)}
-                        </span>
-                      </>
-                    )}
-                    {txn.fee > 0 ? (
-                      <>
-                        {' '}
-                        • Fee{' '}
-                        <span className="tabular-num stealth-value">
-                          {formatCurrency(txn.fee, txn.currency)}
-                        </span>
-                      </>
-                    ) : null}
+      {orderedCards.map((cardId) => {
+        if (cardId === 'invest-hero') {
+          return (
+            <div key={cardId} className="card portfolio-hero">
+              <div>
+                <div className="portfolio-hero-label">Total Portfolio Value (SGD)</div>
+                <div className="portfolio-hero-value">
+                  <span className="tabular-num stealth-value">
+                    {formatCurrency(portfolio.totalValueSgd, 'SGD')}
                   </span>
-                  <span className="pill pill-neutral">{txn.currency}</span>
                 </div>
+                <div className="portfolio-pnl-row">
+                  <span className="portfolio-pnl-caption">Today</span>
+                  <span className={dayPos ? 'text-pos' : 'text-neg'}>
+                    <span className="tabular-num stealth-value">
+                      {formatCurrency(portfolio.dayChangeSgd, 'SGD', { signed: true })}
+                    </span>
+                  </span>
+                  <span
+                    className={
+                      dayPos
+                        ? 'pill pill-pos tabular-num'
+                        : 'pill pill-neg tabular-num'
+                    }
+                  >
+                    {dayPos ? '+' : ''}
+                    {portfolio.dayChangePct.toFixed(2)}%
+                  </span>
+                </div>
+              </div>
 
-                {txn.note ? (
-                  <p className="recurring-note">{txn.note}</p>
-                ) : null}
+              <div className="portfolio-stats-grid">
+                <div className="portfolio-stat-item">
+                  <span className="portfolio-stat-label">Total Unrealized Return</span>
+                  <span className={gainPos ? 'portfolio-stat-val text-pos' : 'portfolio-stat-val text-neg'}>
+                    <span className="tabular-num stealth-value">
+                      {formatCurrency(portfolio.totalGainSgd, 'SGD', { signed: true })}
+                    </span>
+                    <span className="portfolio-stat-pct tabular-num">
+                      ({gainPos ? '+' : ''}
+                      {portfolio.totalGainPct.toFixed(2)}%)
+                    </span>
+                  </span>
+                </div>
+                <div className="portfolio-stat-item">
+                  <span className="portfolio-stat-label">Total Dividends</span>
+                  <span className="portfolio-stat-val text-pos">
+                    <span className="tabular-num stealth-value">
+                      {formatCurrency(portfolio.totalDividendsSgd, 'SGD')}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        }
 
-                <div className="ledger-actions">
+        if (cardId === 'invest-toolbar') {
+          return (
+            <div key={cardId} className="investments-toolbar">
+              <div
+                className="segmented-control"
+                role="tablist"
+                aria-label="Investment views"
+              >
+                <button
+                  type="button"
+                  id="btn-inv-view-holdings"
+                  role="tab"
+                  aria-selected={subView === 'holdings'}
+                  aria-label="Show holdings view"
+                  className={
+                    subView === 'holdings'
+                      ? 'segmented-btn is-active'
+                      : 'segmented-btn'
+                  }
+                  onClick={() => setSubView('holdings')}
+                >
+                  Holdings
+                </button>
+                <button
+                  type="button"
+                  id="btn-inv-view-ledger"
+                  role="tab"
+                  aria-selected={subView === 'ledger'}
+                  aria-label={`Show investment ledger (${data.investmentTxns.length} entries)`}
+                  className={
+                    subView === 'ledger'
+                      ? 'segmented-btn is-active'
+                      : 'segmented-btn'
+                  }
+                  onClick={() => setSubView('ledger')}
+                >
+                  Ledger ({data.investmentTxns.length})
+                </button>
+              </div>
+
+              <div className="inv-toolbar-actions">
+                <button
+                  type="button"
+                  id="btn-import-ibkr"
+                  className="btn btn-secondary btn-compact"
+                  aria-label="Import Interactive Brokers CSV"
+                  onClick={() => setIbkrModalOpen(true)}
+                >
+                  <Upload size={16} aria-hidden="true" />
+                  <span>Import IBKR</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-add-investment"
+                  className="btn btn-primary btn-compact"
+                  aria-label="Log investment trade"
+                  onClick={() => openAddModal()}
+                >
+                  <Plus size={18} aria-hidden="true" />
+                  <span>Log Trade</span>
+                </button>
+              </div>
+            </div>
+          );
+        }
+
+        if (cardId === 'invest-search') {
+          return (
+            <div key={cardId} className="tab-search-bar">
+              <Search size={16} className="search-input-icon" aria-hidden="true" />
+              <input
+                id="input-invest-search"
+                type="search"
+                className="field-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search tickers, holdings, actions, or notes..."
+                aria-label="Search investments and trade ledger"
+              />
+            </div>
+          );
+        }
+
+        if (cardId === 'invest-list') {
+          if (subView === 'holdings') {
+            return portfolio.holdings.length === 0 ? (
+              <div key={cardId} className="card empty-state-card">
+                <TrendingUp size={28} className="text-muted" aria-hidden="true" />
+                <h2 className="empty-state-title">No open equity positions</h2>
+                <p className="empty-state-desc">
+                  Log a BUY trade using EXCHANGE:TICKER format (e.g. NYSE:VOO or SGX:D05), or import your IBKR Activity Statement CSV.
+                </p>
+                <div className="inv-toolbar-actions" style={{ justifyContent: 'center' }}>
                   <button
                     type="button"
-                    id={`btn-edit-inv-${txn.id}`}
-                    className="icon-btn"
-                    aria-label={`Edit ${txn.action} ${txn.exchangeTicker} on ${txn.date}`}
-                    title="Edit trade"
-                    onClick={() => openEditModal(txn)}
+                    id="btn-empty-import-ibkr"
+                    className="btn btn-secondary"
+                    aria-label="Import Interactive Brokers CSV"
+                    onClick={() => setIbkrModalOpen(true)}
                   >
-                    <Pencil size={18} aria-hidden="true" />
+                    <Upload size={16} aria-hidden="true" />
+                    <span>Import IBKR CSV</span>
                   </button>
                   <button
                     type="button"
-                    id={`btn-del-inv-${txn.id}`}
-                    className="icon-btn text-neg"
-                    aria-label={`Delete ${txn.action} ${txn.exchangeTicker} on ${txn.date}`}
-                    title="Delete trade"
-                    onClick={() => {
-                      deleteInvestmentTxn(txn.id);
-                      pushToast(
-                        'info',
-                        `Deleted ${txn.action} ${txn.exchangeTicker}.`,
-                      );
-                    }}
+                    id="btn-empty-add-investment"
+                    className="btn btn-primary"
+                    aria-label="Log your first trade"
+                    onClick={() => openAddModal()}
                   >
-                    <Trash2 size={18} aria-hidden="true" />
+                    <Plus size={18} aria-hidden="true" />
+                    <span>Log Trade</span>
                   </button>
                 </div>
-              </article>
+              </div>
+            ) : filteredHoldings.length === 0 ? (
+              <div key={cardId} className="card empty-state-card">
+                <Search size={24} className="text-muted" aria-hidden="true" />
+                <h2 className="empty-state-title">No matching holdings</h2>
+                <p className="empty-state-desc">
+                  No open holdings match "{searchQuery.trim()}".
+                </p>
+              </div>
+            ) : (
+              <div key={cardId} className="card holdings-card" role="list" aria-label="Portfolio holdings">
+                {filteredHoldings.map((holding) => {
+                  const sanitizedTicker = holding.exchangeTicker.replace(
+                    /[^a-zA-Z0-9_-]/g,
+                    '-',
+                  );
+                  const { exchange, symbol } = splitTicker(holding.exchangeTicker);
+                  const rowPos = holding.dayChangePct >= 0;
+
+                  return (
+                    <button
+                      key={holding.exchangeTicker}
+                      type="button"
+                      id={`holding-row-${sanitizedTicker}`}
+                      className="holding-row"
+                      aria-label={`Inspect ${holding.exchangeTicker} ${holding.name}`}
+                      onClick={() => setSelectedTicker(holding.exchangeTicker)}
+                    >
+                      <div className="holding-left">
+                        <div className="holding-ticker-line">
+                          <span className="holding-symbol">{symbol}</span>
+                          {exchange ? (
+                            <span className="exchange-tag">{exchange}</span>
+                          ) : null}
+                        </div>
+                        <div className="holding-name">{holding.name}</div>
+                        <div className="holding-sub">
+                          <span className="tabular-num">
+                            {formatShares(holding.shares)} sh
+                          </span>{' '}
+                          • Avg{' '}
+                          <span className="tabular-num stealth-value">
+                            {formatCurrency(holding.avgCostNative, holding.currency)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="holding-spark" aria-hidden="true">
+                        <Sparkline
+                          data={holding.sparkline30d}
+                          positive={rowPos}
+                          width={72}
+                          height={28}
+                          id={`row-${sanitizedTicker}`}
+                        />
+                      </div>
+
+                      <div className="holding-right">
+                        <div className="holding-price">
+                          <span className="tabular-num stealth-value">
+                            {formatCurrency(holding.livePriceNative, holding.currency)}
+                          </span>
+                        </div>
+                        <span
+                          className={
+                            rowPos
+                              ? 'holding-change-pill is-pos tabular-num'
+                              : 'holding-change-pill is-neg tabular-num'
+                          }
+                        >
+                          {rowPos ? '+' : ''}
+                          {holding.dayChangePct.toFixed(2)}%
+                        </span>
+                        <div className="holding-sgd-sub">
+                          <span className="tabular-num stealth-value">
+                            {formatCurrency(holding.marketValueSgd, 'SGD')}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             );
-          })}
-        </div>
-      )}
+          }
+
+          return sortedLedger.length === 0 ? (
+            <div key={cardId} className="card empty-state-card">
+              <TrendingUp size={28} className="text-muted" aria-hidden="true" />
+              <h2 className="empty-state-title">No investment trades recorded</h2>
+              <p className="empty-state-desc">
+                Every BUY, SELL, and DIVIDEND entry syncs directly to the Investment_Txns tab.
+              </p>
+            </div>
+          ) : filteredLedger.length === 0 ? (
+            <div key={cardId} className="card empty-state-card">
+              <Search size={24} className="text-muted" aria-hidden="true" />
+              <h2 className="empty-state-title">No matching trades</h2>
+              <p className="empty-state-desc">
+                No investment trades match "{searchQuery.trim()}".
+              </p>
+            </div>
+          ) : (
+            <div key={cardId} className="ledger-list">
+              {filteredLedger.map((txn) => {
+                const actionPillClass =
+                  txn.action === 'BUY'
+                    ? 'pill pill-pos'
+                    : txn.action === 'SELL'
+                      ? 'pill pill-neg'
+                      : 'pill pill-warn';
+                const totalNative =
+                  txn.action === 'DIVIDEND'
+                    ? txn.shares > 1
+                      ? txn.shares * txn.pricePerShare
+                      : txn.pricePerShare
+                    : txn.shares * txn.pricePerShare;
+
+                return (
+                  <article key={txn.id} className="card ledger-card">
+                    <div className="ledger-top">
+                      <div className="ledger-title-group">
+                        <span className={actionPillClass}>{txn.action}</span>
+                        <span className="ledger-ticker">{txn.exchangeTicker}</span>
+                        <span className="ledger-date mono-num">{txn.date}</span>
+                      </div>
+                      <div className="ledger-amount-col">
+                        <span className="tabular-num stealth-value">
+                          {formatCurrency(totalNative, txn.currency)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="ledger-details">
+                      <span>
+                        {txn.action === 'DIVIDEND' ? (
+                          <>
+                            Dividend payout (
+                            <span className="tabular-num stealth-value">
+                              {formatCurrency(txn.pricePerShare, txn.currency)}
+                            </span>
+                            )
+                          </>
+                        ) : (
+                          <>
+                            <span className="tabular-num">
+                              {formatShares(txn.shares)}
+                            </span>{' '}
+                            sh ×{' '}
+                            <span className="tabular-num stealth-value">
+                              {formatCurrency(txn.pricePerShare, txn.currency)}
+                            </span>
+                          </>
+                        )}
+                        {txn.fee > 0 ? (
+                          <>
+                            {' '}
+                            • Fee{' '}
+                            <span className="tabular-num stealth-value">
+                              {formatCurrency(txn.fee, txn.currency)}
+                            </span>
+                          </>
+                        ) : null}
+                      </span>
+                      <span className="pill pill-neutral">{txn.currency}</span>
+                    </div>
+
+                    {txn.note ? (
+                      <p className="recurring-note">{txn.note}</p>
+                    ) : null}
+
+                    <div className="ledger-actions">
+                      <button
+                        type="button"
+                        id={`btn-edit-inv-${txn.id}`}
+                        className="icon-btn"
+                        aria-label={`Edit ${txn.action} ${txn.exchangeTicker} on ${txn.date}`}
+                        title="Edit trade"
+                        onClick={() => openEditModal(txn)}
+                      >
+                        <Pencil size={18} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        id={`btn-del-inv-${txn.id}`}
+                        className="icon-btn text-neg"
+                        aria-label={`Delete ${txn.action} ${txn.exchangeTicker} on ${txn.date}`}
+                        title="Delete trade"
+                        onClick={() => {
+                          deleteInvestmentTxn(txn.id);
+                          pushToast(
+                            'info',
+                            `Deleted ${txn.action} ${txn.exchangeTicker}.`,
+                          );
+                        }}
+                      >
+                        <Trash2 size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          );
+        }
+
+        return null;
+      })}
 
       <TickerDetailModal
         holding={selectedHolding}

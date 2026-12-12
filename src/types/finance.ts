@@ -15,6 +15,13 @@ export type LayoutMode = 'auto' | 'compact' | 'wide';
 export type ThemeMode = 'auto' | 'dark' | 'light';
 export type DensityMode = 'standard' | 'compact';
 
+export interface UserLayoutConfig {
+  tabOrder: NavTab[];
+  heroTab: NavTab;
+  cardOrder: Record<NavTab, string[]>;
+  hiddenCards: Record<NavTab, string[]>;
+}
+
 export type TransactionEntryStatus = 'Cleared' | 'Transfer' | 'Excluded';
 
 export interface Transaction {
@@ -127,6 +134,7 @@ export interface AppDataState {
   accounts: AccountItem[];
   merchantRules: MerchantRule[];
   importLogs: ImportLogEntry[];
+  settings?: Record<string, string>;
 }
 
 export interface SheetRecord {

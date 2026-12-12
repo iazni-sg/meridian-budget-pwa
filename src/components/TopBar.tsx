@@ -10,6 +10,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
   Smartphone,
   Sun,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
     toggleStealthMode,
     cycleLayoutMode,
     cycleThemeMode,
+    openLayoutEditor,
     syncNow,
     lockNow,
   } = useFinance();
@@ -152,6 +154,17 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
             <Plus size={19} aria-hidden="true" />
           </button>
         ) : null}
+
+        <button
+          id="btn-customize-layout-topbar"
+          type="button"
+          className="icon-btn top-bar-icon-btn top-bar-wide-only"
+          onClick={openLayoutEditor}
+          aria-label="Customize navigation and card layout"
+          title="Customize Layout"
+        >
+          <SlidersHorizontal size={17} aria-hidden="true" />
+        </button>
 
         <button
           id="btn-layout-toggle"

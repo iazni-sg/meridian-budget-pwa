@@ -737,3 +737,98 @@ describe('googleAuth memory-only OAuth & demoData invariants', () => {
     expect(starter.transactions.some((t) => Boolean(t.splitGroupId))).toBe(true);
   });
 });
+
+import {
+  createDefaultLayoutConfig,
+  getOrderedVisibleCards,
+  moveArrayItem,
+  parseLayoutConfigJson,
+  sanitizeLayoutConfig,
+  serializeLayoutConfig,
+} from '../layoutConfig';
+import { serializeSettingsRows, V3_TAB_HEADERS } from '../sheetsSchema';
+
+describe('layoutConfig & optional Schema v3 Settings tab', () => {
+  it('defaults Overview to centre slot index 2 and protects card/tab invariants', () => {
+    const def = createDefaultLayoutConfig();
+    expect(def.tabOrder).toEqual([
+      'activity',
+      'recurring',
+      'overview',
+      'investments',
+      'sheets',
+    ]);
+    expect(def.tabOrder[2]).toBe('overview');
+    expect(def.heroTab).toBe('overview');
+
+    const moved = moveArrayItem(def.tabOrder, 2, 0);
+    expect(moved[0]).toBe('overview');
+
+    // Sanitizes malformed inputs & never allows all cards on a tab to be hidden
+    const sanitized = sanitizeLayoutConfig({
+      tabOrder: ['overview', 'overview', 'invalid' as unknown as 'sheets'],
+      hiddenCards: {
+        overview: [
+          'overview-summary',
+          'overview-allocation',
+          'overview-categories',
+        ],
+      },
+    });
+    expect(sanitized.tabOrder).toHaveLength(5);
+    expect(new Set(sanitized.tabOrder).size).toBe(5);
+    expect(getOrderedVisibleCards(sanitized, 'overview').length).toBeGreaterThanOrEqual(
+      1,
+    );
+
+    const json = serializeLayoutConfig(sanitized);
+    expect(parseLayoutConfigJson(json)?.tabOrder).toEqual(sanitized.tabOrder);
+  });
+
+  it('parses and exports optional Settings tab safely while leaving v1/v2 sheets healthy when absent', () => {
+    const starter = createStarterSingaporeData();
+    const rawTabs = {
+      Transactions: [[...TAB_HEADERS.Transactions]],
+      Budgets: [[...TAB_HEADERS.Budgets]],
+      Recurring: [[...TAB_HEADERS.Recurring]],
+      Investment_Txns: [[...TAB_HEADERS.Investment_Txns]],
+      Holdings: [[...TAB_HEADERS.Holdings]],
+      Accounts: [[...TAB_HEADERS.Accounts]],
+      Merchant_Rules: [[...TAB_HEADERS.Merchant_Rules]],
+      Import_Log: [[...TAB_HEADERS.Import_Log]],
+      Settings: [
+        [...V3_TAB_HEADERS.Settings],
+        ['theme_mode', 'light', '2026-12-12T00:00:00Z'],
+        ['=formula_key', '+malicious', '2026-12-12T00:00:00Z'],
+      ],
+    };
+
+    const parsed = parseWorkbookRawTabs(rawTabs);
+    expect(parsed.settings?.theme_mode).toBe('light');
+
+    const serialized = serializeSettingsRows({ '=k': '=SUM(1,2)' });
+    expect(serialized[0][0]).toBe("'=k");
+    expect(serialized[0][1]).toBe("'=SUM(1,2)");
+
+    const csv = exportTabCsv('Settings', {
+      ...starter,
+      settings: { theme_mode: 'dark', test_payload: '=CMD' },
+    });
+    expect(csv.split('\n')[0]).toBe('Key,Value,UpdatedAt');
+    expect(csv).toContain("'=CMD");
+
+    // Bad Settings header warns if Settings tab is present, while absent Settings does not penalize v2
+    const healthyV2Report = diagnoseWorkbook(rawTabs, [...ALL_WORKBOOK_TABS]);
+    expect(healthyV2Report.status).toBe('healthy');
+
+    rawTabs.Settings[0] = ['BadHeader'];
+    const v3WarnReport = diagnoseWorkbook(rawTabs, [
+      ...ALL_WORKBOOK_TABS,
+      'Settings',
+    ]);
+    expect(
+      v3WarnReport.issues.some((i) => i.tab === 'Settings' && i.code === 'INVALID_HEADER'),
+    ).toBe(true);
+  });
+});
+

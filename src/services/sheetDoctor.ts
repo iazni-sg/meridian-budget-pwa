@@ -22,6 +22,7 @@ import {
   REQUIRED_TABS,
   TAB_HEADERS,
   V1_TRANSACTION_HEADERS,
+  V3_TAB_HEADERS,
 } from './sheetsSchema';
 
 function getCell(row: string[], index: number): string {
@@ -72,6 +73,7 @@ export function salvageCleanData(rawTabs: Record<string, string[][]>): AppDataSt
     accounts: deduplicateById(parsed.accounts),
     merchantRules: deduplicateById(parsed.merchantRules),
     importLogs: deduplicateById(parsed.importLogs),
+    ...(parsed.settings ? { settings: parsed.settings } : {}),
   };
 }
 
@@ -746,6 +748,24 @@ export function diagnoseWorkbook(
       } else {
         salvageableRows += 1;
       }
+    }
+  }
+
+  if (tabTitles.includes('Settings')) {
+    const settingsRows = rawTabs.Settings ?? [];
+    if (
+      settingsRows.length > 0 &&
+      !headersMatch(settingsRows[0], V3_TAB_HEADERS.Settings)
+    ) {
+      pushIssue({
+        tab: 'Settings',
+        row: 1,
+        severity: 'warning',
+        code: 'INVALID_HEADER',
+        message:
+          'Settings tab header should be Key, Value, UpdatedAt.',
+        repairable: true,
+      });
     }
   }
 

@@ -2,15 +2,22 @@ import { extractSpreadsheetId } from '../security/validation';
 import type { AppDataState, BudgetCategory, SheetRecord } from '../types/finance';
 import {
   ALL_WORKBOOK_TABS,
+  ALL_WORKBOOK_V3_TABS,
   buildBudgetFormulaRow,
   buildHoldingsFormulaRows,
   EDITABLE_V2_TABS,
   OPTIONAL_V2_TABS,
   parseWorkbookRawTabs,
   serializeAppDataToTabRows,
+  serializeSettingsRows,
   TAB_FULL_RANGES,
   TAB_HEADERS,
   V2_INPUT_COLUMN_RANGES,
+  V3_INPUT_COLUMN_RANGES,
+  V3_TAB_FULL_RANGES,
+  V3_TAB_HEADERS,
+  type OptionalV3TabName,
+  type WorkbookTabName,
 } from './sheetsSchema';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -208,6 +215,13 @@ function buildFullWorkbookValueUpdates(
   return updates;
 }
 
+function getAnyTabFullRange(tab: (typeof ALL_WORKBOOK_V3_TABS)[number]): string {
+  if (tab in TAB_FULL_RANGES) {
+    return TAB_FULL_RANGES[tab as WorkbookTabName];
+  }
+  return V3_TAB_FULL_RANGES[tab as OptionalV3TabName];
+}
+
 export async function fetchWorkbook(
   spreadsheetId: string,
   token: string,
@@ -225,7 +239,9 @@ export async function fetchWorkbook(
     .map((s) => s.properties?.title ?? '')
     .filter((t) => t.length > 0);
 
-  const presentTabs = ALL_WORKBOOK_TABS.filter((tab) => tabTitles.includes(tab));
+  const presentTabs = ALL_WORKBOOK_V3_TABS.filter((tab) =>
+    tabTitles.includes(tab),
+  );
   const rawTabs: Record<string, string[][]> = {};
 
   if (presentTabs.length > 0) {
@@ -235,7 +251,7 @@ export async function fetchWorkbook(
       dateTimeRenderOption: 'FORMATTED_STRING',
     });
     for (const tab of presentTabs) {
-      params.append('ranges', `${tab}!${TAB_FULL_RANGES[tab]}`);
+      params.append('ranges', `${tab}!${getAnyTabFullRange(tab)}`);
     }
 
     const batchUrl = `${SHEETS_API_BASE}/${encodeURIComponent(id)}/values:batchGet?${params.toString()}`;
@@ -273,12 +289,16 @@ export async function createFreshSpreadsheet(
   data: AppDataState,
 ): Promise<SheetRecord> {
   const cleanTitle = title.trim() || 'Meridian Personal Finance';
+  const hasSettings = Boolean(data.settings && Object.keys(data.settings).length > 0);
+  const tabsToCreate = hasSettings
+    ? [...ALL_WORKBOOK_V3_TABS]
+    : [...ALL_WORKBOOK_TABS];
 
   const created = await sheetsFetch<SpreadsheetMetadataResponse>(SHEETS_API_BASE, token, {
     method: 'POST',
     body: JSON.stringify({
       properties: { title: cleanTitle },
-      sheets: ALL_WORKBOOK_TABS.map((tab) => ({
+      sheets: tabsToCreate.map((tab) => ({
         properties: {
           title: tab,
           gridProperties: { frozenRowCount: 1 },
@@ -297,6 +317,14 @@ export async function createFreshSpreadsheet(
   }
 
   const updates = buildFullWorkbookValueUpdates(data);
+  if (hasSettings && data.settings) {
+    updates.push({
+      range: 'Settings!A1',
+      majorDimension: 'ROWS',
+      values: [[...V3_TAB_HEADERS.Settings], ...serializeSettingsRows(data.settings)],
+    });
+  }
+
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`,
     token,
@@ -316,8 +344,72 @@ export async function createFreshSpreadsheet(
       created.spreadsheetUrl ||
       `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
     lastSyncedAt: new Date().toISOString(),
-    tabCount: ALL_WORKBOOK_TABS.length,
+    tabCount: tabsToCreate.length,
   };
+}
+
+/**
+ * Lazily ensures the optional Schema v3 Settings tab exists and writes preference rows
+ * (layout_config, theme_mode, density_mode) without altering existing v1/v2 tabs.
+ */
+export async function syncOptionalSettingsTab(
+  spreadsheetId: string,
+  token: string,
+  settings: Record<string, string>,
+): Promise<void> {
+  const rows = serializeSettingsRows(settings);
+  if (rows.length === 0) return;
+
+  const id = resolveSpreadsheetId(spreadsheetId);
+  const base = `${SHEETS_API_BASE}/${encodeURIComponent(id)}`;
+
+  const meta = await sheetsFetch<SpreadsheetMetadataResponse>(
+    `${base}?fields=sheets.properties(sheetId,title)`,
+    token,
+    { method: 'GET' },
+  );
+  const existingTitles = new Set(
+    (meta.sheets ?? []).map((s) => s.properties?.title ?? '').filter(Boolean),
+  );
+
+  if (!existingTitles.has('Settings')) {
+    await sheetsFetch(`${base}:batchUpdate`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            addSheet: {
+              properties: {
+                title: 'Settings',
+                gridProperties: { frozenRowCount: 1 },
+              },
+            },
+          },
+        ],
+      }),
+    });
+  }
+
+  await sheetsFetch(`${base}/values:batchClear`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      ranges: [`Settings!${V3_INPUT_COLUMN_RANGES.Settings}`],
+    }),
+  });
+
+  await sheetsFetch(`${base}/values:batchUpdate`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      valueInputOption: 'USER_ENTERED',
+      data: [
+        {
+          range: 'Settings!A1',
+          majorDimension: 'ROWS',
+          values: [[...V3_TAB_HEADERS.Settings], ...rows],
+        },
+      ],
+    }),
+  });
 }
 
 /**

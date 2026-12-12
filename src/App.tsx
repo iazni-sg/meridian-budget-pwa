@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityTab } from './components/ActivityTab';
 import { BottomNav } from './components/BottomNav';
 import { InvestmentsTab } from './components/InvestmentsTab';
+import { LayoutEditorModal } from './components/LayoutEditorModal';
 import { OverviewTab } from './components/OverviewTab';
 import { PinLockScreen } from './components/PinLockScreen';
 import { QuickAddModal, type SplitPrefillData } from './components/QuickAddModal';
@@ -71,6 +72,8 @@ export function App() {
             setSplitPrefill(null);
           }}
         />
+
+        <LayoutEditorModal />
 
         <PinLockScreen />
       </div>

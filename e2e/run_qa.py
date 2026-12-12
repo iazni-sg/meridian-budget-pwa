@@ -78,6 +78,54 @@ def main() -> int:
         page.locator("#input-overview-search").fill("Gym-No-Match")
         page.locator("#input-overview-search").fill("")
 
+        # Verify raised centre Overview hero nav button & non-overlapping FAB on 390x844
+        nav_and_fab = page.evaluate(
+            """() => {
+                const btns = Array.from(document.querySelectorAll('.bottom-nav .bottom-nav-btn'));
+                const ovIdx = btns.findIndex(b => b.id === 'nav-overview');
+                const ovBtn = btns[ovIdx];
+                const navRect = document.querySelector('.bottom-nav').getBoundingClientRect();
+                const fabRect = document.querySelector('#fab-quick-add').getBoundingClientRect();
+                const heroCircleRect = ovBtn.querySelector('.bottom-nav-icon-wrap').getBoundingClientRect();
+                return {
+                    count: btns.length,
+                    ovIdx,
+                    isHero: ovBtn.classList.contains('is-hero'),
+                    fabBottom: fabRect.bottom,
+                    navTop: navRect.top,
+                    fabLeft: fabRect.left,
+                    heroRight: heroCircleRect.right
+                };
+            }"""
+        )
+        assert nav_and_fab["count"] == 5 and nav_and_fab["ovIdx"] == 2 and nav_and_fab["isHero"], (
+            f"Expected Overview as raised centre slot index 2: {nav_and_fab}"
+        )
+        assert nav_and_fab["fabBottom"] <= nav_and_fab["navTop"] + 1 and nav_and_fab["fabLeft"] > nav_and_fab["heroRight"], (
+            f"FAB overlaps BottomNav or raised centre hero button on 390x844: {nav_and_fab}"
+        )
+
+        # Verify Customize Layout modal (reorder nav tabs, hide/show card, reset to default)
+        page.locator("#btn-customize-layout-overview").click()
+        page.locator("#modal-layout-editor").wait_for(state="visible")
+        assert_no_overflow(page, "Layout Editor Modal 390px")
+        page.locator("#btn-layout-tab-up-investments").click()
+        page.locator("#btn-layout-card-toggle-overview-allocation").click()
+        page.locator("#btn-layout-done").click()
+        page.locator("#modal-layout-editor").wait_for(state="hidden")
+        assert page.locator(".allocation-card").count() == 0, "Expected 50/30/20 card hidden"
+        assert page.evaluate(
+            "() => Array.from(document.querySelectorAll('.bottom-nav .bottom-nav-btn')).findIndex(b => b.id === 'nav-investments')"
+        ) == 2, "Expected Invest to shift into slot 2 hero position"
+
+        page.locator("#btn-customize-layout-overview").click()
+        page.locator("#btn-layout-reset").click()
+        page.locator("#btn-layout-done").click()
+        page.locator(".allocation-card").wait_for(state="visible")
+        assert page.evaluate(
+            "() => Array.from(document.querySelectorAll('.bottom-nav .bottom-nav-btn')).findIndex(b => b.id === 'nav-overview')"
+        ) == 2
+
         # Verify cashflow values are NOT truncated on 390px mobile
         cashflow_trunc = page.evaluate(
             """() => Array.from(document.querySelectorAll('.cashflow-cell-value')).map(el => ({

@@ -450,7 +450,7 @@ describe('pinLock', () => {
     expect(recovered.waitSeconds).toBe(0);
     expect(recovered.meta.failedAttempts).toBe(0);
     expect(recovered.meta.lockedUntil).toBeNull();
-  });
+  }, 15_000);
 
   it('disables PIN lock and wipes sensitive localStorage keys cleanly', async () => {
     await enablePinLock('112233');

@@ -1,8 +1,11 @@
 import { sanitizeCsvField } from '../security/sanitize';
 import type { AppDataState } from '../types/finance';
 import {
-  ALL_WORKBOOK_TABS,
+  ALL_WORKBOOK_V3_TABS,
   TAB_HEADERS,
+  V3_TAB_HEADERS,
+  type AnyWorkbookTabName,
+  type OptionalV3TabName,
   type WorkbookTabName,
 } from './sheetsSchema';
 
@@ -17,12 +20,15 @@ function formatCsvRows(
 }
 
 export function exportTabCsv(tabName: string, data: AppDataState): string {
-  if (!ALL_WORKBOOK_TABS.includes(tabName as WorkbookTabName)) {
+  if (!ALL_WORKBOOK_V3_TABS.includes(tabName as AnyWorkbookTabName)) {
     throw new Error(`Unsupported worksheet tab for CSV export: "${tabName}".`);
   }
 
-  const tab = tabName as WorkbookTabName;
-  const headers = TAB_HEADERS[tab];
+  const tab = tabName as AnyWorkbookTabName;
+  const headers =
+    tab in TAB_HEADERS
+      ? TAB_HEADERS[tab as WorkbookTabName]
+      : V3_TAB_HEADERS[tab as OptionalV3TabName];
 
   switch (tab) {
     case 'Transactions':
@@ -169,6 +175,18 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           log.snapshotId,
         ]),
       );
+
+    case 'Settings': {
+      const nowIso = new Date().toISOString();
+      return formatCsvRows(
+        headers,
+        Object.entries(data.settings ?? {}).map(([key, value]) => [
+          key,
+          value,
+          nowIso,
+        ]),
+      );
+    }
   }
 }
 

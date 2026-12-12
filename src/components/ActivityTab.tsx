@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
+import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { Transaction, TransactionType } from '../types/finance';
 import { formatCurrency, formatMonthLabel } from '../utils/calculations';
@@ -47,11 +48,14 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
     data,
     activeMonth,
     monthTransactions,
+    userLayoutConfig,
     shiftActiveMonth,
     deleteTransaction,
     duplicateTransaction,
     pushToast,
   } = useFinance();
+
+  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'activity');
 
   const [scope, setScope] = useState<ActivityScope>('month');
   const [searchQuery, setSearchQuery] = useState('');
@@ -269,226 +273,245 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
         </div>
       </div>
 
-      <section
-        className="card activity-filters-card"
-        aria-label="Search and filter transactions"
-      >
-        <div className="search-input-wrap">
-          <Search
-            size={16}
-            className="search-input-icon"
-            aria-hidden="true"
-          />
-          <input
-            id="input-activity-search"
-            type="search"
-            className="field-input search-input-field"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search notes, categories, or accounts..."
-            aria-label="Search notes, categories, or accounts"
-          />
-        </div>
+      {orderedCards.map((cardId) => {
+        if (cardId === 'activity-filters') {
+          return (
+            <section
+              key={cardId}
+              className="card activity-filters-card"
+              aria-label="Search and filter transactions"
+            >
+              <div className="search-input-wrap">
+                <Search
+                  size={16}
+                  className="search-input-icon"
+                  aria-hidden="true"
+                />
+                <input
+                  id="input-activity-search"
+                  type="search"
+                  className="field-input search-input-field"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search notes, categories, or accounts..."
+                  aria-label="Search notes, categories, or accounts"
+                />
+              </div>
 
-        <div
-          className="filter-pills-row"
-          role="group"
-          aria-label="Filter transactions by type"
-        >
-          {(['All', 'Expense', 'Income', 'Savings', 'Transfers'] as const).map((t) => {
-            const active = typeFilter === t;
-            return (
-              <button
-                key={t}
-                id={`filter-type-${t}`}
-                type="button"
-                className={`filter-pill-btn${active ? ' is-active' : ''}`}
-                onClick={() => setTypeFilter(t)}
-                aria-pressed={active}
-                aria-label={`Filter by ${t} transactions`}
+              <div
+                className="filter-pills-row"
+                role="group"
+                aria-label="Filter transactions by type"
               >
-                {t}
-              </button>
-            );
-          })}
-        </div>
+                {(['All', 'Expense', 'Income', 'Savings', 'Transfers'] as const).map((t) => {
+                  const active = typeFilter === t;
+                  return (
+                    <button
+                      key={t}
+                      id={`filter-type-${t}`}
+                      type="button"
+                      className={`filter-pill-btn${active ? ' is-active' : ''}`}
+                      onClick={() => setTypeFilter(t)}
+                      aria-pressed={active}
+                      aria-label={`Filter by ${t} transactions`}
+                    >
+                      {t}
+                    </button>
+                  );
+                })}
+              </div>
 
-        <div className="field-group">
-          <label htmlFor="select-activity-category" className="sr-only">
-            Filter by category
-          </label>
-          <select
-            id="select-activity-category"
-            className="field-select"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Filter transactions by category"
-          >
-            <option value="ALL">All Categories</option>
-            {categoryOptions.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-        </div>
-      </section>
+              <div className="field-group">
+                <label htmlFor="select-activity-category" className="sr-only">
+                  Filter by category
+                </label>
+                <select
+                  id="select-activity-category"
+                  className="field-select"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  aria-label="Filter transactions by category"
+                >
+                  <option value="ALL">All Categories</option>
+                  {categoryOptions.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </section>
+          );
+        }
 
-      <div className="activity-summary-strip">
-        <span>
-          {filteredTransactions.length}{' '}
-          {filteredTransactions.length === 1 ? 'transaction' : 'transactions'}
-        </span>
-        <span>
-          Net:{' '}
-          <span
-            className={`tabular-num stealth-value ${
-              filteredNetFlow < 0 ? 'text-neg' : 'text-pos'
-            }`}
-          >
-            {formatCurrency(filteredNetFlow, 'SGD', { signed: true })}
-          </span>
-        </span>
-      </div>
-
-      {groupedByDate.length === 0 ? (
-        <div className="card empty-state-box">
-          <span>No matching transactions for the selected filters.</span>
-          <button
-            id="btn-activity-empty-add"
-            type="button"
-            className="btn btn-primary btn-compact"
-            onClick={handleOpenAdd}
-            aria-label="Log a transaction"
-          >
-            <Plus size={15} aria-hidden="true" />
-            <span>Log Transaction</span>
-          </button>
-        </div>
-      ) : (
-        groupedByDate.map(([dateKey, items]) => (
-          <section
-            key={dateKey}
-            className="date-group-block"
-            aria-label={`Transactions on ${dateKey}`}
-          >
-            <div className="date-group-header">
-              <span>{formatDateHeading(dateKey)}</span>
-              <span className="tabular-num">{items.length}</span>
+        if (cardId === 'activity-summary') {
+          return (
+            <div key={cardId} className="activity-summary-strip">
+              <span>
+                {filteredTransactions.length}{' '}
+                {filteredTransactions.length === 1 ? 'transaction' : 'transactions'}
+              </span>
+              <span>
+                Net:{' '}
+                <span
+                  className={`tabular-num stealth-value ${
+                    filteredNetFlow < 0 ? 'text-neg' : 'text-pos'
+                  }`}
+                >
+                  {formatCurrency(filteredNetFlow, 'SGD', { signed: true })}
+                </span>
+              </span>
             </div>
+          );
+        }
 
-            <div className="card txn-group-card">
-              {items.map((txn) => {
-                const catDisplay = unsanitizeDisplay(txn.category);
-                const noteDisplay = unsanitizeDisplay(txn.note);
-                const isIncome = txn.type === 'Income';
-                const isSavings = txn.type === 'Savings';
-                const formattedAmount = isIncome
-                  ? formatCurrency(txn.amountSgd, 'SGD', { signed: true })
-                  : isSavings
-                    ? formatCurrency(txn.amountSgd)
-                    : formatCurrency(-txn.amountSgd);
-                const amountClass = isIncome
-                  ? 'txn-amount tabular-num stealth-value text-pos'
-                  : isSavings
-                    ? 'txn-amount tabular-num stealth-value text-sky'
-                    : 'txn-amount tabular-num stealth-value text-neg';
-
-                return (
-                  <article key={txn.id} className="txn-row">
-                    <div className="txn-row-main">
-                      <div className="txn-row-info">
-                        <div className="txn-row-title-line">
-                          <span className="txn-category">{catDisplay}</span>
-                          {isSavings ? (
-                            <span className="pill pill-sky">Savings</span>
-                          ) : null}
-                          {isIncome ? (
-                            <span className="pill pill-pos">Income</span>
-                          ) : null}
-                          {txn.account ? (
-                            <span className="pill txn-account-pill">
-                              {unsanitizeDisplay(txn.account)}
-                            </span>
-                          ) : null}
-                          {txn.entryStatus === 'Transfer' ||
-                          txn.entryStatus === 'Excluded' ? (
-                            <span className="pill txn-transfer-pill">
-                              {txn.entryStatus}
-                            </span>
-                          ) : null}
-                          {txn.splitGroupId ? (
-                            <span className="pill pill-sky">Split</span>
-                          ) : null}
-                          {txn.recurringId ? (
-                            <span className="pill pill-neutral">Recurring</span>
-                          ) : null}
-                        </div>
-
-                        {noteDisplay ? (
-                          <span className="txn-note">{noteDisplay}</span>
-                        ) : null}
-                      </div>
-
-                      <span className={amountClass}>{formattedAmount}</span>
+        if (cardId === 'activity-ledger') {
+          return (
+            <div key={cardId} className="tab-stack">
+              {groupedByDate.length === 0 ? (
+                <div className="card empty-state-box">
+                  <span>No matching transactions for the selected filters.</span>
+                  <button
+                    id="btn-activity-empty-add"
+                    type="button"
+                    className="btn btn-primary btn-compact"
+                    onClick={handleOpenAdd}
+                    aria-label="Log a transaction"
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    <span>Log Transaction</span>
+                  </button>
+                </div>
+              ) : (
+                groupedByDate.map(([dateKey, items]) => (
+                  <section
+                    key={dateKey}
+                    className="date-group-block"
+                    aria-label={`Transactions on ${dateKey}`}
+                  >
+                    <div className="date-group-header">
+                      <span>{formatDateHeading(dateKey)}</span>
+                      <span className="tabular-num">{items.length}</span>
                     </div>
 
-                    <div className="txn-row-actions">
-                      <button
-                        id={`btn-edit-txn-${txn.id}`}
-                        type="button"
-                        className="txn-action-btn"
-                        onClick={() => handleOpenEdit(txn)}
-                        aria-label={`Edit transaction ${catDisplay} on ${txn.date}`}
-                        title="Edit"
-                      >
-                        <Pencil size={14} aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
+                    <div className="card txn-group-card">
+                      {items.map((txn) => {
+                        const catDisplay = unsanitizeDisplay(txn.category);
+                        const noteDisplay = unsanitizeDisplay(txn.note);
+                        const isIncome = txn.type === 'Income';
+                        const isSavings = txn.type === 'Savings';
+                        const formattedAmount = isIncome
+                          ? formatCurrency(txn.amountSgd, 'SGD', { signed: true })
+                          : isSavings
+                            ? formatCurrency(txn.amountSgd)
+                            : formatCurrency(-txn.amountSgd);
+                        const amountClass = isIncome
+                          ? 'txn-amount tabular-num stealth-value text-pos'
+                          : isSavings
+                            ? 'txn-amount tabular-num stealth-value text-sky'
+                            : 'txn-amount tabular-num stealth-value text-neg';
 
-                      <button
-                        id={`btn-dup-txn-${txn.id}`}
-                        type="button"
-                        className="txn-action-btn"
-                        onClick={() => duplicateTransaction(txn.id)}
-                        aria-label={`Duplicate transaction ${catDisplay} on ${txn.date}`}
-                        title="Duplicate"
-                      >
-                        <Copy size={14} aria-hidden="true" />
-                        <span>Dup</span>
-                      </button>
+                        return (
+                          <article key={txn.id} className="txn-row">
+                            <div className="txn-row-main">
+                              <div className="txn-row-info">
+                                <div className="txn-row-title-line">
+                                  <span className="txn-category">{catDisplay}</span>
+                                  {isSavings ? (
+                                    <span className="pill pill-sky">Savings</span>
+                                  ) : null}
+                                  {isIncome ? (
+                                    <span className="pill pill-pos">Income</span>
+                                  ) : null}
+                                  {txn.account ? (
+                                    <span className="pill txn-account-pill">
+                                      {unsanitizeDisplay(txn.account)}
+                                    </span>
+                                  ) : null}
+                                  {txn.entryStatus === 'Transfer' ||
+                                  txn.entryStatus === 'Excluded' ? (
+                                    <span className="pill txn-transfer-pill">
+                                      {txn.entryStatus}
+                                    </span>
+                                  ) : null}
+                                  {txn.splitGroupId ? (
+                                    <span className="pill pill-sky">Split</span>
+                                  ) : null}
+                                  {txn.recurringId ? (
+                                    <span className="pill pill-neutral">Recurring</span>
+                                  ) : null}
+                                </div>
 
-                      <button
-                        id={`btn-split-txn-${txn.id}`}
-                        type="button"
-                        className="txn-action-btn"
-                        onClick={() => handleOpenSplit(txn)}
-                        aria-label={`Split transaction ${catDisplay} on ${txn.date}`}
-                        title="Split across categories"
-                      >
-                        <Split size={14} aria-hidden="true" />
-                        <span>Split</span>
-                      </button>
+                                {noteDisplay ? (
+                                  <span className="txn-note">{noteDisplay}</span>
+                                ) : null}
+                              </div>
 
-                      <button
-                        id={`btn-del-txn-${txn.id}`}
-                        type="button"
-                        className="txn-action-btn is-danger"
-                        onClick={() => handleDelete(txn.id)}
-                        aria-label={`Delete transaction ${catDisplay} on ${txn.date}`}
-                        title="Delete"
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                        <span>Del</span>
-                      </button>
+                              <span className={amountClass}>{formattedAmount}</span>
+                            </div>
+
+                            <div className="txn-row-actions">
+                              <button
+                                id={`btn-edit-txn-${txn.id}`}
+                                type="button"
+                                className="txn-action-btn"
+                                onClick={() => handleOpenEdit(txn)}
+                                aria-label={`Edit transaction ${catDisplay} on ${txn.date}`}
+                                title="Edit"
+                              >
+                                <Pencil size={14} aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+
+                              <button
+                                id={`btn-dup-txn-${txn.id}`}
+                                type="button"
+                                className="txn-action-btn"
+                                onClick={() => duplicateTransaction(txn.id)}
+                                aria-label={`Duplicate transaction ${catDisplay} on ${txn.date}`}
+                                title="Duplicate"
+                              >
+                                <Copy size={14} aria-hidden="true" />
+                                <span>Dup</span>
+                              </button>
+
+                              <button
+                                id={`btn-split-txn-${txn.id}`}
+                                type="button"
+                                className="txn-action-btn"
+                                onClick={() => handleOpenSplit(txn)}
+                                aria-label={`Split transaction ${catDisplay} on ${txn.date}`}
+                                title="Split across categories"
+                              >
+                                <Split size={14} aria-hidden="true" />
+                                <span>Split</span>
+                              </button>
+
+                              <button
+                                id={`btn-del-txn-${txn.id}`}
+                                type="button"
+                                className="txn-action-btn is-danger"
+                                onClick={() => handleDelete(txn.id)}
+                                aria-label={`Delete transaction ${catDisplay} on ${txn.date}`}
+                                title="Delete"
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                                <span>Del</span>
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
                     </div>
-                  </article>
-                );
-              })}
+                  </section>
+                ))
+              )}
             </div>
-          </section>
-        ))
-      )}
+          );
+        }
+
+        return null;
+      })}
 
       {!onOpenQuickAdd ? (
         <QuickAddModal

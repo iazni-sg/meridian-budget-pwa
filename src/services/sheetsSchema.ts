@@ -37,6 +37,27 @@ export type OptionalV2TabName = (typeof OPTIONAL_V2_TABS)[number];
 export const ALL_WORKBOOK_TABS = [...REQUIRED_TABS, ...OPTIONAL_V2_TABS] as const;
 export type WorkbookTabName = (typeof ALL_WORKBOOK_TABS)[number];
 
+export const OPTIONAL_V3_TABS = ['Settings'] as const;
+export type OptionalV3TabName = (typeof OPTIONAL_V3_TABS)[number];
+
+export const ALL_WORKBOOK_V3_TABS = [
+  ...ALL_WORKBOOK_TABS,
+  ...OPTIONAL_V3_TABS,
+] as const;
+export type AnyWorkbookTabName = (typeof ALL_WORKBOOK_V3_TABS)[number];
+
+export const V3_TAB_HEADERS: Record<OptionalV3TabName, string[]> = {
+  Settings: ['Key', 'Value', 'UpdatedAt'],
+};
+
+export const V3_TAB_FULL_RANGES: Record<OptionalV3TabName, string> = {
+  Settings: 'A1:C',
+};
+
+export const V3_INPUT_COLUMN_RANGES: Record<OptionalV3TabName, string> = {
+  Settings: 'A2:C',
+};
+
 export const EDITABLE_TABS = [
   'Transactions',
   'Budgets',
@@ -726,6 +747,24 @@ export function parseWorkbookRawTabs(
     });
   }
 
+  // 9. Optional Schema v3 Settings tab (Key | Value | UpdatedAt)
+  let settings: Record<string, string> | undefined;
+  const settingsRows = rawTabs.Settings ?? [];
+  if (settingsRows.length > 1) {
+    const parsedSettings: Record<string, string> = {};
+    for (let i = 1; i < settingsRows.length; i++) {
+      const row = settingsRows[i];
+      if (!row || isBlankRow(row)) continue;
+      const key = unsanitizeDisplay(getCell(row, 0));
+      const val = unsanitizeDisplay(String(row[1] ?? ''));
+      if (!key || isFormulaErrorCell(key) || isFormulaErrorCell(val)) continue;
+      parsedSettings[key] = val;
+    }
+    if (Object.keys(parsedSettings).length > 0) {
+      settings = parsedSettings;
+    }
+  }
+
   return {
     transactions,
     budgets,
@@ -735,7 +774,21 @@ export function parseWorkbookRawTabs(
     accounts,
     merchantRules,
     importLogs,
+    ...(settings ? { settings } : {}),
   };
+}
+
+export function serializeSettingsRows(
+  settings: Record<string, string>,
+  updatedAt = new Date().toISOString(),
+): (string | number | boolean)[][] {
+  return Object.entries(settings)
+    .filter(([key]) => key.trim().length > 0)
+    .map(([key, value]) => [
+      sanitizeForSheetCell(key.trim()),
+      sanitizeForSheetCell(value),
+      updatedAt,
+    ]);
 }
 
 export function serializeAppDataToTabRows(

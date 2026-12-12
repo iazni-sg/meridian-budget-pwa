@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: Stage 1 Complete
-LAST_COMPLETED_STAGE: Stage 1
-NEXT_STAGE: Stage 2
-RESUME_FROM: Stage 2 (see docs/EXECUTION_PLAN.md#stage-2)
+CURRENT_STAGE: Stage 2 Complete
+LAST_COMPLETED_STAGE: Stage 2
+NEXT_STAGE: Stage 3
+RESUME_FROM: Stage 3 (see docs/EXECUTION_PLAN.md#stage-3)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -41,3 +41,22 @@ READONLY_USER_SHEET_ENFORCED: true
   - `npm run security:check -- --strict`: PASS (0 critical, 0 high, 0 medium; 501 packages audited; 0 KEV matches)
   - Playwright `e2e/run_qa.py`: 12/12 scenarios passed on 390×844 / 820×1180 / 1440×900 (including header chip clearance assertion, search inputs, Light/Dark & Compact density toggles, and 6-digit instant auto-unlock).
 - **Next Action:** Execute Stage 2 (Raised centre Overview nav button, FAB clearance, drag/accessible Layout Editor modal, per-tab/per-card customization persisted locally & in optional Google Sheet `Settings` tab).
+
+---
+
+## Stage 2 — Raised Centre Overview Nav Button, FAB Clearance & Customizable Layout Sync
+- **Timestamp:** 2026-12-12T07:03:00Z
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - Reordered default bottom navigation slots (`activity`, `recurring`, `overview`, `investments`, `sheets`) with circular raised centre hero button styling (`.bottom-nav-btn.is-hero`) and safe `#fab-quick-add` vertical clearance (`bottom: calc(84px + var(--safe-bottom))`) on `390×844`.
+  - Created `src/services/layoutConfig.ts` & `src/components/LayoutEditorModal.tsx` supporting drag-and-drop, accessible Up/Down buttons, Hide/Show card toggles, per-tab reset, and full layout reset.
+  - Extended `sheetsSchema.ts`, `sheetsApi.ts`, `csvExport.ts`, `sheetDoctor.ts`, and `financeStore.tsx` with backward-compatible optional Schema v3 `Settings` tab (`Key | Value | UpdatedAt`) so each family member syncs theme, density, and card/tab layout per Sheet while preserving v1/v2 workbook compatibility.
+- **Verification Gate Results:**
+  - `npx tsc --noEmit`: 0 errors
+  - `npx oxlint`: 0 warnings, 0 errors (52 files)
+  - `npx vitest run`: 5 test files, 78/78 passed
+  - `npx vite build`: PASS (dist + Workbox SW built cleanly)
+  - `npm run security:check -- --strict`: PASS (0 critical, 0 high, 0 medium; 501 packages audited; 0 KEV matches)
+  - Playwright `e2e/run_qa.py`: 12/12 scenarios passed on 390×844 / 820×1180 / 1440×900 (verified centre nav slot 2 hero position, zero FAB/nav overlap, LayoutEditor hide/reorder/reset persistence, 0 console errors, 0 horizontal overflow).
+  - PII grep audit: `PII_CLEAN`.
+- **Next Action:** Execute Stage 3 (Net Worth segmented % bar & MoM/YTD deltas, Monthly Cashflow bar chart, broker savings & unbudgeted roll-up integrity fixes, `Budgets!E:F` blank guard, Accounts Modal 390px fix + Usage Guide, Template Cleanup modal, Category→Subcategory catalog & Manual/Imported source filters).

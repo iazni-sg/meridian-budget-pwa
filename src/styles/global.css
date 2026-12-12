@@ -117,7 +117,7 @@ a:hover {
 
 .app-main {
   flex: 1;
-  padding: 12px max(16px, var(--sar)) calc(96px + var(--sab)) max(16px, var(--sal));
+  padding: 12px max(16px, var(--sar)) calc(108px + var(--sab)) max(16px, var(--sal));
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -125,7 +125,7 @@ a:hover {
 
 @media (min-width: 768px) {
   .app-viewport:not(.layout-compact) .app-main {
-    padding: 18px max(24px, var(--sar)) calc(98px + var(--sab)) max(24px, var(--sal));
+    padding: 18px max(24px, var(--sar)) calc(110px + var(--sab)) max(24px, var(--sal));
     gap: 20px;
   }
 }
