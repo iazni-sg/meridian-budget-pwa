@@ -290,5 +290,6 @@ Bare symbols like `NVDA` or `AAPL` are rejected both in the UI modal and by `val
 ## Optional v3 tabs & columns (Stages 1–5)
 - `Transactions!M` Subcategory; `Recurring!I` Type (Expense / Income, enables recurring salary).
 - `Holdings!A2` filters out zero-share positions (`LET`/`BYROW`, threshold > 0.0001).
-- Optional `Settings` and `NetWorth_Log` tabs.
+- Optional `Settings` and `NetWorth_Log` tabs. `Settings` also syncs key `drive_statement_folder` containing serialized JSON with immutable `folderId`, `folderName`, `folderUrl`, `includeSubfolders`, `autoScanOnOpen`, `linkedAt`, `lastScannedAt`, and up to `200` `seenFiles` deduplication entries merged across devices.
 - Optional **hidden** `Price_History` tab (A1:G): Ticker, Currency, 90-day / 1-year weekly / 5-year weekly `GOOGLEFINANCE` compact series, `ManualLog_JSON`, LastUpdated. Created lazily by *Price_History Sync & Backfill*; core ledger tabs are never altered.
+

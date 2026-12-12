@@ -510,3 +510,53 @@ export interface BankImportApplyResult {
   syncedToSheets: boolean;
 }
 
+export type DriveStatementCategory = 'bank' | 'ibkr';
+export type DriveScanFileStatus = 'new' | 'updated' | 'imported' | 'ignored';
+
+export interface DriveStatementFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  modifiedTime: string;
+  md5Checksum?: string;
+  parentFolderName?: string;
+  webViewLink?: string;
+}
+
+export interface DriveSeenFileRecord {
+  fileId: string;
+  name: string;
+  modifiedTime: string;
+  md5Checksum?: string;
+  status: 'imported' | 'ignored';
+  recordedAt: string;
+}
+
+export interface DriveStatementFolderConfig {
+  folderId: string;
+  folderName: string;
+  folderUrl: string;
+  includeSubfolders: boolean;
+  autoScanOnOpen: boolean;
+  linkedAt: string;
+  lastScannedAt?: string;
+  seenFiles: Record<string, DriveSeenFileRecord>;
+}
+
+export interface DriveScanItem {
+  file: DriveStatementFile;
+  category: DriveStatementCategory;
+  status: DriveScanFileStatus;
+  isDemo?: boolean;
+}
+
+export interface DrivePreparedReviewBatch {
+  bankFiles: File[];
+  bankDriveFiles: DriveStatementFile[];
+  ibkrFiles: File[];
+  ibkrDriveFiles: DriveStatementFile[];
+}
+
+
+

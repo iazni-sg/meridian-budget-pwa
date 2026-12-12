@@ -1,11 +1,14 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
+  Ban,
+  CheckCircle2,
   Copy,
   Download,
   Expand,
   ExternalLink,
   FileSpreadsheet,
   Fingerprint,
+  FolderSync,
   History,
   KeyRound,
   Landmark,
@@ -31,7 +34,13 @@ import { isPlatformAuthenticatorAvailable } from '../security/passkey';
 import { FIXED_PIN_LENGTH } from '../security/pinLock';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
-import type { DensityMode, LayoutMode, ThemeMode } from '../types/finance';
+import type {
+  DensityMode,
+  DriveScanItem,
+  DriveStatementFile,
+  LayoutMode,
+  ThemeMode,
+} from '../types/finance';
 import { BankImportModal } from './BankImportModal';
 import { IbkrImportModal } from './IbkrImportModal';
 import { SheetDoctorModal } from './SheetDoctorModal';
@@ -48,6 +57,13 @@ function formatTimestamp(iso: string): string {
   });
 }
 
+function formatDriveFileSize(sizeBytes: number): string {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return '—';
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function SheetsVaultTab() {
   const {
     mode,
@@ -59,6 +75,10 @@ export function SheetsVaultTab() {
     autoSyncOnImport,
     clientId,
     signedIn,
+    hasDriveScope,
+    driveFolder,
+    driveScanItems,
+    driveScanning,
     activeSheet,
     savedSheets,
     snapshots,
@@ -81,6 +101,13 @@ export function SheetsVaultTab() {
     upgradeSheetSchemaV2,
     runSheetDoctor,
     openTemplateCleanup,
+    linkDriveFolder,
+    unlinkDriveFolder,
+    updateDriveFolderOptions,
+    authorizeDriveReadOnly,
+    scanDriveFolder,
+    markDriveFilesSeen,
+    downloadDriveItemsForReview,
     saveSnapshot,
     restoreSnapshot,
     deleteSnapshot,
@@ -100,6 +127,16 @@ export function SheetsVaultTab() {
   const [clientIdDraft, setClientIdDraft] = useState<string | null>(null);
   const clientIdInput = clientIdDraft ?? clientId;
   const [sheetUrlInput, setSheetUrlInput] = useState('');
+  const [driveUrlInput, setDriveUrlInput] = useState('');
+  const [driveDownloading, setDriveDownloading] = useState(false);
+  const [driveBankPreload, setDriveBankPreload] = useState<{
+    files: File[];
+    driveFiles: DriveStatementFile[];
+  } | null>(null);
+  const [driveIbkrPreload, setDriveIbkrPreload] = useState<{
+    files: File[];
+    driveFiles: DriveStatementFile[];
+  } | null>(null);
   const [newSheetTitle, setNewSheetTitle] = useState('Meridian Personal Finance');
   const [newSheetTemplate, setNewSheetTemplate] = useState<'starter' | 'blank'>(
     'starter',
@@ -150,6 +187,45 @@ export function SheetsVaultTab() {
       }
     } catch {
       pushToast('error', 'Clipboard unavailable. Open the link directly.');
+    }
+  };
+
+  const handleLinkDrive = async () => {
+    const ok = await linkDriveFolder(driveUrlInput);
+    if (ok) {
+      setDriveUrlInput('');
+    }
+  };
+
+  const handleReviewDriveItems = async (items: DriveScanItem[]) => {
+    if (items.length === 0 || driveDownloading) return;
+    setDriveDownloading(true);
+    try {
+      const batch = await downloadDriveItemsForReview(items);
+      if (batch.bankFiles.length > 0) {
+        setDriveBankPreload({
+          files: batch.bankFiles,
+          driveFiles: batch.bankDriveFiles,
+        });
+        setBankModalOpen(true);
+      } else if (batch.ibkrFiles.length > 0) {
+        setDriveIbkrPreload({
+          files: batch.ibkrFiles,
+          driveFiles: batch.ibkrDriveFiles,
+        });
+        setIbkrModalOpen(true);
+      } else {
+        pushToast('info', 'No readable statement files in selection.');
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Failed to prepare Drive statement(s) for review.',
+      );
+    } finally {
+      setDriveDownloading(false);
     }
   };
 
@@ -238,6 +314,16 @@ export function SheetsVaultTab() {
       )
     : snapshots;
 
+  const pendingDriveItems = driveScanItems.filter(
+    (item) => item.status === 'new' || item.status === 'updated',
+  );
+  const pendingBankItems = pendingDriveItems.filter(
+    (item) => item.category === 'bank',
+  );
+  const pendingIbkrItems = pendingDriveItems.filter(
+    (item) => item.category === 'ibkr',
+  );
+
   const orderedVaultCards = getOrderedVisibleCards(userLayoutConfig, 'sheets');
   const vaultOrderOf = (cardId: string) => orderedVaultCards.indexOf(cardId);
   const showCard1 =
@@ -255,6 +341,13 @@ export function SheetsVaultTab() {
       activeSheet?.spreadsheetId ?? '',
     ) ||
       filteredSavedSheets.length > 0);
+  const showCardDrive =
+    orderedVaultCards.includes('vault-drive') &&
+    matchesVaultCard(
+      'google drive statement folder watch auto scan pdf csv icloud subfolder immutable id',
+      driveFolder?.folderName ?? '',
+      driveFolder?.folderId ?? '',
+    );
   const showCard3 =
     orderedVaultCards.includes('vault-doctor') &&
     matchesVaultCard(
@@ -609,6 +702,300 @@ export function SheetsVaultTab() {
               Create / Reset Sheet
             </button>
           </div>
+        </article>
+        )}
+
+        {/* Google Drive Statement Folder (Track B) */}
+        {showCardDrive && (
+        <article
+          id="card-vault-drive"
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-drive') }}
+        >
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <FolderSync size={18} className="text-pos" aria-hidden="true" />
+              <span>Google Drive Statement Folder</span>
+            </h2>
+            <div className="drive-scan-badges">
+              <span
+                className={
+                  driveFolder ? 'pill pill-pos' : 'pill pill-neutral'
+                }
+              >
+                {driveFolder ? 'Linked' : 'Not linked'}
+              </span>
+              {pendingDriveItems.length > 0 ? (
+                <span className="pill pill-sky tabular-num">
+                  {pendingDriveItems.length} new
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="input-drive-folder-url">
+              Paste Google Drive Folder URL or ID
+            </label>
+            <div className="vault-inline-row">
+              <input
+                id="input-drive-folder-url"
+                className="field-input"
+                type="url"
+                placeholder="https://drive.google.com/drive/folders/..."
+                aria-label="Google Drive statement folder URL or ID"
+                value={driveUrlInput}
+                onChange={(e) => setDriveUrlInput(e.target.value)}
+              />
+              <button
+                type="button"
+                id="btn-link-drive-folder"
+                className="btn btn-primary btn-compact"
+                disabled={driveScanning || driveDownloading}
+                onClick={() => {
+                  void handleLinkDrive();
+                }}
+              >
+                Link Folder
+              </button>
+            </div>
+            <p className="field-hint">
+              Links by immutable Google Drive Folder ID — renaming or moving the folder in Drive never breaks the connection.
+            </p>
+          </div>
+
+          {driveFolder ? (
+            <div className="drive-folder-meta card-elevated">
+              <div className="drive-folder-meta-top">
+                <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                  <div className="saved-sheet-title">{driveFolder.folderName}</div>
+                  <div className="drive-id-chip mono-num">
+                    ID: {driveFolder.folderId}
+                    {driveFolder.lastScannedAt
+                      ? ` • Scanned ${formatTimestamp(driveFolder.lastScannedAt)}`
+                      : ''}
+                  </div>
+                </div>
+                <div className="drive-scan-badges">
+                  <a
+                    href={driveFolder.folderUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary btn-compact"
+                    aria-label="Open linked Drive folder"
+                  >
+                    <ExternalLink size={14} aria-hidden="true" />
+                    <span>Open</span>
+                  </a>
+                  <button
+                    type="button"
+                    id="btn-unlink-drive-folder"
+                    className="btn btn-danger btn-compact"
+                    aria-label="Unlink Drive folder"
+                    onClick={unlinkDriveFolder}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    <span>Unlink</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="ibkr-options-box">
+                <label className="ibkr-checkbox-row" htmlFor="chk-drive-subfolders">
+                  <input
+                    id="chk-drive-subfolders"
+                    type="checkbox"
+                    checked={driveFolder.includeSubfolders}
+                    onChange={(e) =>
+                      updateDriveFolderOptions({
+                        includeSubfolders: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>Include subfolders (up to 2 levels deep)</span>
+                </label>
+                <label className="ibkr-checkbox-row" htmlFor="chk-drive-autoscan">
+                  <input
+                    id="chk-drive-autoscan"
+                    type="checkbox"
+                    checked={driveFolder.autoScanOnOpen}
+                    onChange={(e) =>
+                      updateDriveFolderOptions({
+                        autoScanOnOpen: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    Auto-check folder for new statements when opening or resuming app
+                  </span>
+                </label>
+              </div>
+
+              <div className="vault-actions-wrap">
+                {mode === 'live' && !hasDriveScope ? (
+                  <button
+                    type="button"
+                    id="btn-auth-drive"
+                    className="btn btn-secondary btn-compact"
+                    disabled={driveScanning || driveDownloading}
+                    onClick={() => {
+                      void authorizeDriveReadOnly();
+                    }}
+                  >
+                    <KeyRound size={15} aria-hidden="true" />
+                    <span>Grant Drive Read-Only</span>
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  id="btn-scan-drive-folder"
+                  className="btn btn-primary btn-compact"
+                  disabled={driveScanning || driveDownloading}
+                  onClick={() => {
+                    void scanDriveFolder();
+                  }}
+                >
+                  <RefreshCw size={15} aria-hidden="true" />
+                  <span>
+                    {driveScanning
+                      ? 'Scanning Drive…'
+                      : mode === 'demo'
+                        ? 'Scan Demo Folder'
+                        : 'Scan Folder Now'}
+                  </span>
+                </button>
+              </div>
+
+              {driveScanItems.length > 0 ? (
+                <div
+                  id="drive-scan-results"
+                  style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                >
+                  {pendingBankItems.length > 0 || pendingIbkrItems.length > 0 ? (
+                    <div className="vault-actions-wrap">
+                      {pendingBankItems.length > 0 ? (
+                        <button
+                          type="button"
+                          id="btn-drive-review-bank"
+                          className="btn btn-secondary btn-compact"
+                          disabled={driveDownloading}
+                          onClick={() => {
+                            void handleReviewDriveItems(pendingBankItems);
+                          }}
+                        >
+                          <CheckCircle2 size={15} className="text-pos" aria-hidden="true" />
+                          <span>
+                            Review New Bank ({pendingBankItems.length})
+                          </span>
+                        </button>
+                      ) : null}
+                      {pendingIbkrItems.length > 0 ? (
+                        <button
+                          type="button"
+                          id="btn-drive-review-ibkr"
+                          className="btn btn-secondary btn-compact"
+                          disabled={driveDownloading}
+                          onClick={() => {
+                            void handleReviewDriveItems(pendingIbkrItems);
+                          }}
+                        >
+                          <Upload size={15} className="text-sky" aria-hidden="true" />
+                          <span>
+                            Review New IBKR ({pendingIbkrItems.length})
+                          </span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="drive-scan-list">
+                    {driveScanItems.map((item, idx) => {
+                      const statusPillClass =
+                        item.status === 'new' || item.status === 'updated'
+                          ? 'pill pill-pos'
+                          : item.status === 'imported'
+                            ? 'pill pill-sky'
+                            : 'pill pill-neutral';
+                      return (
+                        <div
+                          key={item.file.id}
+                          id={`drive-file-row-${idx}`}
+                          className="drive-scan-row"
+                        >
+                          <div className="drive-scan-row-main">
+                            <span className="drive-scan-name">
+                              {item.file.name}
+                            </span>
+                            <div className="drive-scan-badges">
+                              <span className="pill pill-neutral">
+                                {item.category === 'ibkr' ? 'IBKR' : 'Bank'}
+                              </span>
+                              <span className={statusPillClass}>
+                                {item.status.toUpperCase()}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="drive-scan-meta">
+                            {formatTimestamp(item.file.modifiedTime)} •{' '}
+                            {formatDriveFileSize(item.file.sizeBytes)}
+                            {item.file.parentFolderName
+                              ? ` • ${item.file.parentFolderName}`
+                              : ''}
+                          </div>
+                          <div className="drive-scan-row-actions">
+                            <button
+                              type="button"
+                              id={`btn-drive-review-item-${idx}`}
+                              className="btn btn-secondary btn-compact"
+                              disabled={driveDownloading}
+                              onClick={() => {
+                                void handleReviewDriveItems([item]);
+                              }}
+                            >
+                              {driveDownloading ? 'Loading…' : 'Review'}
+                            </button>
+                            {item.status !== 'ignored' &&
+                            item.status !== 'imported' ? (
+                              <button
+                                type="button"
+                                id={`btn-drive-ignore-${idx}`}
+                                className="btn btn-secondary btn-compact"
+                                disabled={driveDownloading}
+                                onClick={() =>
+                                  markDriveFilesSeen([item.file], 'ignored')
+                                }
+                              >
+                                <Ban size={13} aria-hidden="true" />
+                                <span>Ignore</span>
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <details id="drive-setup-guide" className="invest-yahoo-disclosure">
+            <summary>
+              <span>How Google Drive statement sync works (Setup &amp; iOS note)</span>
+              <span className="pill pill-neutral">Read-Only</span>
+            </summary>
+            <p>
+              1. <strong>One-time Google Cloud step:</strong> In Google Cloud Console, enable <strong>Google Drive API</strong> and add{' '}
+              <code>https://www.googleapis.com/auth/drive.readonly</code> under Testing OAuth scopes (free \$0/month; read-only so Meridian can never edit or delete your Drive files).
+            </p>
+            <p>
+              2. <strong>Move &amp; rename safe:</strong> Meridian stores the immutable Google Drive Folder ID inside your Sheet&apos;s <code>Settings</code> tab and skips previously imported/ignored file checksums.
+            </p>
+            <p>
+              3. <strong>iOS Home-Screen behavior:</strong> iOS suspends web apps in the background, so Meridian checks the folder automatically when opened or resumed and opens the <strong>4-Bucket Diff</strong> for your review before changing your Sheet.
+            </p>
+          </details>
         </article>
         )}
 
@@ -1384,6 +1771,7 @@ export function SheetsVaultTab() {
 
         {!showCard1 &&
         !showCard2 &&
+        !showCardDrive &&
         !showCard3 &&
         !showCard4 &&
         !showCard5 &&
@@ -1405,12 +1793,24 @@ export function SheetsVaultTab() {
 
       <IbkrImportModal
         isOpen={ibkrModalOpen}
-        onClose={() => setIbkrModalOpen(false)}
+        onClose={() => {
+          setIbkrModalOpen(false);
+          setDriveIbkrPreload(null);
+        }}
+        initialFiles={driveIbkrPreload?.files}
+        initialDriveFiles={driveIbkrPreload?.driveFiles}
+        onDriveImportConfirmed={(files) => markDriveFilesSeen(files, 'imported')}
       />
 
       <BankImportModal
         isOpen={bankModalOpen}
-        onClose={() => setBankModalOpen(false)}
+        onClose={() => {
+          setBankModalOpen(false);
+          setDriveBankPreload(null);
+        }}
+        initialFiles={driveBankPreload?.files}
+        initialDriveFiles={driveBankPreload?.driveFiles}
+        onDriveImportConfirmed={(files) => markDriveFilesSeen(files, 'imported')}
       />
     </section>
   );

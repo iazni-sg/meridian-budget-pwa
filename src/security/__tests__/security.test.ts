@@ -29,6 +29,7 @@ import {
   unsanitizeDisplay,
 } from '../sanitize';
 import {
+  extractDriveFolderId,
   extractSpreadsheetId,
   validateClientId,
   validateExchangeTicker,
@@ -149,6 +150,56 @@ describe('validation', () => {
       expect(extractSpreadsheetId('too_short_id')).toBeNull();
       expect(extractSpreadsheetId('a'.repeat(121))).toBeNull();
       expect(extractSpreadsheetId('')).toBeNull();
+    });
+  });
+
+  describe('extractDriveFolderId', () => {
+    const validFolderId = '1AbCdEfGhIjKlMnOpQrStUvWxYz';
+
+    it('accepts valid HTTPS drive.google.com folder URLs and raw IDs', () => {
+      expect(
+        extractDriveFolderId(
+          `https://drive.google.com/drive/folders/${validFolderId}?usp=sharing`,
+        ),
+      ).toBe(validFolderId);
+      expect(
+        extractDriveFolderId(
+          `https://drive.google.com/drive/u/1/folders/${validFolderId}`,
+        ),
+      ).toBe(validFolderId);
+      expect(
+        extractDriveFolderId(
+          `https://drive.google.com/drive/mobile/folders/${validFolderId}`,
+        ),
+      ).toBe(validFolderId);
+      expect(
+        extractDriveFolderId(`https://drive.google.com/open?id=${validFolderId}`),
+      ).toBe(validFolderId);
+      expect(extractDriveFolderId(`  ${validFolderId}  `)).toBe(validFolderId);
+    });
+
+    it('rejects unsafe schemes, spoofed domains, ports, userinfo, and invalid IDs', () => {
+      expect(extractDriveFolderId('javascript:alert(1)')).toBeNull();
+      expect(
+        extractDriveFolderId(`http://drive.google.com/drive/folders/${validFolderId}`),
+      ).toBeNull();
+      expect(
+        extractDriveFolderId(
+          `https://drive.google.com.evil.com/drive/folders/${validFolderId}`,
+        ),
+      ).toBeNull();
+      expect(
+        extractDriveFolderId(
+          `https://drive.google.com:8443/drive/folders/${validFolderId}`,
+        ),
+      ).toBeNull();
+      expect(
+        extractDriveFolderId(
+          `https://user@drive.google.com/drive/folders/${validFolderId}`,
+        ),
+      ).toBeNull();
+      expect(extractDriveFolderId('short_id')).toBeNull();
+      expect(extractDriveFolderId('')).toBeNull();
     });
   });
 

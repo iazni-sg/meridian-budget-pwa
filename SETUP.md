@@ -172,6 +172,32 @@ For details on supported banks, limitations, and local PII redaction, read [`doc
 
 ---
 
+## Step 8 (Optional): Link a Google Drive Statement Folder
+
+If you save bank or IBKR statements in a dedicated Google Drive folder on your phone or laptop, Meridian can scan that folder for new `.pdf` and `.csv` statements and pre-load them straight into the **4-Bucket Human Confirmation Diff** modal.
+
+1. **One-time Google Cloud Console setup (still \$0/month, stays in Testing mode):**
+   - Open [Google Cloud Console](https://console.cloud.google.com/) and make sure your **`MeridianBudget`** project is selected.
+   - Open **APIs & Services → Library**, search **`Google Drive API`**, and click **Enable**.
+   - Open **APIs & Services → OAuth consent screen** (or **Google Auth Platform → Data Access**) → **Add or remove scopes**, add:
+     ```text
+     https://www.googleapis.com/auth/drive.readonly
+     ```
+     then click **Update** and **Save**.
+2. **Link the folder inside Meridian:**
+   - Open Meridian → **Sheets** tab → **Google Drive Statement Folder** card.
+   - Paste your Google Drive folder link (`https://drive.google.com/drive/folders/...`) or raw folder ID and tap **Link Folder**.
+3. **Authorize & scan:**
+   - Tap **Grant Drive Read-Only** (incremental opt-in scope — zero Drive edit or delete permissions; your normal Sheets sign-in remains `spreadsheets`-only) and approve the read-only Drive prompt.
+   - Tap **Scan Folder Now**. When new statements appear, tap **Review New Bank** or **Review New IBKR** (or tap the **Overview** new-statements banner) to verify every transaction in the **4-Bucket Human Confirmation Diff** before saving to Google Sheets.
+
+> **Why Folder ID + foreground check?**
+> - **Survives folder renames & moves:** Meridian stores your Google Drive folder's immutable **Folder ID** in your Sheet's `Settings` tab (`drive_statement_folder`) and automatically refreshes the folder name on each scan.
+> - **iPhone Home-Screen behavior:** iOS suspends installed PWAs in the background, so Meridian automatically checks for new statements on unlock and when returning to the foreground (15-minute cooldown) whenever live Drive read-only access is active — or immediately whenever you tap **Scan Folder Now**.
+> - **Demo Mode:** In Demo Mode, tapping **Scan Demo Folder** loads two synthetic sample statements (DBS + IBKR) so you can test the full scan, Overview banner, preload, and deduplication flow offline.
+
+---
+
 ## Troubleshooting & Quick Tips
 
 - **`origin_mismatch` error during Google sign-in:** Double-check **Authorized JavaScript origins** in Google Cloud Console. It must be `https://iazni-sg.github.io` with **no** trailing slash `/` and **no** `/meridian-budget-pwa/` subpath. Wait 1–2 minutes after saving changes in Google Cloud Console before retrying.

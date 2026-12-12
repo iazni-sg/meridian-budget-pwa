@@ -129,3 +129,20 @@ READONLY_USER_SHEET_ENFORCED: true
   - All 6 retaken `390×844` screenshots (`docs/screenshots/1-login.png` – `6-sheets.png`) visually inspected (`4-recurring.png` shows `+S$3,643.02`); final gate & CI verified below.
 - **Next Action:** NONE — future improvements tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
 
+---
+
+## Track B — Google Drive Statement Folder Linking & Semi-Automated Watch
+- **Timestamp:** `2026-12-12T11:37:21Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Allowlist & Domain Types (`src/types/finance.ts`, `src/security/validation.ts`):** Added `DriveStatementFolderConfig`, `DriveScanItem`, `DriveSeenFileRecord`, and `extractDriveFolderId` accepting only strict HTTPS `drive.google.com` paths (`/drive/folders/<id>`, `/drive/u/<n>/folders/<id>`, `/drive/mobile/folders/<id>`, `/open?id=<id>`) or raw folder IDs (`^[a-zA-Z0-9-_]{10,120}$`).
+  - **CSP, Workbox & Opt-In Incremental OAuth (`index.html`, `vercel.json`, `vite.config.ts`, `src/services/googleAuth.ts`):** Added `https://www.googleapis.com` to CSP `connect-src` with Workbox `NetworkOnly`; kept `signInWithGoogle` / `trySilentGoogleSignIn` strictly `spreadsheets`-only while adding opt-in incremental `authorizeGoogleDriveReadOnly()` + `hasDriveReadScope()` (`https://www.googleapis.com/auth/drive.readonly`, memory-only tokens).
+  - **Drive Scanner & Deduplication (`src/services/driveStatements.ts`):** Implemented `verifyDriveFolder` (immutable ID, refreshes renamed/moved folder names), `listDriveStatementFiles` (BFS up to depth 2, skips `application/vnd.google-apps.*`, 25 MB cap), `classifyDriveStatementKind` (filename + CSV header sniffing), `classifyDriveFileStatus` (`md5Checksum`/`modifiedTime`), `downloadDriveFileAsFile` (RAM-only `File`), `capSeenFilesRecord` (200 max) + `mergeDriveFolderConfigs`, and offline Demo scan bundle.
+  - **Store, Modals & UI (`src/store/financeStore.tsx`, `src/components/SheetsVaultTab.tsx`, `src/components/OverviewTab.tsx`, `src/components/BankImportModal.tsx`, `src/components/IbkrImportModal.tsx`, `src/services/layoutConfig.ts`, `src/styles/wealth.css`):** Synced `drive_statement_folder` via Sheets `Settings` tab + local vault prefs; added 15-min throttled foreground auto-scan on unlock/resume, Overview `#banner-drive-new-statements`, `#card-vault-drive` controls, and 1-tap preload into Bank & IBKR **4-Bucket Human Confirmation Diff** modals.
+- **Verification Summary:**
+  - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`64` files, `116` rules).
+  - `npm test` (`vitest run`): `8` test files, `105/105` passed (`security.test.ts`, `sheets.test.ts`, `calculations.test.ts`, `driveStatements.test.ts`, `portfolioPerformance.test.ts`, `ibkrParser.test.ts`, `bankStatementParser.test.ts`, `recurringDetector.test.ts`).
+  - `npm run build` (`tsc -b && vite build`): PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` KEV matches).
+  - Playwright `e2e/run_qa.py`: `12/12` scenarios passed across `390×844`, `820×1180`, `1440×900` (`0` console/page errors, `0` horizontal overflow), including full Track B Drive folder link, Demo scan, Overview banner jump, Bank preload confirm, Ignore dedup, and Unlink flow.
+  - PII grep audit (`src`, `e2e`, `docs`, `README.md`, `SECURITY.md`, `SETUP.md`, `AGENTS.md`): `PII_CLEAN`.
+- **Next Action:** Track B shipped; remaining tracks (A, C, D, E) tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.md).

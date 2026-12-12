@@ -26,7 +26,11 @@ import {
   verifyPin,
   wipeLocalVault,
 } from '../security/pinLock';
-import { extractSpreadsheetId, validateClientId } from '../security/validation';
+import {
+  extractDriveFolderId,
+  extractSpreadsheetId,
+  validateClientId,
+} from '../security/validation';
 import { exportAllTabsCsvBundle } from '../services/csvExport';
 import {
   createBlankTemplateData,
@@ -34,7 +38,22 @@ import {
   createStarterSingaporeData,
 } from '../services/demoData';
 import {
+  buildDriveFolderUrl,
+  capSeenFilesRecord,
+  classifyDriveFileStatus,
+  classifyDriveStatementKind,
+  createDemoDriveScanBundle,
+  downloadDriveFileAsFile,
+  listDriveStatementFiles,
+  mergeDriveFolderConfigs,
+  parseDriveFolderConfigJson,
+  serializeDriveFolderConfig,
+  verifyDriveFolder,
+} from '../services/driveStatements';
+import {
+  authorizeGoogleDriveReadOnly,
   getValidToken,
+  hasDriveReadScope,
   isSignedIn as checkGoogleSignedIn,
   signInWithGoogle,
   signOutGoogle as revokeGoogleSession,
@@ -96,6 +115,10 @@ import type {
   BankImportApplyResult,
   BudgetCategory,
   DensityMode,
+  DrivePreparedReviewBatch,
+  DriveScanItem,
+  DriveStatementFile,
+  DriveStatementFolderConfig,
   IbkrImportApplyInput,
   IbkrImportSummary,
   ImportLogEntry,
@@ -144,6 +167,7 @@ interface StoredAppPrefs {
   activeMonth: string;
   autoSyncOnImport: boolean;
   templateCleanupPrompted?: boolean;
+  driveFolder?: DriveStatementFolderConfig | null;
 }
 
 interface DoctorRawTabsContext {
@@ -179,6 +203,11 @@ export interface FinanceContextValue {
   legacyPinNeedsUpgrade: boolean;
   clientId: string;
   signedIn: boolean;
+  hasDriveScope: boolean;
+  driveFolder: DriveStatementFolderConfig | null;
+  driveScanItems: DriveScanItem[];
+  driveScanning: boolean;
+  driveBannerDismissed: boolean;
   activeSheet: SheetRecord | null;
   savedSheets: SheetRecord[];
   snapshots: SnapshotRecord[];
@@ -254,6 +283,24 @@ export interface FinanceContextValue {
     apiKey: string,
     tickers?: string[],
   ) => Promise<number>;
+
+  // Google Drive statement folder integration
+  linkDriveFolder: (urlOrId: string) => Promise<boolean>;
+  unlinkDriveFolder: () => void;
+  updateDriveFolderOptions: (patch: {
+    includeSubfolders?: boolean;
+    autoScanOnOpen?: boolean;
+  }) => void;
+  authorizeDriveReadOnly: () => Promise<boolean>;
+  scanDriveFolder: (options?: { silent?: boolean }) => Promise<DriveScanItem[]>;
+  markDriveFilesSeen: (
+    files: DriveStatementFile[],
+    status: 'imported' | 'ignored',
+  ) => void;
+  downloadDriveItemsForReview: (
+    items: DriveScanItem[],
+  ) => Promise<DrivePreparedReviewBatch>;
+  dismissDriveBanner: () => void;
 
   // Accounts CRUD
   addAccount: (input: Omit<AccountItem, 'id'>) => AccountItem;
@@ -601,6 +648,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [dismissedLegacyUpgrade, setDismissedLegacyUpgrade] = useState<boolean>(false);
   const [dirtyTick, setDirtyTick] = useState<number>(0);
   const [signedIn, setSignedIn] = useState<boolean>(() => checkGoogleSignedIn());
+  const [hasDriveScope, setHasDriveScope] = useState<boolean>(() =>
+    hasDriveReadScope(),
+  );
+  const [driveFolder, setDriveFolderState] =
+    useState<DriveStatementFolderConfig | null>(() =>
+      initialPrefs.driveFolder
+        ? parseDriveFolderConfigJson(JSON.stringify(initialPrefs.driveFolder))
+        : null,
+    );
+  const [driveScanItems, setDriveScanItems] = useState<DriveScanItem[]>([]);
+  const [driveScanning, setDriveScanning] = useState<boolean>(false);
+  const [driveBannerDismissed, setDriveBannerDismissed] =
+    useState<boolean>(false);
   const [activeSheet, setActiveSheet] = useState<SheetRecord | null>(
     initialPrefs.activeSheet ?? null,
   );
@@ -625,6 +685,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   const dirtyCounterRef = useRef<number>(0);
   const lastPullMsRef = useRef<number>(0);
+  const lastDriveAutoScanMsRef = useRef<number>(0);
+  const driveScanInFlightRef = useRef<boolean>(false);
   const syncInFlightRef = useRef<boolean>(false);
   const silentReconnectAttemptedRef = useRef<boolean>(false);
   const performBackgroundPushRef = useRef<() => void>(() => {});
@@ -729,6 +791,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       activeMonth,
       autoSyncOnImport,
       templateCleanupPrompted,
+      driveFolder,
     });
   }, [
     mode,
@@ -743,6 +806,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     activeMonth,
     autoSyncOnImport,
     templateCleanupPrompted,
+    driveFolder,
   ]);
 
   // Persist vault data whenever unlocked data changes (encrypted when PIN lock enabled)
@@ -1550,6 +1614,341 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  // Google Drive Statement Folder linking & foreground scan
+  const linkDriveFolder = useCallback(
+    async (urlOrId: string): Promise<boolean> => {
+      const folderId = extractDriveFolderId(urlOrId);
+      if (!folderId) {
+        pushToast(
+          'error',
+          'Enter a valid https://drive.google.com/drive/folders/... URL or Folder ID.',
+        );
+        return false;
+      }
+
+      const nowIso = new Date().toISOString();
+      const prevSeen =
+        driveFolder?.folderId === folderId ? driveFolder.seenFiles : {};
+      let folderName =
+        mode === 'demo' ? 'Demo Statements Folder' : `Drive Folder (${folderId.slice(0, 6)}…)`;
+      let folderUrl = buildDriveFolderUrl(folderId);
+
+      const token = getValidToken();
+      if (mode === 'live' && token && hasDriveReadScope()) {
+        try {
+          const verified = await verifyDriveFolder(folderId, token);
+          folderName = verified.folderName;
+          folderUrl = verified.folderUrl;
+        } catch (err) {
+          pushToast(
+            'error',
+            err instanceof Error
+              ? err.message
+              : 'Unable to verify Google Drive folder.',
+          );
+          return false;
+        }
+      }
+
+      const nextCfg: DriveStatementFolderConfig = {
+        folderId,
+        folderName,
+        folderUrl,
+        includeSubfolders: driveFolder?.includeSubfolders ?? true,
+        autoScanOnOpen: driveFolder?.autoScanOnOpen ?? true,
+        linkedAt: nowIso,
+        seenFiles: prevSeen,
+      };
+      setDriveFolderState(nextCfg);
+      setDriveScanItems([]);
+      setDriveBannerDismissed(false);
+      markLocalEdit('Linked Google Drive statement folder');
+      pushToast('success', `Linked Drive folder "${folderName}".`);
+      return true;
+    },
+    [driveFolder, mode, markLocalEdit, pushToast],
+  );
+
+  const unlinkDriveFolder = useCallback(() => {
+    setDriveFolderState(null);
+    setDriveScanItems([]);
+    setDriveBannerDismissed(false);
+    markLocalEdit('Unlinked Google Drive statement folder');
+    pushToast('info', 'Unlinked Google Drive statement folder.');
+  }, [markLocalEdit, pushToast]);
+
+  const updateDriveFolderOptions = useCallback(
+    (patch: { includeSubfolders?: boolean; autoScanOnOpen?: boolean }) => {
+      setDriveFolderState((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          ...(typeof patch.includeSubfolders === 'boolean'
+            ? { includeSubfolders: patch.includeSubfolders }
+            : {}),
+          ...(typeof patch.autoScanOnOpen === 'boolean'
+            ? { autoScanOnOpen: patch.autoScanOnOpen }
+            : {}),
+        };
+      });
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const authorizeDriveReadOnlyAction = useCallback(async (): Promise<boolean> => {
+    const trimmed = clientId.trim();
+    if (!validateClientId(trimmed)) {
+      pushToast(
+        'error',
+        'Enter and save your Google OAuth Client ID before connecting Google Drive.',
+      );
+      return false;
+    }
+    try {
+      const token = await authorizeGoogleDriveReadOnly(trimmed);
+      setSignedIn(true);
+      setHasDriveScope(true);
+      setNeedsGoogleReconnect(false);
+      if (driveFolder) {
+        try {
+          const verified = await verifyDriveFolder(driveFolder.folderId, token);
+          setDriveFolderState((prev) =>
+            prev && prev.folderId === verified.folderId
+              ? {
+                  ...prev,
+                  folderName: verified.folderName,
+                  folderUrl: verified.folderUrl,
+                }
+              : prev,
+          );
+        } catch {
+          // Folder verification error will surface on manual scan
+        }
+      }
+      pushToast('success', 'Google Drive read-only access granted.');
+      return true;
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Google Drive read-only authorization failed.',
+      );
+      return false;
+    }
+  }, [clientId, driveFolder, pushToast]);
+
+  const scanDriveFolder = useCallback(
+    async (options?: { silent?: boolean }): Promise<DriveScanItem[]> => {
+      if (!driveFolder) {
+        if (!options?.silent) {
+          pushToast('error', 'Link a Google Drive statement folder first.');
+        }
+        return [];
+      }
+      if (driveScanInFlightRef.current) {
+        return [];
+      }
+
+      driveScanInFlightRef.current = true;
+      setDriveScanning(true);
+      try {
+        const nowIso = new Date().toISOString();
+
+        if (mode === 'demo') {
+          const bundle = createDemoDriveScanBundle();
+          const items: DriveScanItem[] = bundle.map((entry) => ({
+            file: entry.file,
+            category: entry.category,
+            status: classifyDriveFileStatus(entry.file, driveFolder.seenFiles),
+            isDemo: true,
+          }));
+          setDriveScanItems(items);
+          setDriveFolderState((prev) =>
+            prev ? { ...prev, lastScannedAt: nowIso } : prev,
+          );
+          const pendingCount = items.filter(
+            (i) => i.status === 'new' || i.status === 'updated',
+          ).length;
+          if (pendingCount > 0) {
+            setDriveBannerDismissed(false);
+          }
+          if (!options?.silent) {
+            pushToast(
+              pendingCount > 0 ? 'info' : 'success',
+              pendingCount > 0
+                ? `Demo Drive scan found ${pendingCount} new statement(s) ready for review.`
+                : 'Demo Drive scan complete: all statements already reviewed.',
+            );
+          }
+          return items;
+        }
+
+        let token = getValidToken();
+        if (!token || !hasDriveReadScope()) {
+          if (options?.silent) {
+            return [];
+          }
+          const ok = await authorizeDriveReadOnlyAction();
+          if (!ok) return [];
+          token = getValidToken();
+          if (!token) return [];
+        }
+
+        const verified = await verifyDriveFolder(driveFolder.folderId, token);
+        const files = await listDriveStatementFiles(verified.folderId, token, {
+          includeSubfolders: driveFolder.includeSubfolders,
+          maxDepth: 2,
+          maxFiles: 100,
+        });
+
+        const items: DriveScanItem[] = files.map((file) => ({
+          file,
+          category: classifyDriveStatementKind(file.name),
+          status: classifyDriveFileStatus(file, driveFolder.seenFiles),
+        }));
+
+        setDriveFolderState((prev) =>
+          prev && prev.folderId === verified.folderId
+            ? {
+                ...prev,
+                folderName: verified.folderName,
+                folderUrl: verified.folderUrl,
+                lastScannedAt: nowIso,
+              }
+            : prev,
+        );
+        setDriveScanItems(items);
+
+        const pendingCount = items.filter(
+          (i) => i.status === 'new' || i.status === 'updated',
+        ).length;
+        if (pendingCount > 0) {
+          setDriveBannerDismissed(false);
+        }
+        if (!options?.silent) {
+          pushToast(
+            pendingCount > 0 ? 'info' : 'success',
+            pendingCount > 0
+              ? `Found ${pendingCount} new/updated statement(s) in "${verified.folderName}".`
+              : `Scanned "${verified.folderName}" (${files.length} statement files) — everything is up to date.`,
+          );
+        }
+        return items;
+      } catch (err) {
+        if (!options?.silent) {
+          pushToast(
+            'error',
+            err instanceof Error
+              ? err.message
+              : 'Failed to scan Google Drive statement folder.',
+          );
+        }
+        return [];
+      } finally {
+        driveScanInFlightRef.current = false;
+        setDriveScanning(false);
+      }
+    },
+    [authorizeDriveReadOnlyAction, driveFolder, mode, pushToast],
+  );
+
+  const markDriveFilesSeen = useCallback(
+    (files: DriveStatementFile[], status: 'imported' | 'ignored') => {
+      if (files.length === 0) return;
+      const nowIso = new Date().toISOString();
+      const ids = new Set(files.map((f) => f.id));
+
+      setDriveFolderState((prev) => {
+        if (!prev) return prev;
+        const nextSeen = { ...prev.seenFiles };
+        for (const f of files) {
+          nextSeen[f.id] = {
+            fileId: f.id,
+            name: f.name,
+            modifiedTime: f.modifiedTime,
+            ...(f.md5Checksum ? { md5Checksum: f.md5Checksum } : {}),
+            status,
+            recordedAt: nowIso,
+          };
+        }
+        return {
+          ...prev,
+          seenFiles: capSeenFilesRecord(nextSeen),
+        };
+      });
+
+      setDriveScanItems((prev) =>
+        prev.map((item) =>
+          ids.has(item.file.id) ? { ...item, status } : item,
+        ),
+      );
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const downloadDriveItemsForReview = useCallback(
+    async (items: DriveScanItem[]): Promise<DrivePreparedReviewBatch> => {
+      const bankFiles: File[] = [];
+      const bankDriveFiles: DriveStatementFile[] = [];
+      const ibkrFiles: File[] = [];
+      const ibkrDriveFiles: DriveStatementFile[] = [];
+      const demoBundle = createDemoDriveScanBundle();
+
+      let token: string | null = null;
+      const needsLiveToken = items.some((item) => !item.isDemo);
+      if (needsLiveToken) {
+        token = getValidToken();
+        if (!token || !hasDriveReadScope()) {
+          const ok = await authorizeDriveReadOnlyAction();
+          if (!ok) {
+            throw new Error(
+              'Google Drive read-only permission is required to download statements.',
+            );
+          }
+          token = getValidToken();
+        }
+      }
+
+      for (const item of items) {
+        let browserFile: File;
+        if (item.isDemo) {
+          const match = demoBundle.find((d) => d.file.id === item.file.id);
+          if (!match) continue;
+          browserFile = match.buildBrowserFile();
+        } else {
+          if (!token) {
+            throw new Error('Google Drive session expired. Please sign in again.');
+          }
+          browserFile = await downloadDriveFileAsFile(item.file, token);
+        }
+
+        let category = item.category;
+        if (browserFile.name.toLowerCase().endsWith('.csv')) {
+          const head = await browserFile.slice(0, 2048).text();
+          category = classifyDriveStatementKind(browserFile.name, head);
+        }
+
+        if (category === 'ibkr') {
+          ibkrFiles.push(browserFile);
+          ibkrDriveFiles.push(item.file);
+        } else {
+          bankFiles.push(browserFile);
+          bankDriveFiles.push(item.file);
+        }
+      }
+
+      return { bankFiles, bankDriveFiles, ibkrFiles, ibkrDriveFiles };
+    },
+    [authorizeDriveReadOnlyAction],
+  );
+
+  const dismissDriveBanner = useCallback(() => {
+    setDriveBannerDismissed(true);
+  }, []);
+
   // Accounts CRUD
   const addAccount = useCallback(
     (input: Omit<AccountItem, 'id'>): AccountItem => {
@@ -1820,6 +2219,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       ) {
         setDensityModeState(settings.density_mode);
       }
+      if (typeof settings.drive_statement_folder === 'string') {
+        const remoteDrive = parseDriveFolderConfigJson(
+          settings.drive_statement_folder,
+        );
+        if (remoteDrive) {
+          setDriveFolderState((prev) => mergeDriveFolderConfigs(prev, remoteDrive));
+        }
+      }
     },
     [],
   );
@@ -1910,6 +2317,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     try {
       const token = await signInWithGoogle(trimmed);
       setSignedIn(true);
+      setHasDriveScope(hasDriveReadScope());
       setNeedsGoogleReconnect(false);
       if (activeSheet) {
         await loadLiveSheetIntoState(activeSheet.spreadsheetId, token);
@@ -1928,6 +2336,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const signOutGoogle = useCallback(() => {
     revokeGoogleSession();
     setSignedIn(false);
+    setHasDriveScope(false);
     setMode('demo');
     setSyncStatus((prev) => ({
       phase: 'idle',
@@ -2099,8 +2508,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       layout_config: serializeLayoutConfig(userLayoutConfig),
       theme_mode: themeMode,
       density_mode: densityMode,
+      drive_statement_folder: serializeDriveFolderConfig(driveFolder),
     };
-  }, [userLayoutConfig, themeMode, densityMode]);
+  }, [userLayoutConfig, themeMode, densityMode, driveFolder]);
 
   const syncNow = useCallback(async (): Promise<boolean> => {
     const token = getValidToken();
@@ -2370,6 +2780,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (token) {
         setSignedIn(true);
+        setHasDriveScope(hasDriveReadScope());
         setNeedsGoogleReconnect(false);
         void loadLiveSheetIntoState(activeSheet.spreadsheetId, token);
       } else {
@@ -2380,6 +2791,61 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [locked, signedIn, clientId, activeSheet, loadLiveSheetIntoState]);
+
+  // Semi-automated foreground Drive folder watch when app unlocks/resumes (live + Drive scope + autoScanOnOpen)
+  useEffect(() => {
+    if (
+      locked ||
+      mode !== 'live' ||
+      !signedIn ||
+      !hasDriveScope ||
+      !driveFolder?.folderId ||
+      !driveFolder.autoScanOnOpen
+    ) {
+      return;
+    }
+
+    const maybeRunAutoScan = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
+      if (driveScanInFlightRef.current) return;
+      const now = Date.now();
+      if (now - lastDriveAutoScanMsRef.current < 15 * 60_000) {
+        return;
+      }
+      lastDriveAutoScanMsRef.current = now;
+      void scanDriveFolder({ silent: true });
+    };
+
+    const mountTimer = setTimeout(maybeRunAutoScan, 800);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        maybeRunAutoScan();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+
+    return () => {
+      clearTimeout(mountTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
+  }, [
+    locked,
+    mode,
+    signedIn,
+    hasDriveScope,
+    driveFolder?.folderId,
+    driveFolder?.autoScanOnOpen,
+    scanDriveFolder,
+  ]);
 
   const upgradeSheetSchemaV2 = useCallback(async (): Promise<boolean> => {
     const token = getValidToken();
@@ -2911,6 +3377,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setPinMeta(freshMeta);
     setLocked(false);
     setSignedIn(false);
+    setHasDriveScope(false);
+    setDriveFolderState(null);
+    setDriveScanItems([]);
+    setDriveBannerDismissed(false);
     setNeedsGoogleReconnect(false);
     setMode('demo');
     setActiveSheet(null);
@@ -3209,6 +3679,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       exportAllCsv,
       syncPriceHistoryToSheet,
       backfillPriceHistoryWithApi,
+      hasDriveScope,
+      driveFolder,
+      driveScanItems,
+      driveScanning,
+      driveBannerDismissed,
+      linkDriveFolder,
+      unlinkDriveFolder,
+      updateDriveFolderOptions,
+      authorizeDriveReadOnly: authorizeDriveReadOnlyAction,
+      scanDriveFolder,
+      markDriveFilesSeen,
+      downloadDriveItemsForReview,
+      dismissDriveBanner,
       setupPin,
       migrateToSixDigitPin,
       unlockWithPin,
@@ -3314,6 +3797,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       exportAllCsv,
       syncPriceHistoryToSheet,
       backfillPriceHistoryWithApi,
+      hasDriveScope,
+      driveFolder,
+      driveScanItems,
+      driveScanning,
+      driveBannerDismissed,
+      linkDriveFolder,
+      unlinkDriveFolder,
+      updateDriveFolderOptions,
+      authorizeDriveReadOnlyAction,
+      scanDriveFolder,
+      markDriveFilesSeen,
+      downloadDriveItemsForReview,
+      dismissDriveBanner,
       setupPin,
       migrateToSixDigitPin,
       unlockWithPin,

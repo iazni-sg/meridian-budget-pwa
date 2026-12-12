@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -34,6 +41,7 @@ import {
 import { useFinance } from '../store/financeStore';
 import type {
   BankAccountBalanceProposal,
+  DriveStatementFile,
   ParsedBankRow,
   ParsedBankStatement,
   Transaction,
@@ -45,6 +53,9 @@ import '../styles/wealth.css';
 export interface BankImportModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialFiles?: File[];
+  initialDriveFiles?: DriveStatementFile[];
+  onDriveImportConfirmed?: (files: DriveStatementFile[]) => void;
 }
 
 interface LoadedStatementEntry {
@@ -115,7 +126,17 @@ function makeLocalId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
-function BankImportContent({ onClose }: { onClose: () => void }) {
+function BankImportContent({
+  onClose,
+  initialFiles,
+  initialDriveFiles,
+  onDriveImportConfirmed,
+}: {
+  onClose: () => void;
+  initialFiles?: File[];
+  initialDriveFiles?: DriveStatementFile[];
+  onDriveImportConfirmed?: (files: DriveStatementFile[]) => void;
+}) {
   const {
     data,
     mode,
@@ -142,6 +163,7 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
   const [recOverrides, setRecOverrides] = useState<
     Record<string, { name: string; amountSgd: string }>
   >({});
+  const preloadedRef = useRef(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -210,26 +232,64 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
     setRows((prev) => [...prev, ...taggedRows]);
   };
 
-  const handleFilesChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const fileList = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (fileList.length === 0) return;
+  const processBankFiles = useCallback(
+    async (fileList: File[]) => {
+      if (fileList.length === 0) return;
 
-    setIsParsing(true);
-    const nextErrors: string[] = [];
-    const nextEncrypted: PendingEncryptedPdf[] = [];
-    const nextEntries: LoadedStatementEntry[] = [...entries];
-    const nextRows: EditableBankRow[] = [...rows];
-    const runningExisting: Transaction[] = [...batchExistingTxns];
+      setIsParsing(true);
+      const nextErrors: string[] = [];
+      const nextEncrypted: PendingEncryptedPdf[] = [];
+      const nextEntries: LoadedStatementEntry[] = [...entries];
+      const nextRows: EditableBankRow[] = [...rows];
+      const runningExisting: Transaction[] = [...batchExistingTxns];
 
-    for (const file of fileList) {
-      const lowerName = file.name.toLowerCase();
-      try {
-        if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
-          const buffer = await file.arrayBuffer();
-          try {
-            const pages = await extractPdfPagesFromBuffer(buffer);
-            const parsedStmt = parseBankPdfPages(pages, file.name, {
+      for (const file of fileList) {
+        const lowerName = file.name.toLowerCase();
+        try {
+          if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
+            const buffer = await file.arrayBuffer();
+            try {
+              const pages = await extractPdfPagesFromBuffer(buffer);
+              const parsedStmt = parseBankPdfPages(pages, file.name, {
+                rules: data.merchantRules,
+                budgets: data.budgets,
+                existingTxns: runningExisting,
+              });
+              const entryId = makeLocalId('stmt');
+              nextEntries.push({
+                entryId,
+                fileName: file.name,
+                statement: parsedStmt,
+              });
+              for (const r of parsedStmt.rows) {
+                nextRows.push({ ...r, entryId });
+                runningExisting.push({
+                  id: r.tempId,
+                  date: r.date,
+                  type: r.type,
+                  category: r.category,
+                  amountSgd: r.amountSgd,
+                  note: r.description,
+                  account: r.accountName,
+                  externalRef: r.externalRef,
+                  entryStatus: r.entryStatus,
+                });
+              }
+            } catch (pdfErr) {
+              if (pdfErr instanceof PdfPasswordRequiredError) {
+                nextEncrypted.push({
+                  id: makeLocalId('enc'),
+                  fileName: file.name,
+                  buffer,
+                  errorMessage: pdfErr.message,
+                });
+              } else {
+                throw pdfErr;
+              }
+            }
+          } else {
+            const text = await file.text();
+            const parsedStmt = parseBankCsv(text, file.name, {
               rules: data.merchantRules,
               budgets: data.budgets,
               existingTxns: runningExisting,
@@ -238,6 +298,8 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
             nextEntries.push({
               entryId,
               fileName: file.name,
+              rawCsvText: text,
+              overrideYearMonth: parsedStmt.inferredYearMonth,
               statement: parsedStmt,
             });
             for (const r of parsedStmt.rows) {
@@ -254,70 +316,49 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
                 entryStatus: r.entryStatus,
               });
             }
-          } catch (pdfErr) {
-            if (pdfErr instanceof PdfPasswordRequiredError) {
-              nextEncrypted.push({
-                id: makeLocalId('enc'),
-                fileName: file.name,
-                buffer,
-                errorMessage: pdfErr.message,
-              });
-            } else {
-              throw pdfErr;
-            }
           }
-        } else {
-          const text = await file.text();
-          const parsedStmt = parseBankCsv(text, file.name, {
-            rules: data.merchantRules,
-            budgets: data.budgets,
-            existingTxns: runningExisting,
-          });
-          const entryId = makeLocalId('stmt');
-          nextEntries.push({
-            entryId,
-            fileName: file.name,
-            rawCsvText: text,
-            overrideYearMonth: parsedStmt.inferredYearMonth,
-            statement: parsedStmt,
-          });
-          for (const r of parsedStmt.rows) {
-            nextRows.push({ ...r, entryId });
-            runningExisting.push({
-              id: r.tempId,
-              date: r.date,
-              type: r.type,
-              category: r.category,
-              amountSgd: r.amountSgd,
-              note: r.description,
-              account: r.accountName,
-              externalRef: r.externalRef,
-              entryStatus: r.entryStatus,
-            });
-          }
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : `Failed to parse "${file.name}".`;
+          nextErrors.push(`${file.name}: ${msg}`);
         }
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : `Failed to parse "${file.name}".`;
-        nextErrors.push(`${file.name}: ${msg}`);
       }
-    }
 
-    setEntries(nextEntries);
-    setRows(nextRows);
-    setProposals(
-      buildBankAccountProposals(
-        nextEntries.map((ent) => ent.statement),
-        data.accounts,
-      ),
-    );
-    if (nextEncrypted.length > 0) {
-      setPendingPdfs((prev) => [...prev, ...nextEncrypted]);
+      setEntries(nextEntries);
+      setRows(nextRows);
+      setProposals(
+        buildBankAccountProposals(
+          nextEntries.map((ent) => ent.statement),
+          data.accounts,
+        ),
+      );
+      if (nextEncrypted.length > 0) {
+        setPendingPdfs((prev) => [...prev, ...nextEncrypted]);
+      }
+      setParseErrors(nextErrors);
+      setIsParsing(false);
+    },
+    [batchExistingTxns, data.accounts, data.budgets, data.merchantRules, entries, rows],
+  );
+
+  useEffect(() => {
+    if (!initialFiles || initialFiles.length === 0 || preloadedRef.current) {
+      return;
     }
-    setParseErrors(nextErrors);
-    setIsParsing(false);
+    const timer = setTimeout(() => {
+      if (preloadedRef.current) return;
+      preloadedRef.current = true;
+      void processBankFiles(initialFiles);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [initialFiles, processBankFiles]);
+
+  const handleFilesChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    await processBankFiles(fileList);
   };
 
   const handleUnlockPdf = async () => {
@@ -557,6 +598,9 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
         accountUpdates: proposals,
         autoSyncToSheets: autoSync,
       });
+      if (initialDriveFiles && initialDriveFiles.length > 0) {
+        onDriveImportConfirmed?.(initialDriveFiles);
+      }
       onClose();
     } catch (err) {
       const msg =
@@ -1268,9 +1312,22 @@ function BankImportContent({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function BankImportModal({ isOpen, onClose }: BankImportModalProps) {
+export function BankImportModal({
+  isOpen,
+  onClose,
+  initialFiles,
+  initialDriveFiles,
+  onDriveImportConfirmed,
+}: BankImportModalProps) {
   if (!isOpen) return null;
-  return <BankImportContent onClose={onClose} />;
+  return (
+    <BankImportContent
+      onClose={onClose}
+      initialFiles={initialFiles}
+      initialDriveFiles={initialDriveFiles}
+      onDriveImportConfirmed={onDriveImportConfirmed}
+    />
+  );
 }
 
 export default BankImportModal;

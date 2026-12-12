@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,6 +24,7 @@ import {
 import { useFinance } from '../store/financeStore';
 import type {
   CurrencyCode,
+  DriveStatementFile,
   IbkrImportMode,
   IbkrParseResult,
   IbkrStatementKind,
@@ -27,6 +35,9 @@ import '../styles/wealth.css';
 export interface IbkrImportModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialFiles?: File[];
+  initialDriveFiles?: DriveStatementFile[];
+  onDriveImportConfirmed?: (files: DriveStatementFile[]) => void;
 }
 
 interface PreviewTickerRow {
@@ -78,7 +89,17 @@ function formatQtyCompact(value: number): string {
   return Number(value.toFixed(4)).toString();
 }
 
-function IbkrImportContent({ onClose }: { onClose: () => void }) {
+function IbkrImportContent({
+  onClose,
+  initialFiles,
+  initialDriveFiles,
+  onDriveImportConfirmed,
+}: {
+  onClose: () => void;
+  initialFiles?: File[];
+  initialDriveFiles?: DriveStatementFile[];
+  onDriveImportConfirmed?: (files: DriveStatementFile[]) => void;
+}) {
   const {
     data,
     mode: appMode,
@@ -98,6 +119,7 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
   const [autoSync, setAutoSync] = useState<boolean>(autoSyncOnImport);
   const [tickerOverrides, setTickerOverrides] = useState<Record<string, string>>({});
   const [isApplying, setIsApplying] = useState(false);
+  const preloadedRef = useRef(false);
 
   const parsed = useMemo(
     () =>
@@ -140,43 +162,64 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
     return map;
   }, [data.holdingsMeta, data.investmentTxns]);
 
+  const processIbkrFiles = useCallback(
+    async (fileList: File[]) => {
+      if (fileList.length === 0) return;
+
+      try {
+        const nextLoaded: LoadedIbkrFile[] = [...loadedFiles];
+        for (const file of fileList) {
+          const text = await file.text();
+          const result = parseIbkrActivityCsv(text, knownTickersBySymbol);
+          const existingIdx = nextLoaded.findIndex(
+            (f) => f.fileName === file.name,
+          );
+          if (existingIdx >= 0) {
+            nextLoaded[existingIdx] = { fileName: file.name, parsed: result };
+          } else {
+            nextLoaded.push({ fileName: file.name, parsed: result });
+          }
+        }
+
+        const merged = mergeIbkrStatements(nextLoaded.map((f) => f.parsed));
+        const hasPositions = merged.positions.length > 0;
+        const isTxOnly =
+          !hasPositions && merged.statementKind === 'transaction_history';
+
+        setLoadedFiles(nextLoaded);
+        setParseError(null);
+        setMode(hasPositions ? 'holdings_snapshot' : 'trades_ledger');
+        setKeepManualHoldings(true);
+        setIncludeTrades(!isTxOnly && merged.trades.length > 0);
+        setIncludeDividends(merged.dividends.length > 0);
+        setTickerOverrides({});
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to read the selected CSV file(s).';
+        setParseError(message);
+      }
+    },
+    [knownTickersBySymbol, loadedFiles],
+  );
+
+  useEffect(() => {
+    if (!initialFiles || initialFiles.length === 0 || preloadedRef.current) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (preloadedRef.current) return;
+      preloadedRef.current = true;
+      void processIbkrFiles(initialFiles);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [initialFiles, processIbkrFiles]);
+
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const fileList = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (fileList.length === 0) return;
-
-    try {
-      const nextLoaded: LoadedIbkrFile[] = [...loadedFiles];
-      for (const file of fileList) {
-        const text = await file.text();
-        const result = parseIbkrActivityCsv(text, knownTickersBySymbol);
-        const existingIdx = nextLoaded.findIndex(
-          (f) => f.fileName === file.name,
-        );
-        if (existingIdx >= 0) {
-          nextLoaded[existingIdx] = { fileName: file.name, parsed: result };
-        } else {
-          nextLoaded.push({ fileName: file.name, parsed: result });
-        }
-      }
-
-      const merged = mergeIbkrStatements(nextLoaded.map((f) => f.parsed));
-      const hasPositions = merged.positions.length > 0;
-      const isTxOnly =
-        !hasPositions && merged.statementKind === 'transaction_history';
-
-      setLoadedFiles(nextLoaded);
-      setParseError(null);
-      setMode(hasPositions ? 'holdings_snapshot' : 'trades_ledger');
-      setKeepManualHoldings(true);
-      setIncludeTrades(!isTxOnly && merged.trades.length > 0);
-      setIncludeDividends(merged.dividends.length > 0);
-      setTickerOverrides({});
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to read the selected CSV file(s).';
-      setParseError(message);
-    }
+    await processIbkrFiles(fileList);
   };
 
   const resetToUpload = () => {
@@ -374,6 +417,9 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
             : undefined,
         autoSyncToSheets: autoSync,
       });
+      if (initialDriveFiles && initialDriveFiles.length > 0) {
+        onDriveImportConfirmed?.(initialDriveFiles);
+      }
       onClose();
     } catch (err) {
       const message =
@@ -873,9 +919,22 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function IbkrImportModal({ isOpen, onClose }: IbkrImportModalProps) {
+export function IbkrImportModal({
+  isOpen,
+  onClose,
+  initialFiles,
+  initialDriveFiles,
+  onDriveImportConfirmed,
+}: IbkrImportModalProps) {
   if (!isOpen) return null;
-  return <IbkrImportContent onClose={onClose} />;
+  return (
+    <IbkrImportContent
+      onClose={onClose}
+      initialFiles={initialFiles}
+      initialDriveFiles={initialDriveFiles}
+      onDriveImportConfirmed={onDriveImportConfirmed}
+    />
+  );
 }
 
 export default IbkrImportModal;

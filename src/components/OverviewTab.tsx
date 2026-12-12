@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  FolderSync,
   KeyRound,
   Plus,
   RefreshCw,
@@ -61,13 +62,22 @@ export function OverviewTab({
     legacyPinNeedsUpgrade,
     activeSheet,
     isSyncing,
+    driveFolder,
+    driveScanItems,
+    driveBannerDismissed,
     userLayoutConfig,
     openLayoutEditor,
+    setActiveTab,
     signInGoogle,
     dismissReconnectBanner,
+    dismissDriveBanner,
     migrateToSixDigitPin,
     dismissLegacyUpgradePrompt,
   } = useFinance();
+
+  const pendingDriveCount = driveScanItems.filter(
+    (item) => item.status === 'new' || item.status === 'updated',
+  ).length;
 
   // Local modal fallbacks when parent App does not pass external modal handlers
   const [accountsOpen, setAccountsOpen] = useState(false);
@@ -238,6 +248,48 @@ export function OverviewTab({
               className="icon-btn"
               aria-label="Dismiss Google reconnect banner"
               onClick={dismissReconnectBanner}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {driveFolder && pendingDriveCount > 0 && !driveBannerDismissed ? (
+        <div
+          id="banner-drive-new-statements"
+          className="reconnect-banner"
+          role="region"
+          aria-label="New Google Drive statements ready"
+        >
+          <span>
+            <strong>{pendingDriveCount}</strong> new statement
+            {pendingDriveCount === 1 ? '' : 's'} ready in{' '}
+            <strong>{driveFolder.folderName}</strong>.
+          </span>
+          <div className="reconnect-banner-actions">
+            <button
+              id="btn-banner-drive-review"
+              type="button"
+              className="btn btn-primary btn-compact"
+              onClick={() => {
+                setActiveTab('sheets');
+                setTimeout(() => {
+                  document
+                    .getElementById('card-vault-drive')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 80);
+              }}
+            >
+              <FolderSync size={14} aria-hidden="true" />
+              <span>Review Statements</span>
+            </button>
+            <button
+              id="btn-banner-drive-dismiss"
+              type="button"
+              className="icon-btn"
+              aria-label="Dismiss Drive statement banner"
+              onClick={dismissDriveBanner}
             >
               <X size={16} aria-hidden="true" />
             </button>

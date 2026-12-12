@@ -1,9 +1,63 @@
 const RAW_SPREADSHEET_ID_RE = /^[a-zA-Z0-9-_]{20,120}$/;
 const SHEETS_PATH_RE = /^\/spreadsheets\/d\/([a-zA-Z0-9-_]{20,120})(?:\/|$)/;
+const RAW_DRIVE_FOLDER_ID_RE = /^[a-zA-Z0-9-_]{10,120}$/;
+const DRIVE_FOLDER_PATH_RE =
+  /^\/drive(?:\/u\/\d+|\/mobile)?\/folders\/([a-zA-Z0-9-_]{10,120})(?:\/|$)/;
 const EXCHANGE_TICKER_RE = /^[A-Z0-9.-]{1,10}:[A-Z0-9.-]{1,15}$/;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const GOOGLE_CLIENT_ID_RE =
   /^[a-zA-Z0-9](?:[a-zA-Z0-9_-]|\.(?=[a-zA-Z0-9_-]))*\.apps\.googleusercontent\.com$/;
+
+/**
+ * Extracts and validates a Google Drive Folder ID from either a strict HTTPS
+ * drive.google.com folder URL (/drive/folders/<id>, /drive/u/0/folders/<id>,
+ * /drive/mobile/folders/<id>, or /open?id=<id>) or a raw folder ID.
+ */
+export function extractDriveFolderId(input: string): string | null {
+  if (typeof input !== 'string') {
+    return null;
+  }
+
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (RAW_DRIVE_FOLDER_ID_RE.test(trimmed)) {
+    return trimmed;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname.toLowerCase() !== 'drive.google.com' ||
+    parsed.port !== '' ||
+    parsed.username !== '' ||
+    parsed.password !== ''
+  ) {
+    return null;
+  }
+
+  const folderMatch = DRIVE_FOLDER_PATH_RE.exec(parsed.pathname);
+  if (folderMatch) {
+    return folderMatch[1];
+  }
+
+  if (parsed.pathname === '/open') {
+    const idParam = parsed.searchParams.get('id')?.trim() ?? '';
+    if (RAW_DRIVE_FOLDER_ID_RE.test(idParam)) {
+      return idParam;
+    }
+  }
+
+  return null;
+}
 
 /**
  * Extracts and validates a Google Spreadsheet ID from either a full HTTPS

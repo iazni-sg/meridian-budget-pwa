@@ -1,5 +1,7 @@
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+export const DRIVE_READONLY_SCOPE =
+  'https://www.googleapis.com/auth/drive.readonly';
 const EXPIRY_SKEW_MS = 30_000;
 
 interface GisTokenResponse {
@@ -23,6 +25,7 @@ interface GisOAuth2Namespace {
   initTokenClient: (config: {
     client_id: string;
     scope: string;
+    include_granted_scopes?: boolean;
     callback: (response: GisTokenResponse) => void;
     error_callback?: (error: GisErrorResponse) => void;
   }) => GisTokenClient;
@@ -38,6 +41,7 @@ interface GoogleGlobal {
 // Strictly memory-only OAuth state (never persisted to localStorage, sessionStorage, or cookies).
 let accessToken: string | null = null;
 let expiresAt = 0;
+let grantedScopes = new Set<string>();
 let gisLoadPromise: Promise<void> | null = null;
 
 function getGoogleOAuth2(): GisOAuth2Namespace | null {
@@ -108,6 +112,8 @@ async function requestTokenWithPrompt(
   clientId: string,
   promptValue: '' | 'none',
   timeoutMs = 10_000,
+  scopeOverride?: string,
+  includeGrantedScopes = false,
 ): Promise<string> {
   const trimmedClientId = clientId.trim();
   if (!trimmedClientId) {
@@ -119,6 +125,8 @@ async function requestTokenWithPrompt(
   if (!oauth2) {
     throw new Error('Google OAuth2 client is unavailable.');
   }
+
+  const requestedScope = scopeOverride ?? SHEETS_SCOPE;
 
   return new Promise<string>((resolve, reject) => {
     let settled = false;
@@ -141,7 +149,8 @@ async function requestTokenWithPrompt(
 
     const client = oauth2.initTokenClient({
       client_id: trimmedClientId,
-      scope: SHEETS_SCOPE,
+      scope: requestedScope,
+      ...(includeGrantedScopes ? { include_granted_scopes: true } : {}),
       callback: (response) => {
         if (response.error || !response.access_token) {
           finish(() =>
@@ -157,8 +166,13 @@ async function requestTokenWithPrompt(
         }
         const expiresInSec = Number(response.expires_in) || 3600;
         const tok = response.access_token;
+        const returnedScopes = (response.scope ?? requestedScope)
+          .split(/\s+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
         accessToken = tok;
         expiresAt = Date.now() + expiresInSec * 1000;
+        grantedScopes = new Set(returnedScopes);
         finish(() => resolve(tok));
       },
       error_callback: (err) => {
@@ -176,6 +190,32 @@ async function requestTokenWithPrompt(
 
 export async function signInWithGoogle(clientId: string): Promise<string> {
   return requestTokenWithPrompt(clientId, '');
+}
+
+/**
+ * Incrementally requests Google Drive read-only access alongside Google Sheets access
+ * without changing the default Sheets-only sign-in scope for existing users.
+ */
+export async function authorizeGoogleDriveReadOnly(
+  clientId: string,
+): Promise<string> {
+  const token = await requestTokenWithPrompt(
+    clientId,
+    '',
+    10_000,
+    `${SHEETS_SCOPE} ${DRIVE_READONLY_SCOPE}`,
+    true,
+  );
+  if (!grantedScopes.has(DRIVE_READONLY_SCOPE)) {
+    throw new Error(
+      'Google Drive read-only permission was not granted. Check the Drive read-only box in the Google prompt and try again.',
+    );
+  }
+  return token;
+}
+
+export function hasDriveReadScope(): boolean {
+  return getValidToken() !== null && grantedScopes.has(DRIVE_READONLY_SCOPE);
 }
 
 /**
@@ -200,6 +240,7 @@ export function getValidToken(): string | null {
   if (Date.now() >= expiresAt - EXPIRY_SKEW_MS) {
     accessToken = null;
     expiresAt = 0;
+    grantedScopes = new Set<string>();
     return null;
   }
   return accessToken;
@@ -213,6 +254,7 @@ export function signOutGoogle(): void {
   const tokenToRevoke = accessToken;
   accessToken = null;
   expiresAt = 0;
+  grantedScopes = new Set<string>();
 
   if (tokenToRevoke) {
     try {

@@ -411,6 +411,45 @@ def main() -> int:
         assert dl_info.value.suggested_filename.endswith(".json")
         page.locator("#btn-export-csv").click()
 
+        # Verify Google Drive Statement Folder linking, Demo Scan, Overview banner, preload & seen-file dedup
+        page.locator("#input-drive-folder-url").fill("javascript:alert(1)")
+        page.locator("#btn-link-drive-folder").click()
+        page.locator(".toast-text", has_text="https://drive.google.com/drive/folders/").first.wait_for(
+            state="visible"
+        )
+        page.locator("#input-drive-folder-url").fill(
+            "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz"
+        )
+        page.locator("#btn-link-drive-folder").click()
+        page.locator("#card-vault-drive").get_by_text("1AbCdEfGhIjKlMnOpQrStUvWxYz").wait_for(
+            state="visible"
+        )
+        assert_no_overflow(page, "Drive folder linked 390px")
+
+        page.locator("#btn-scan-drive-folder").click()
+        page.locator("#drive-scan-results").wait_for(state="visible")
+        page.locator("#drive-file-row-0").wait_for(state="visible")
+
+        # Overview banner should appear for new statements and jump back to Drive card
+        page.locator("#nav-overview").click()
+        page.locator("#banner-drive-new-statements").wait_for(state="visible")
+        page.locator("#btn-banner-drive-review").click()
+        page.locator("#card-vault-drive").wait_for(state="visible")
+
+        # Batch review Bank statement pre-loads BankImportModal & confirms cleanly
+        page.locator("#btn-drive-review-bank").click()
+        page.locator("#modal-bank-import").wait_for(state="visible")
+        page.locator("#btn-confirm-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="hidden")
+        assert "IMPORTED" in page.locator("#drive-file-row-0").inner_text().upper()
+
+        # Ignore remaining IBKR demo row and unlink folder cleanly
+        page.locator("#btn-drive-ignore-1").click()
+        assert "IGNORED" in page.locator("#drive-file-row-1").inner_text().upper()
+        assert page.locator("#btn-drive-review-bank").count() == 0
+        assert page.locator("#btn-drive-review-ibkr").count() == 0
+        page.locator("#btn-unlink-drive-folder").click()
+
         # Scenario 9: Security 6-Digit Auto-Unlock PIN & AES-256-GCM Encryption Verification
         print("9/12 Verifying 6-Digit PIN Auto-Unlock & Zero Plaintext Leak in localStorage...")
         page.locator("#input-setup-pin").fill("246810")

@@ -14,11 +14,11 @@ Expand on-device parsing beyond UOB PDF, Check-MCC CSV, and DBS/OCBC CSV without
 2. **Citibank SG & HSBC SG Statements:** Support CSV and eStatement PDF formats (cashback/miles card billing cycles + repayment `Transfer` auto-tagging).
 3. **Moomoo SG, Syfe & Endowus Importers:** Parse trade/contribution/dividend CSVs into `InvestmentTxn` + `4-Bucket Human Confirmation Diff` with exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and `Import_Log` deduplication.
 
-### Track B — Google Drive Statement Folder Linking & Semi-Automated Watch (Priority: High)
-Reduce manual monthly downloads by connecting a dedicated iCloud/Drive folder safely:
-1. **Immutable Folder ID Linking:** Link a specific Google Drive folder by its immutable Folder ID (survives folder renames and moves) stored inside the Sheets `Settings` tab.
-2. **Least-Privilege Scope (`drive.file` via Google Picker):** Use Google Picker or strictly app-scoped `drive.file` rather than full `drive` read access; preserve memory-only OAuth tokens and Workbox `NetworkOnly`.
-3. **Foreground New-File Scan & Human Review:** On app launch/tap (**Scan Statement Folder**), list new PDF/CSV files not yet in `Import_Log`, run local parsers, and open the **4-Bucket Human Confirmation Diff** (iOS standalone PWAs suspend background execution, so true silent background polling is intentionally not promised without a server).
+### Track B — Google Drive Statement Folder Linking & Semi-Automated Watch (COMPLETE)
+Implemented on `main` across `src/services/driveStatements.ts`, `src/services/googleAuth.ts`, `src/security/validation.ts`, `src/store/financeStore.tsx`, `src/components/SheetsVaultTab.tsx`, `src/components/OverviewTab.tsx`, `BankImportModal.tsx`, and `IbkrImportModal.tsx`:
+1. **Immutable Folder ID Linking:** Links any Google Drive folder by its immutable Folder ID (`extractDriveFolderId` allowlist) synced via the Sheets `Settings` tab (`drive_statement_folder`), automatically refreshing renamed/moved folder names on scan.
+2. **Opt-In Incremental Read-Only Scope (`drive.readonly`):** Uses incremental opt-in `https://www.googleapis.com/auth/drive.readonly` only when the user authorizes Drive folder scanning (because `drive.file` cannot list PDFs/CSVs uploaded manually via the iPhone/Web Google Drive app), while preserving default `spreadsheets`-only Sheets sign-in, zero Drive write/delete permissions, memory-only OAuth tokens, and Workbox `NetworkOnly`.
+3. **Foreground New-File Scan & Human Review:** Automatically scans on unlock/foreground resume (15-min throttle) or on tap (**Scan Folder Now** / **Scan Demo Folder**), surfaces an **Overview** new-statements banner, deduplicates via `md5Checksum`/`modifiedTime` (`seenFiles` capped at 200), and pre-loads Bank PDF/CSV and IBKR statements into their **4-Bucket Human Confirmation Diff** modals before editing Sheets (iOS standalone PWAs suspend background execution, so true background polling is intentionally not promised without a server).
 
 ### Track C — Portfolio & Wealth Upgrades (Priority: Medium)
 1. **CPF OA / SA / MA / RA Account Support:** Dedicated CPF account kinds / contribution projections and Singapore tax/relief notes integrated into Net Worth without distorting liquid cashflow.

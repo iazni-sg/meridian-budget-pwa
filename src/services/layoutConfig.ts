@@ -58,6 +58,7 @@ export const TAB_CARD_DEFINITIONS: Record<
   sheets: [
     { id: 'vault-google', label: '1. Google Connection & Auth' },
     { id: 'vault-sheet', label: '2. Paste & Switch Sheet' },
+    { id: 'vault-drive', label: 'Google Drive Statement Folder' },
     { id: 'vault-doctor', label: '3. Sheet Doctor & Recovery' },
     { id: 'vault-snapshots', label: '4. Snapshots & Portability' },
     { id: 'vault-security', label: '5. OWASP Security & PIN Lock' },

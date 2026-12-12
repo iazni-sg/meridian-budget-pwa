@@ -7,7 +7,9 @@ import {
   createStarterSingaporeData,
 } from '../demoData';
 import {
+  authorizeGoogleDriveReadOnly,
   getValidToken,
+  hasDriveReadScope,
   isSignedIn,
   signInWithGoogle,
   signOutGoogle,
@@ -733,6 +735,65 @@ describe('googleAuth memory-only OAuth & demoData invariants', () => {
     expect(getValidToken()).toBeNull();
     expect(isSignedIn()).toBe(false);
     expect(revokeSpy).toHaveBeenCalledWith('mem-only-token', expect.any(Function));
+  });
+
+  it('requests incremental drive.readonly only via authorizeGoogleDriveReadOnly and validates granted scope', async () => {
+    (window as unknown as { google?: unknown }).google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((cfg: {
+            scope: string;
+            include_granted_scopes?: boolean;
+            callback: (r: { access_token: string; expires_in: number; scope?: string }) => void;
+          }) => {
+            expect(cfg.scope).toContain('https://www.googleapis.com/auth/spreadsheets');
+            expect(cfg.scope).toContain('https://www.googleapis.com/auth/drive.readonly');
+            expect(cfg.include_granted_scopes).toBe(true);
+            return {
+              requestAccessToken: () =>
+                cfg.callback({
+                  access_token: 'drive-mem-token',
+                  expires_in: 3600,
+                  scope:
+                    'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.readonly',
+                }),
+            };
+          }),
+          revoke: vi.fn(),
+        },
+      },
+    };
+
+    expect(hasDriveReadScope()).toBe(false);
+    const tok = await authorizeGoogleDriveReadOnly('12345-abc.apps.googleusercontent.com');
+    expect(tok).toBe('drive-mem-token');
+    expect(hasDriveReadScope()).toBe(true);
+
+    signOutGoogle();
+    expect(hasDriveReadScope()).toBe(false);
+
+    // Rejects partial consent where user unchecked drive.readonly
+    (window as unknown as { google?: unknown }).google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((cfg: {
+            callback: (r: { access_token: string; expires_in: number; scope?: string }) => void;
+          }) => ({
+            requestAccessToken: () =>
+              cfg.callback({
+                access_token: 'sheets-only-token',
+                expires_in: 3600,
+                scope: 'https://www.googleapis.com/auth/spreadsheets',
+              }),
+          })),
+          revoke: vi.fn(),
+        },
+      },
+    };
+
+    await expect(
+      authorizeGoogleDriveReadOnly('12345-abc.apps.googleusercontent.com'),
+    ).rejects.toThrow(/Drive read-only permission was not granted/i);
   });
 
   it('starter Singapore data covers 2026-11 and 2026-12, 11 budgets, 5 recurring, 4 holdings, 3 accounts', () => {
