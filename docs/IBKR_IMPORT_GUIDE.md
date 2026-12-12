@@ -79,3 +79,6 @@ Every time you click **Confirm Import**, Meridian automatically saves a local ba
 ### Why CSV Upload Instead of Broker MCP / Live API?
 1. **Zero Server & Zero Credentials Exposure:** IBKR Web API / CP Gateway / MCP bridges require running an always-on local gateway daemon or managing OAuth brokerage keys, which a free static PWA on GitHub Pages cannot safely host without exposing your brokerage session.
 2. **Read-Only Isolation:** A CSV file can never execute orders, transfer cash, or trigger 2FA/session expiry loops — and updating your statement takes 10 seconds once a week or after trades.
+
+## Multi-file Smart Merge (Stage 5)
+Select several IBKR CSVs at once (e.g. your YTD Activity Statement and a Transaction History export). Meridian merges them: the Activity Statement is authoritative for open positions, dividends reported in both USD and SGD within ±1 day are de-duplicated, and well-known tickers (e.g. VTI, VWRA, BABA) get their exchange pre-filled. Review the 4-bucket diff before confirming.

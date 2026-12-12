@@ -131,3 +131,13 @@ Meridian runs **continuous automated checks**:
 | --- | --- | --- |
 | `npm audit` | **0 vulnerabilities** | Audited full dependency tree via `glob@^15.0.3` and `minimatch@^11.0.12` `overrides`: `0` info, `0` low, `0` moderate, `0` high, `0` critical. |
 | `npm run security:check -- --strict` | **PASS (0 critical, 0 high, 0 medium)** | Verified 501 lockfile packages against OSV.dev + CISA KEV `2026.12.11` + Actions SHA pins + PQC CBOM. |
+
+## Stage 5 additions (price history & benchmarks)
+- CSP `connect-src` additionally allows `https://api.twelvedata.com` and `https://eodhd.com`, used only when the user opts in to a historical price backfill. API keys are held in memory for the request and never persisted or synced.
+- Workbox serves both hosts `NetworkOnly` (never cached).
+- The hidden `Price_History` tab is written through the same formula-injection sanitizer as all other tabs. OAuth tokens remain memory-only; the PIN is 6 digits (PBKDF2-SHA256 600k + AES-256-GCM).
+
+## Stage 6 additions (auto-trigger Face ID / Passkey)
+- When a vault is locked on cold launch or inactivity timeout and `PasskeyConfig.autoPrompt` is enabled (default `true`, toggleable in Sheets Vault), `PinLockScreen` issues a single abortable WebAuthn PRF assertion (`navigator.credentials.get` with `AbortController`) after a 150ms mount/foreground-resume delay — skipped after a manual **Lock App Now** tap.
+- PIN entry remains unblocked during auto-prompt (typing any digit aborts the pending biometric request immediately), and WebKit `NotAllowedError` / cancellation yields a calm status hint (`#pin-biometric-hint`) rather than leaking errors or altering brute-force lockout counters.
+

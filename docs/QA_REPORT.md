@@ -57,3 +57,11 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - **Unresolved Critical Defects:** `0`
 - **Unresolved High Defects:** `0`
 - **Deployment Readiness:** All static typechecks, lint checks, unit tests, security audits, production PWA builds, Playwright E2E scenarios, and mobile visual checks pass cleanly.
+
+## Final QA (Stage 6)
+- `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (62 files, 116 rules).
+- `npm test` (`vitest run`): `7` test files, `96/96` passed (includes `RecurringMonthlySummary.netMonthlyRecurringSgd` fix + auto-Face ID `autoPrompt`/`NotAllowedError`/AbortSignal tests).
+- `npm run build` (`tsc -b && vite build`): PASS (`dist/` + 15 Workbox precache entries) · `npm run security:check -- --strict`: PASS (exit 0, 501 packages, 0 KEV matches).
+- Playwright `e2e/run_qa.py`: `12/12` scenarios passed across `390×844`, `820×1180`, and `1440×900` (0 console errors, 0 uncaught page errors, 0 horizontal overflow), including cold-launch auto-Face ID `NotAllowedError` calm fallback & PIN recovery, performance chart, and VALU inception gating.
+- Screenshots in `docs/screenshots/` (`1-login.png` – `6-sheets.png`) retaken at `390×844` (2x DPR, dark, Demo Mode) and visually inspected (`4-recurring.png` shows `+S$3,643.02` Net Recurring Delta). Known cosmetic item tracked in [`docs/ROADMAP.md`](./ROADMAP.md) Track E: the floating `+` button overlaps the Overview cashflow footer pill at scroll position 0.
+

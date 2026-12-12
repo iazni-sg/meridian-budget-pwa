@@ -286,3 +286,9 @@ Every ticker stored in `Investment_Txns` and `Holdings` **must** include its Goo
 - **Singapore SGX Listings:** `SGX:D05` (DBS Group), `SGX:ES3` (SPDR STI ETF)
 
 Bare symbols like `NVDA` or `AAPL` are rejected both in the UI modal and by `validateExchangeTicker` because `GOOGLEFINANCE` can misresolve cross-listed tickers without an explicit exchange prefix. When Google Sheets temporarily returns `#N/A` or `#LOADING...` while refreshing quotes, Meridian's parser and **Sheet Doctor** gracefully preserve the row and fall back cleanly until live quotes resolve.
+
+## Optional v3 tabs & columns (Stages 1–5)
+- `Transactions!M` Subcategory; `Recurring!I` Type (Expense / Income, enables recurring salary).
+- `Holdings!A2` filters out zero-share positions (`LET`/`BYROW`, threshold > 0.0001).
+- Optional `Settings` and `NetWorth_Log` tabs.
+- Optional **hidden** `Price_History` tab (A1:G): Ticker, Currency, 90-day / 1-year weekly / 5-year weekly `GOOGLEFINANCE` compact series, `ManualLog_JSON`, LastUpdated. Created lazily by *Price_History Sync & Backfill*; core ledger tabs are never altered.

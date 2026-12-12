@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: Stage 5 Complete
-LAST_COMPLETED_STAGE: Stage 5
-NEXT_STAGE: Stage 6
-RESUME_FROM: Stage 6 (see docs/EXECUTION_PLAN.md#part-b)
+CURRENT_STAGE: COMPLETE
+LAST_COMPLETED_STAGE: Stage 6
+NEXT_STAGE: NONE
+RESUME_FROM: NONE
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -111,3 +111,21 @@ READONLY_USER_SHEET_ENFORCED: true
 - `PerformanceChart` (9 ranges, value/P&L/TWR, SGD/USD/GBP, CSPX/CNDX/VWRA/VALU benchmarks, VALU gated to 2026-08-18) on portfolio and ticker modal. Yahoo Finance: disclosure only (no official API).
 - Gate: tsc 0 errors, oxlint 0/0 (62 files), vitest 7 files 93/93, vite build PASS, security:check --strict exit 0, Playwright e2e 12/12 incl. chart interactions, 0 console errors.
 - **Next Action:** Stage 6 retake screenshots + docs sync.
+
+---
+
+## Stage 6 — CI Build Fixes, Auto-Face ID, Retaken Screenshots, Cross-Harness Handoff & Docs Sync
+- **Timestamp:** 2026-12-12T11:08:00Z
+- **Status:** COMPLETE
+- **Commit 1 SHA (`package.json`, `src/`, `e2e/`):** `87d8411`
+- **Implemented Changes:**
+  - Fixed CI `tsc -b` build blockers (`package.json` `typecheck` → `tsc -b --noEmit`; added `netMonthlyRecurringSgd` to `RecurringMonthlySummary` in `src/utils/calculations.ts` — also fixing Recurring tab `Net Recurring Delta` displaying `+S$3,643.02` instead of `S$0.00`; added `fromLiveFormula: false` to demo holdings passed to `createDemoPriceHistory` in `src/services/demoData.ts`).
+  - Added smart **auto-trigger Face ID / Passkey** on cold launch & foreground resume (`PinLockScreen.tsx`, `pinLock.ts`, `passkey.ts`, `financeStore.tsx`, `SheetsVaultTab.tsx`) with `VaultLockReason` (`startup` / `inactivity` vs `manual` Lock App Now skip), `AbortController` cancellation on digit input, `#toggle-passkey-auto-prompt`, and calm non-red `#pin-biometric-hint` fallback on iOS WebKit `NotAllowedError`.
+  - Redacted personal email across public `README.md` and `SETUP.md`; clarified `=GOOGLEFINANCE(...)` benchmarks require no extra Google Cloud APIs beyond Google Sheets API.
+  - Created [`AGENTS.md`](../AGENTS.md) and [`docs/ROADMAP.md`](./ROADMAP.md) for cross-harness handoff (GitHub MCP PR workflow + shell harness gates + 5 prioritized future tracks with ready-to-paste prompts).
+- **Verification Summary:**
+  - `npm run typecheck` (`tsc -b --noEmit`): 0 errors · `npm run lint`: 0/0 (62 files, 116 rules) · `npm test`: 7 files, 96/96 passed · `npm run build`: PASS · `npm run security:check -- --strict`: exit 0 (501 packages, 0 KEV matches).
+  - Playwright `e2e/run_qa.py`: 12/12 scenarios passed across `390×844`, `820×1180`, `1440×900` (incl. cold-launch auto-Face ID test), 0 console errors, 0 page errors, 0 horizontal overflow.
+  - All 6 retaken `390×844` screenshots (`docs/screenshots/1-login.png` – `6-sheets.png`) visually inspected (`4-recurring.png` shows `+S$3,643.02`); final gate & CI verified below.
+- **Next Action:** NONE — future improvements tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
+

@@ -3,7 +3,7 @@
 Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google Sheet (`GOOGLEFINANCE` live quotes + SGD 50/30/20 budgeting). Works immediately offline in **Demo Mode** with the **Starter Singapore** template and syncs bi-directionally to Google Sheets once connected.
 
 - **Live Hosting Target:** `https://iazni-sg.github.io/meridian-budget-pwa/`
-- **Owner / Target Account:** `iazni-sg` (`ikhwanmuzzammil@gmail.com`)
+- **Owner / Target Account:** `iazni-sg`
 - **Running Cost:** **\$0/month** (static hosting on GitHub Pages or Vercel + your own personal Google Sheet + free Google Cloud OAuth in Testing mode)
 
 ---
@@ -59,6 +59,11 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
   - Built-in **IBKR CSV Importer** supporting Activity Statements (**YTD** recommended, **Daily**, **Monthly**, **Annual**) and custom-date **Transaction History** dividend backfills, translating exchanges (`LSEETF` → `LON:`, `SEHK` → `HKG:`, `BATS:`, `NASDAQ:`, `NYSE:`), displaying a **4-Bucket Human Confirmation Diff** (`Added`, `Edited`, `Removed`, `Skipped`), discarding PII, deduplicating dividends, creating an automatic `Pre-IBKR Import` snapshot, and optionally auto-syncing to Sheets.
   - 30-day SVG sparklines per holding (`NYSE:VOO`, `NASDAQ:NVDA`, `SGX:D05`, `SGX:ES3`, `LON:CSPX`, plus any custom `EXCHANGE:TICKER`).
   - Tap-a-ticker detail modal featuring a **52-Week Range Bar**, `P/E Ratio`, `Market Cap`, FX rate, weighted-average cost basis, trade history, and full `BUY` / `SELL` / `DIVIDEND` ledger CRUD.
+- **Latest upgrades (Stages 1–6):**
+  - **Vault:** 6-digit PIN with auto-unlock on the 6th digit (legacy 4–8 digit PINs still unlock; migrate in Sheets tab), **Face ID / Passkey (WebAuthn PRF)** with smart **auto-prompt on launch & foreground resume** (plus toggle & calm iOS fallback), auto/dark/light theme, and compact density.
+  - **Overview:** net-worth mix bar with last-month / YTD change (green/red), cashflow bars, recurring income (salary) support and editable accounts.
+  - **Activity & Recurring:** mobile-fit bank importer, mass clean-CSV export, Check-MCC link, and deduplicated recurring-payment suggestions from imported statements (review, edit, confirm).
+  - **Invest:** multi-file IBKR *Smart Merge* (YTD + Transaction History without conflicts), interactive performance chart (1W–All, Value / P&L / Return %), SGD / USD / GBP display currency and CSPX / CNDX / VWRA / VALU benchmarks (VALU only from 18 Aug 2026). Benchmarks & quotes run via `=GOOGLEFINANCE(...)` inside the hidden `Price_History` tab over your existing **Google Sheets API** scope (no extra Google Cloud APIs needed); optional Twelve Data / EODHD backfill (API key is never stored). Yahoo Finance has no official API, so quotes come from `GOOGLEFINANCE`.
 - **Sheets Vault, Schema v2, Sheet Doctor & Version Control:**
   - Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) to switch workbooks, plus a **Saved Sheet Switcher** for jumping between spreadsheets.
   - 1-click **Create / Reset Sheet** and non-destructive **Upgrade Sheet to Schema v2** building all **8 tabs** (`Transactions!A1:L`, `Budgets`, `Recurring`, `Investment_Txns`, `Holdings`, `Accounts`, `Merchant_Rules`, `Import_Log`) while remaining backward-compatible with v1 6-tab sheets.
@@ -145,12 +150,16 @@ npm run build
 
 ## Documentation
 
+- [AGENTS.md](./AGENTS.md) — Cross-harness contributor guide (GitHub MCP PR workflow vs. terminal verification gates, SHA-256 repo notes, security invariants)
+- [docs/ROADMAP.md](./docs/ROADMAP.md) — Prioritized future updates backlog & ready-to-paste continuation prompts across 5 tracks
 - [SETUP.md](./SETUP.md) — Beginner-friendly step-by-step guide to push to GitHub, deploy for \$0, configure Google Cloud OAuth, and install Meridian on your iPhone
+- [docs/ACCOUNTS_GUIDE.md](./docs/ACCOUNTS_GUIDE.md) — How to model bank accounts, credit cards, savings buckets, and travel/event spend
 - [docs/BANK_IMPORT_GUIDE.md](./docs/BANK_IMPORT_GUIDE.md) — Step-by-step guide to importing Singapore bank/credit card PDFs and CSVs, exporting clean CSVs, transfer exclusion, and privacy protections
 - [docs/IBKR_IMPORT_GUIDE.md](./docs/IBKR_IMPORT_GUIDE.md) — Non-technical guide explaining which IBKR CSV statement to download (**YTD** vs Daily vs Transaction History), how to import holdings, and privacy protections
 - [SECURITY.md](./SECURITY.md) — Threat model, OWASP defenses, CSP/HTTP headers, AES-256-GCM vault cryptography, 2026 PQC CBOM, and dependency audit
 - [.agents/skills/security-sentinel/README.md](./.agents/skills/security-sentinel/README.md) — How to reuse the open-source Security Sentinel Antigravity skill across any GitHub repo
-- [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact 8-tab Google Sheets Schema v2 column tables, input-only sync ranges, and `GOOGLEFINANCE` / `SUMIFS` formulas
+- [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact Google Sheets Schema v2/v3 column tables, input-only sync ranges, and `GOOGLEFINANCE` / `SUMIFS` formulas
 - [docs/QA_REPORT.md](./docs/QA_REPORT.md) — Build, lint, unit test, audit, Playwright E2E, and visual mobile QA report with defect triage
-- [AGENT_LOGS.md](./AGENT_LOGS.md) — Multi-agent build execution ledger
+- [docs/EXECUTION_LOG.md](./docs/EXECUTION_LOG.md) — Staged build execution & verification ledger
+- [AGENT_LOGS.md](./AGENT_LOGS.md) — Multi-agent initial build execution ledger
 - [LICENSE](./LICENSE) — MIT License

@@ -1,6 +1,6 @@
 # Meridian Setup Guide (Zero-Cost GitHub Pages / Vercel + iPhone PWA)
 
-This step-by-step guide is written for a first-time builder (**GitHub:** `iazni-sg`, **Google account:** `ikhwanmuzzammil@gmail.com`) running Meridian completely free (**\$0/month**) on GitHub Pages (or Vercel) and your iPhone Home Screen.
+This step-by-step guide is written for a first-time builder (**GitHub:** `iazni-sg`, **Google account:** `<your-email>@gmail.com`) running Meridian completely free (**\$0/month**) on GitHub Pages (or Vercel) and your iPhone Home Screen.
 
 No backend server, no credit card, no Mac/Xcode, and no 7-day sideload expiry required.
 
@@ -56,13 +56,13 @@ If you prefer Vercel (or want a second mirror with HTTP response headers):
 
 ---
 
-## Step 3: Free Google Cloud OAuth Web Client ID (for `ikhwanmuzzammil@gmail.com`)
+## Step 3: Free Google Cloud OAuth Web Client ID (for `<your-email>@gmail.com`)
 
 Meridian runs 100% in your browser and talks directly to your own Google Sheet using a free Google OAuth Client ID. Google Cloud does **not** charge anything for this and does **not** require billing to be enabled.
 
 ### 3.1 Create the Google Cloud Project
 
-1. Open [Google Cloud Console](https://console.cloud.google.com/) and sign in with **`ikhwanmuzzammil@gmail.com`**.
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and sign in with **`<your-email>@gmail.com`**.
 2. Click the project selector dropdown in the top navigation bar (next to the Google Cloud logo) and click **New Project**.
 3. Enter Project name: **`MeridianBudget`**.
 4. Click **Create**.
@@ -73,7 +73,7 @@ Meridian runs 100% in your browser and talks directly to your own Google Sheet u
 1. Open the left navigation menu (**☰**) → **APIs & Services** → **Library**.
 2. In the search box, type **`Google Sheets API`** and press Enter.
 3. Click **Google Sheets API** in the results.
-4. Click **Enable**.
+4. Click **Enable**. *(No extra Google Finance API is needed — Google Sheets evaluates `=GOOGLEFINANCE(...)` formulas natively inside your Sheet, including `LON:CSPX`, `LON:CNDX`, `LON:VWRA`, `LON:VALU` benchmarks and FX rates.)*
 
 ### 3.3 Configure the OAuth Consent Screen (Testing Mode = Free)
 
@@ -83,8 +83,8 @@ Meridian runs 100% in your browser and talks directly to your own Google Sheet u
 2. Under **User Type** / **Audience**, choose **External** (required for personal `@gmail.com` accounts) and click **Create** / **Next**.
 3. Fill in the app details:
    - **App name:** `Meridian`
-   - **User support email:** `ikhwanmuzzammil@gmail.com`
-   - **Developer contact information / Email address:** `ikhwanmuzzammil@gmail.com`
+   - **User support email:** `<your-email>@gmail.com`
+   - **Developer contact information / Email address:** `<your-email>@gmail.com`
 4. Keep **Publishing status** set to **Testing** *(do **not** click "Publish App" — Testing mode is free and skips Google's slow/formal app verification review)*.
 5. Under **Scopes** (or **Data Access → Add or remove scopes**):
    - Click **Add or remove scopes**.
@@ -95,7 +95,7 @@ Meridian runs 100% in your browser and talks directly to your own Google Sheet u
    - Check the box for `.../auth/spreadsheets`, click **Update**, and click **Save and Continue**.
 6. Under **Test users** (or **Audience → Test users → Add users**):
    - Click **Add users**.
-   - Enter **`ikhwanmuzzammil@gmail.com`**.
+   - Enter **`<your-email>@gmail.com`**.
    - Click **Add**, then **Save and Continue**.
 
 ### 3.4 Create the Web Application OAuth Client ID
@@ -113,7 +113,7 @@ Meridian runs 100% in your browser and talks directly to your own Google Sheet u
 8. Copy the generated **Client ID** — it looks like `123456789012-abc123def456.apps.googleusercontent.com`.
 
 > **About the 7-Day Testing Mode Token Note:**
-> Because your OAuth app stays in free **Testing** mode (private to `ikhwanmuzzammil@gmail.com`), Google automatically expires Testing-mode authorization every 7 days. Once a week, simply tap **Sign in with Google** inside Meridian again. Your Client ID, Google Sheet URL, and data stay saved — nothing is ever lost.
+> Because your OAuth app stays in free **Testing** mode (private to `<your-email>@gmail.com`), Google automatically expires Testing-mode authorization every 7 days. Once a week, simply tap **Sign in with Google** inside Meridian again. Your Client ID, Google Sheet URL, and data stay saved — nothing is ever lost.
 
 ---
 
@@ -125,12 +125,12 @@ Meridian runs 100% in your browser and talks directly to your own Google Sheet u
 3. Under **1. Google Connection & Auth**:
    - Paste your `*.apps.googleusercontent.com` Client ID into **Google OAuth 2.0 Web Client ID**.
    - Tap **Save Client ID**.
-   - Tap **Sign in with Google** and pick **`ikhwanmuzzammil@gmail.com`**.
+   - Tap **Sign in with Google** and pick **`<your-email>@gmail.com`**.
    - *First-time Testing screen:* If Google shows *"Google hasn’t verified this app"*, tap **Continue** (or **Advanced → Go to Meridian (unsafe)**). That warning only appears because you kept your own private app in Testing mode instead of publishing it publicly.
 4. Under **2. Paste & Switch Google Sheet**, choose one of two options:
    - **Create a brand-new Master Sheet (recommended):** Under **Start Fresh Sheet**, keep **Singapore Template** (preloads SGD categories, sample transactions, and live `SUMIFS` + `GOOGLEFINANCE` formulas) or choose **Blank Template** (clean headers + live formulas only), enter a title such as `Meridian Personal Finance`, and tap **Create / Reset Sheet**. Meridian creates all **8 tabs** (Schema v2) and formulas in your Google Drive automatically!
    - **OR connect an existing sheet:** Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) into **Paste Google Sheet URL or ID** and tap **Connect**. Existing 6-tab sheets work seamlessly and can be upgraded non-destructively to 8-tab Schema v2 in **3. Sheet Doctor & Recovery → Upgrade Sheet to Schema v2** (or on your next Sync).
-5. Optional but recommended: Scroll down to **5. OWASP Security & PIN Lock**, enter a 4–8 digit numeric PIN, choose an auto-lock timeout (`1 min`, `5 min`, `15 min`, or `30 min`), and tap **Enable PIN Lock** to encrypt all cached local data and snapshots with AES-256-GCM.
+5. Optional but recommended: Scroll down to **5. OWASP Security & PIN Lock**, enter a fixed **6-digit numeric PIN** (which auto-unlocks immediately on the 6th digit), choose an auto-lock timeout (`1 min`, `5 min`, `15 min`, or `30 min`), and tap **Enable PIN Lock** to encrypt all cached local data and snapshots with AES-256-GCM. You can also enroll **Face ID / Passkey** for automatic prompt on launch & resume.
 
 ---
 
