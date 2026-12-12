@@ -278,6 +278,16 @@ def main() -> int:
         print("6/12 Verifying Yahoo Finance Investments tab, search, Sparklines, Detail Modal & BUY trade...")
         page.locator("#nav-investments").click()
         assert_no_overflow(page, "Investments mobile")
+        page.locator("#perf-chart-card-portfolio").wait_for(state="visible")
+        page.locator("#btn-portfolio-range-1M").click()
+        for ccy in ("USD", "GBP", "SGD"):
+            page.locator(f"#btn-portfolio-ccy-{ccy}").click()
+        page.locator("#btn-portfolio-metric-pnl").click()
+        page.locator("#btn-portfolio-bench-CSPX").click()
+        page.locator("#btn-portfolio-range-1Y").click()
+        assert page.locator("#btn-portfolio-bench-VALU").is_disabled(), "VALU must be disabled on 1Y"
+        assert page.locator("#invest-yahoo-note").count() == 1, "Yahoo disclosure missing"
+        assert_no_overflow(page, "Investments performance chart")
         assert page.locator("svg.sparkline-svg").count() >= 4
         page.locator("#input-invest-search").fill("NVDA")
         page.locator("#holding-row-NASDAQ-NVDA").wait_for(state="visible")

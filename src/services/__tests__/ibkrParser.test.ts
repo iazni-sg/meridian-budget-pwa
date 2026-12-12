@@ -196,7 +196,7 @@ Transaction History,Data,2024-05-10,U0000000,TRACKER FUND,Dividend,2823,-,-,-,18
     expect(parsed.trades[1]).toMatchObject({
       action: 'SELL',
       exchangeTicker: 'NASDAQ:AAPL',
-      needsExchangeReview: true,
+      needsExchangeReview: false,
       shares: 2,
       pricePerShare: 200,
       fee: 1,

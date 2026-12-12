@@ -50,6 +50,7 @@ export const TAB_CARD_DEFINITIONS: Record<
   ],
   investments: [
     { id: 'invest-hero', label: 'Portfolio Summary' },
+    { id: 'invest-chart', label: 'Performance & Benchmarks Chart' },
     { id: 'invest-toolbar', label: 'Holdings & Ledger Switcher' },
     { id: 'invest-search', label: 'Search Bar' },
     { id: 'invest-list', label: 'Holdings & Trade Ledger' },

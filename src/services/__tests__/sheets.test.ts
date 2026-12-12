@@ -158,11 +158,11 @@ describe('sheetsSchema & formula builders', () => {
     expect(row[5]).toBe('=IF(B2="","",D2-E2)');
   });
 
-  it('builds Holdings formula rows with UNIQUE/FILTER spill in A2 and GOOGLEFINANCE guards', () => {
+  it('builds Holdings formula rows with UNIQUE/FILTER zero-share exclusion in A2 and GOOGLEFINANCE guards', () => {
     const rows = buildHoldingsFormulaRows(5);
     expect(rows).toHaveLength(5);
     expect(rows[0][0]).toBe(
-      '=IFERROR(UNIQUE(FILTER(Investment_Txns!D2:D, Investment_Txns!D2:D<>"")), "")',
+      '=IFERROR(LET(t, UNIQUE(FILTER(Investment_Txns!D2:D, Investment_Txns!D2:D<>"")), FILTER(t, BYROW(t, LAMBDA(x, SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,x,Investment_Txns!$C$2:$C,"BUY")-SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,x,Investment_Txns!$C$2:$C,"SELL")>0.0001)))), "")',
     );
     expect(rows[1][0]).toBe('');
     expect(String(rows[0][1])).toContain('IF(A2="","",');

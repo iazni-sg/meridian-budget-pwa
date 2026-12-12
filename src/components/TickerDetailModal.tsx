@@ -1,13 +1,19 @@
 import { useEffect, useMemo } from 'react';
 import { Plus, X } from 'lucide-react';
-import type { CurrencyCode, Holding, InvestmentTxn } from '../types/finance';
+import type {
+  CurrencyCode,
+  Holding,
+  InvestmentTxn,
+  PriceHistoryMap,
+} from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
-import { Sparkline } from './Sparkline';
+import { PerformanceChart } from './PerformanceChart';
 import '../styles/wealth.css';
 
 export interface TickerDetailModalProps {
   holding: Holding | null;
   transactions: InvestmentTxn[];
+  priceHistory?: PriceHistoryMap;
   onClose: () => void;
   onQuickLogTrade: (ticker: string, currency: CurrencyCode) => void;
 }
@@ -34,6 +40,7 @@ function formatShares(shares: number): string {
 export function TickerDetailModal({
   holding,
   transactions,
+  priceHistory,
   onClose,
   onQuickLogTrade,
 }: TickerDetailModalProps) {
@@ -148,16 +155,13 @@ export function TickerDetailModal({
           </span>
         </div>
 
-        <div className="ticker-detail-spark-box">
-          <Sparkline
-            data={holding.sparkline30d}
-            positive={dayPos}
-            width={360}
-            height={88}
-            showArea
-            id={`detail-${sanitizedTicker}`}
-          />
-        </div>
+        <PerformanceChart
+          idPrefix="ticker"
+          txns={transactions}
+          holdings={[holding]}
+          priceHistory={priceHistory}
+          tickerFilter={holding.exchangeTicker}
+        />
 
         <div className="range-52w">
           <div className="range-52w-header">

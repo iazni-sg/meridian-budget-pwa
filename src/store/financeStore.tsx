@@ -51,6 +51,7 @@ import {
   fetchWorkbook,
   syncAllInputTabs,
   syncOptionalNetWorthLogTab,
+  syncOptionalPriceHistoryTab,
   syncOptionalSettingsTab,
 } from '../services/sheetsApi';
 import {
@@ -59,6 +60,12 @@ import {
   type TemplateCleanupSelection,
 } from '../services/templateCleanup';
 import { upsertDailyNetWorthSnapshot } from '../services/netWorthHistory';
+import {
+  fetchHistoricalPricesFromApi,
+  inferSeriesCurrency,
+  mergePricePoints,
+  upsertDailyPriceSnapshots,
+} from '../services/priceHistory';
 import {
   createDefaultLayoutConfig,
   parseLayoutConfigJson,
@@ -236,6 +243,12 @@ export interface FinanceContextValue {
   deleteInvestmentTxn: (id: string) => void;
   importIbkrStatement: (input: IbkrImportApplyInput) => Promise<IbkrImportSummary>;
   importBankStatements: (input: BankImportApplyInput) => Promise<BankImportApplyResult>;
+  syncPriceHistoryToSheet: () => Promise<boolean>;
+  backfillPriceHistoryWithApi: (
+    provider: 'twelvedata' | 'eodhd',
+    apiKey: string,
+    tickers?: string[],
+  ) => Promise<number>;
 
   // Accounts CRUD
   addAccount: (input: Omit<AccountItem, 'id'>) => AccountItem;
@@ -333,6 +346,7 @@ function normalizeLoadedAppData(raw: AppDataState): AppDataState {
     importLogs: Array.isArray(raw.importLogs) ? raw.importLogs : [],
     ...(raw.settings ? { settings: raw.settings } : {}),
     ...(Array.isArray(raw.netWorthLog) ? { netWorthLog: raw.netWorthLog } : {}),
+    ...(raw.priceHistory ? { priceHistory: raw.priceHistory } : {}),
   };
 }
 
@@ -555,6 +569,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const nwSummary = computeNetWorth(state.accounts, portfolioVal);
     return {
       ...state,
+      priceHistory:
+        state.holdingsMeta.length > 0
+          ? upsertDailyPriceSnapshots(state.priceHistory, state.holdingsMeta, todayIso)
+          : state.priceHistory,
       netWorthLog: upsertDailyNetWorthSnapshot(
         state.netWorthLog,
         nwSummary,
@@ -1655,6 +1673,73 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return json;
   }, [activeSheet?.title, data, pushToast]);
 
+  const syncPriceHistoryToSheet = useCallback(async (): Promise<boolean> => {
+    const token = getValidToken();
+    if (mode !== 'live' || !activeSheet || !token) {
+      pushToast('info', 'Connect a Google Sheet (not Demo Mode) to sync price history.');
+      return false;
+    }
+    try {
+      await syncOptionalPriceHistoryTab(
+        activeSheet.spreadsheetId,
+        token,
+        data.holdingsMeta.map((h) => h.exchangeTicker),
+        data.priceHistory,
+      );
+      pushToast('success', 'Price_History tab updated.');
+      return true;
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Price history sync failed.');
+      return false;
+    }
+  }, [mode, activeSheet, data.holdingsMeta, data.priceHistory, pushToast]);
+
+  const backfillPriceHistoryWithApi = useCallback(
+    async (
+      provider: 'twelvedata' | 'eodhd',
+      apiKey: string,
+      tickers?: string[],
+    ): Promise<number> => {
+      const targets =
+        tickers && tickers.length > 0
+          ? tickers
+          : data.holdingsMeta.map((h) => h.exchangeTicker);
+      let updated = 0;
+      const nextMap = { ...(data.priceHistory ?? {}) };
+      for (const raw of targets) {
+        const ticker = raw.trim().toUpperCase();
+        if (!ticker) continue;
+        try {
+          const pts = await fetchHistoricalPricesFromApi(provider, apiKey, ticker);
+          if (pts.length === 0) continue;
+          const prev = nextMap[ticker];
+          nextMap[ticker] = {
+            exchangeTicker: ticker,
+            currency:
+              prev?.currency ?? inferSeriesCurrency(ticker, data.holdingsMeta),
+            points: mergePricePoints(prev?.points ?? [], pts),
+            manualPoints: mergePricePoints(prev?.manualPoints ?? [], pts),
+            lastUpdated: new Date().toISOString().slice(0, 10),
+          };
+          updated += 1;
+        } catch (err) {
+          pushToast(
+            'error',
+            `${ticker}: ${err instanceof Error ? err.message : 'backfill failed'}`,
+          );
+          break;
+        }
+      }
+      if (updated > 0) {
+        setData((prev) => ({ ...prev, priceHistory: nextMap }));
+        markLocalEdit();
+        pushToast('success', `Backfilled price history for ${updated} ticker(s).`);
+      }
+      return updated;
+    },
+    [data, markLocalEdit, pushToast],
+  );
+
   const exportAllCsv = useCallback((): Record<WorkbookTabName, string> => {
     const bundle = exportAllTabsCsvBundle(data);
     const dateStamp = new Date().toISOString().slice(0, 10);
@@ -2024,6 +2109,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               data.netWorthLog,
             );
           }
+          if (data.holdingsMeta.length > 0) {
+            await syncOptionalPriceHistoryTab(
+              activeSheet.spreadsheetId,
+              token,
+              data.holdingsMeta.map((h) => h.exchangeTicker),
+              data.priceHistory,
+            );
+          }
         } catch {
           // Optional v3 Settings / NetWorth_Log sync should not block core ledger sync
         }
@@ -2120,6 +2213,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             activeSheet.spreadsheetId,
             token,
             data.netWorthLog,
+          );
+        }
+        if (data.holdingsMeta.length > 0) {
+          await syncOptionalPriceHistoryTab(
+            activeSheet.spreadsheetId,
+            token,
+            data.holdingsMeta.map((h) => h.exchangeTicker),
+            data.priceHistory,
           );
         }
       } catch {
@@ -3059,6 +3160,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       importBackupJson,
       exportBackupJson,
       exportAllCsv,
+      syncPriceHistoryToSheet,
+      backfillPriceHistoryWithApi,
       setupPin,
       migrateToSixDigitPin,
       unlockWithPin,
@@ -3160,6 +3263,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       importBackupJson,
       exportBackupJson,
       exportAllCsv,
+      syncPriceHistoryToSheet,
+      backfillPriceHistoryWithApi,
       setupPin,
       migrateToSixDigitPin,
       unlockWithPin,

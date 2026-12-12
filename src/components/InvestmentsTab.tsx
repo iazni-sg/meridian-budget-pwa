@@ -15,6 +15,7 @@ import type {
 } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
 import { IbkrImportModal } from './IbkrImportModal';
+import { PerformanceChart } from './PerformanceChart';
 import { Sparkline } from './Sparkline';
 import { TickerDetailModal } from './TickerDetailModal';
 import '../styles/wealth.css';
@@ -62,11 +63,16 @@ interface InvestmentFormState {
 export function InvestmentsTab() {
   const {
     data,
+    mode,
+    signedIn,
+    activeSheet,
     portfolio,
     userLayoutConfig,
     addInvestmentTxn,
     updateInvestmentTxn,
     deleteInvestmentTxn,
+    syncPriceHistoryToSheet,
+    backfillPriceHistoryWithApi,
     pushToast,
   } = useFinance();
 
@@ -340,6 +346,32 @@ export function InvestmentsTab() {
                   </span>
                 </div>
               </div>
+            </div>
+          );
+        }
+
+        if (cardId === 'invest-chart') {
+          return (
+            <div key={cardId} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <PerformanceChart
+                idPrefix="portfolio"
+                txns={data.investmentTxns}
+                holdings={portfolio.holdings}
+                priceHistory={data.priceHistory}
+                onSyncPriceHistory={syncPriceHistoryToSheet}
+                onBackfillApi={backfillPriceHistoryWithApi}
+                isLiveConnected={mode === 'live' && Boolean(activeSheet) && signedIn}
+              />
+
+              <details id="invest-yahoo-note" className="invest-yahoo-disclosure">
+                <summary>
+                  <span>Why Google Sheets feeds quotes instead of Yahoo Finance API?</span>
+                  <span className="pill pill-neutral">2026 Note</span>
+                </summary>
+                <p>
+                  Yahoo Finance has no official public consumer portfolio API; unofficial query endpoints are CORS-blocked in mobile PWAs and subject to unannounced token breaks. Meridian instead pulls live &amp; historical equity/FX data via your private Google Sheet (<code className="mono-num">GOOGLEFINANCE</code> + hidden <code className="mono-num">Price_History</code> tab) with optional one-time 5Y backfill using your own free Twelve Data or EODHD key.
+                </p>
+              </details>
             </div>
           );
         }
@@ -668,6 +700,7 @@ export function InvestmentsTab() {
       })}
 
       <TickerDetailModal
+            priceHistory={data.priceHistory}
         holding={selectedHolding}
         transactions={data.investmentTxns}
         onClose={() => setSelectedTicker(null)}

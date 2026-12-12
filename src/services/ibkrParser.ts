@@ -73,6 +73,115 @@ const CURRENCY_FALLBACK_EXCHANGE: Record<CurrencyCode, string> = {
   CNH: 'HKG',
 };
 
+export const KNOWN_EXCHANGE_BY_SYMBOL: Record<string, string> = {
+  // NYSE
+  V: 'NYSE:V',
+  MA: 'NYSE:MA',
+  BABA: 'NYSE:BABA',
+  DIS: 'NYSE:DIS',
+  KO: 'NYSE:KO',
+  JPM: 'NYSE:JPM',
+  JNJ: 'NYSE:JNJ',
+  WMT: 'NYSE:WMT',
+  'BRK.B': 'NYSE:BRK.B',
+  TSM: 'NYSE:TSM',
+  NIO: 'NYSE:NIO',
+  UBER: 'NYSE:UBER',
+  SPOT: 'NYSE:SPOT',
+  SNOW: 'NYSE:SNOW',
+  SE: 'NYSE:SE',
+  BAC: 'NYSE:BAC',
+  XOM: 'NYSE:XOM',
+  UNH: 'NYSE:UNH',
+  PG: 'NYSE:PG',
+  HD: 'NYSE:HD',
+  CVX: 'NYSE:CVX',
+  MRK: 'NYSE:MRK',
+  ABBV: 'NYSE:ABBV',
+  CRM: 'NYSE:CRM',
+  ORCL: 'NYSE:ORCL',
+  IBM: 'NYSE:IBM',
+  GS: 'NYSE:GS',
+  MS: 'NYSE:MS',
+  BLK: 'NYSE:BLK',
+  BA: 'NYSE:BA',
+  CAT: 'NYSE:CAT',
+  NKE: 'NYSE:NKE',
+  MCD: 'NYSE:MCD',
+  LLY: 'NYSE:LLY',
+  C: 'NYSE:C',
+  T: 'NYSE:T',
+  VZ: 'NYSE:VZ',
+  // NYSEARCA ETFs
+  VTI: 'NYSEARCA:VTI',
+  VOO: 'NYSEARCA:VOO',
+  SPY: 'NYSEARCA:SPY',
+  IVV: 'NYSEARCA:IVV',
+  VT: 'NYSEARCA:VT',
+  VXUS: 'NYSEARCA:VXUS',
+  BND: 'NYSEARCA:BND',
+  SCHD: 'NYSEARCA:SCHD',
+  ARKK: 'NYSEARCA:ARKK',
+  ARKG: 'NYSEARCA:ARKG',
+  GLD: 'NYSEARCA:GLD',
+  SLV: 'NYSEARCA:SLV',
+  XLF: 'NYSEARCA:XLF',
+  XLK: 'NYSEARCA:XLK',
+  XLE: 'NYSEARCA:XLE',
+  EEM: 'NYSEARCA:EEM',
+  VEA: 'NYSEARCA:VEA',
+  VWO: 'NYSEARCA:VWO',
+  IWM: 'NYSEARCA:IWM',
+  DIA: 'NYSEARCA:DIA',
+  SGOV: 'NYSEARCA:SGOV',
+  TLT: 'NYSEARCA:TLT',
+  // London LSEETF UCITS
+  CSPX: 'LON:CSPX',
+  VWRA: 'LON:VWRA',
+  CNDX: 'LON:CNDX',
+  VALU: 'LON:VALU',
+  IWDA: 'LON:IWDA',
+  EIMI: 'LON:EIMI',
+  SWRD: 'LON:SWRD',
+  WSML: 'LON:WSML',
+  VUAA: 'LON:VUAA',
+  VUSA: 'LON:VUSA',
+  EQQU: 'LON:EQQU',
+  IGLN: 'LON:IGLN',
+  IART: 'LON:IART',
+  ISAC: 'LON:ISAC',
+  AGUU: 'LON:AGUU',
+  IUIT: 'LON:IUIT',
+  // NASDAQ
+  AAPL: 'NASDAQ:AAPL',
+  MSFT: 'NASDAQ:MSFT',
+  NVDA: 'NASDAQ:NVDA',
+  AMZN: 'NASDAQ:AMZN',
+  GOOGL: 'NASDAQ:GOOGL',
+  GOOG: 'NASDAQ:GOOG',
+  META: 'NASDAQ:META',
+  TSLA: 'NASDAQ:TSLA',
+  AVGO: 'NASDAQ:AVGO',
+  COST: 'NASDAQ:COST',
+  NFLX: 'NASDAQ:NFLX',
+  AMD: 'NASDAQ:AMD',
+  INTC: 'NASDAQ:INTC',
+  QCOM: 'NASDAQ:QCOM',
+  QQQ: 'NASDAQ:QQQ',
+  QQQM: 'NASDAQ:QQQM',
+  SBUX: 'NASDAQ:SBUX',
+  PLTR: 'NASDAQ:PLTR',
+  SHOP: 'NASDAQ:SHOP',
+  ASML: 'NASDAQ:ASML',
+  PYPL: 'NASDAQ:PYPL',
+  ADBE: 'NASDAQ:ADBE',
+  CRWD: 'NASDAQ:CRWD',
+  PANW: 'NASDAQ:PANW',
+  MU: 'NASDAQ:MU',
+  ARM: 'NASDAQ:ARM',
+  GRAB: 'NASDAQ:GRAB',
+};
+
 /**
  * Pure RFC 4180 CSV parser handling UTF-8 BOM, quoted fields with commas,
  * escaped quotes (""), and CRLF/LF line endings.
@@ -310,6 +419,14 @@ function resolveTickerWithKnown(
         needsExchangeReview: false,
       };
     }
+  }
+
+  const dictCandidate = KNOWN_EXCHANGE_BY_SYMBOL[cleanSym];
+  if (dictCandidate) {
+    return {
+      exchangeTicker: dictCandidate,
+      needsExchangeReview: false,
+    };
   }
 
   if (/^\d{1,5}$/.test(cleanSym)) {
@@ -941,6 +1058,209 @@ function resolveOverriddenTicker(
   return checked.normalized;
 }
 
+function bareSymbol(tickerOrSym: string): string {
+  const clean = tickerOrSym.trim().toUpperCase();
+  const colonIdx = clean.indexOf(':');
+  return colonIdx >= 0 ? clean.slice(colonIdx + 1) : clean;
+}
+
+function diffCalendarDays(dateA: string, dateB: string): number {
+  const tA = Date.parse(`${dateA}T00:00:00Z`);
+  const tB = Date.parse(`${dateB}T00:00:00Z`);
+  if (!Number.isFinite(tA) || !Number.isFinite(tB)) return 9999;
+  return Math.abs(Math.round((tA - tB) / 86_400_000));
+}
+
+/**
+ * Matches dividends paid on the same security within +-1 calendar day,
+ * handling same-currency repeats (within 2%) and cross-currency Activity vs Transaction History
+ * equivalents (e.g., USD $25.00 vs SGD $33.50 within 12% FX tolerance).
+ */
+export function isCrossCurrencyDuplicateDividend(
+  a: { date: string; exchangeTicker: string; amount: number; currency: CurrencyCode },
+  b: { date: string; exchangeTicker: string; amount: number; currency: CurrencyCode },
+): boolean {
+  if (bareSymbol(a.exchangeTicker) !== bareSymbol(b.exchangeTicker)) {
+    return false;
+  }
+  if (diffCalendarDays(a.date, b.date) > 1) {
+    return false;
+  }
+  if (a.currency === b.currency) {
+    const maxAmt = Math.max(a.amount, b.amount, 0.01);
+    return Math.abs(a.amount - b.amount) / maxAmt <= 0.02;
+  }
+  const sgdA = a.amount * (DEFAULT_FX_TO_SGD[a.currency] ?? 1.34);
+  const sgdB = b.amount * (DEFAULT_FX_TO_SGD[b.currency] ?? 1.34);
+  const maxSgd = Math.max(sgdA, sgdB, 0.01);
+  return Math.abs(sgdA - sgdB) / maxSgd <= 0.12;
+}
+
+const STATEMENT_PRIORITY: Record<IbkrStatementKind, number> = {
+  ytd: 5,
+  daily: 4,
+  custom: 3,
+  monthly: 2,
+  annual: 1,
+  transaction_history: 0,
+  unknown: 1,
+};
+
+/**
+ * Combines multiple parsed IBKR CSV statements into a single coherent plan:
+ * - Authoritative Open Positions come from the highest-priority Activity Statement (YTD/Daily)
+ * - Verified exchange tickers propagate to Transaction History rows
+ * - Trades and dividends are strictly deduplicated (including +-1d USD/SGD dividend matches)
+ */
+export function mergeIbkrStatements(
+  results: IbkrParseResult[],
+): IbkrParseResult {
+  if (results.length === 0) {
+    throw new Error('At least one parsed IBKR statement is required to merge.');
+  }
+  if (results.length === 1) {
+    return results[0];
+  }
+
+  const orderedForPositions = results.slice().sort((a, b) => {
+    const posCmp = Number(b.positions.length > 0) - Number(a.positions.length > 0);
+    if (posCmp !== 0) return posCmp;
+    const prioCmp =
+      STATEMENT_PRIORITY[b.statementKind] - STATEMENT_PRIORITY[a.statementKind];
+    if (prioCmp !== 0) return prioCmp;
+    return (b.endDate ?? '').localeCompare(a.endDate ?? '');
+  });
+
+  const authoritative = orderedForPositions[0];
+  const mergedPositions = authoritative.positions.slice();
+
+  // Harvest verified ticker prefixes from Activity Statements first
+  const verifiedTickerBySymbol = new Map<string, string>();
+  for (const res of orderedForPositions) {
+    for (const pos of res.positions) {
+      if (!pos.needsExchangeReview || !verifiedTickerBySymbol.has(pos.symbol)) {
+        verifiedTickerBySymbol.set(pos.symbol, pos.exchangeTicker);
+      }
+    }
+    for (const tr of res.trades) {
+      if (!tr.needsExchangeReview && !verifiedTickerBySymbol.has(tr.symbol)) {
+        verifiedTickerBySymbol.set(tr.symbol, tr.exchangeTicker);
+      }
+    }
+    for (const div of res.dividends) {
+      if (!div.needsExchangeReview && !verifiedTickerBySymbol.has(div.symbol)) {
+        verifiedTickerBySymbol.set(div.symbol, div.exchangeTicker);
+      }
+    }
+  }
+
+  const normalizeWithVerified = (symbol: string, currentTicker: string, needsReview?: boolean) => {
+    const mapped = verifiedTickerBySymbol.get(symbol);
+    if (mapped) {
+      return { exchangeTicker: mapped, needsExchangeReview: false };
+    }
+    return { exchangeTicker: currentTicker, needsExchangeReview: Boolean(needsReview) };
+  };
+
+  // Deduplicate trades (preferring Activity Statement trades first)
+  const seenTrades = new Set<string>();
+  const mergedTrades: IbkrParsedTrade[] = [];
+  let dedupedTradeCount = 0;
+
+  for (const res of orderedForPositions) {
+    for (const tr of res.trades) {
+      const resolved = normalizeWithVerified(tr.symbol, tr.exchangeTicker, tr.needsExchangeReview);
+      const fp = `${tr.date}|${tr.action}|${resolved.exchangeTicker}|${tr.shares.toFixed(4)}|${tr.pricePerShare.toFixed(4)}`;
+      if (seenTrades.has(fp)) {
+        dedupedTradeCount += 1;
+        continue;
+      }
+      seenTrades.add(fp);
+      mergedTrades.push({
+        ...tr,
+        exchangeTicker: resolved.exchangeTicker,
+        needsExchangeReview: resolved.needsExchangeReview,
+      });
+    }
+  }
+
+  // Merge dividends: Activity Statements before Transaction History so native USD/HKD wins over SGD base conversions
+  const orderedForDividends = results.slice().sort((a, b) => {
+    const aIsHist = a.statementKind === 'transaction_history' ? 1 : 0;
+    const bIsHist = b.statementKind === 'transaction_history' ? 1 : 0;
+    if (aIsHist !== bIsHist) return aIsHist - bIsHist;
+    return (b.endDate ?? '').localeCompare(a.endDate ?? '');
+  });
+
+  const mergedDividends: IbkrParsedDividend[] = [];
+  let dedupedDivCount = 0;
+
+  for (const res of orderedForDividends) {
+    for (const div of res.dividends) {
+      const resolved = normalizeWithVerified(
+        div.symbol,
+        div.exchangeTicker,
+        div.needsExchangeReview,
+      );
+      const candidate: IbkrParsedDividend = {
+        ...div,
+        exchangeTicker: resolved.exchangeTicker,
+        needsExchangeReview: resolved.needsExchangeReview,
+      };
+      const isDup = mergedDividends.some((existing) =>
+        isCrossCurrencyDuplicateDividend(existing, candidate),
+      );
+      if (isDup) {
+        dedupedDivCount += 1;
+        continue;
+      }
+      mergedDividends.push(candidate);
+    }
+  }
+
+  const validStarts = results.map((r) => r.startDate).filter((s): s is string => Boolean(s));
+  const validEnds = results.map((r) => r.endDate).filter((s): s is string => Boolean(s));
+  const minStart = validStarts.length > 0 ? validStarts.sort()[0] : null;
+  const maxEnd = validEnds.length > 0 ? validEnds.sort().slice(-1)[0] : null;
+
+  const warningSet = new Set<string>();
+  warningSet.add(
+    `Smart Auto-Merge combined ${results.length} CSVs (${authoritative.statementKind.toUpperCase()} Open Positions kept authoritative${dedupedDivCount > 0 ? `; deduplicated ${dedupedDivCount} overlapping USD/SGD dividend(s)` : ''}${dedupedTradeCount > 0 ? `; skipped ${dedupedTradeCount} duplicate trade(s)` : ''}).`,
+  );
+  for (const r of results) {
+    for (const w of r.warnings) {
+      if (
+        r.statementKind === 'transaction_history' &&
+        authoritative.positions.length > 0 &&
+        w.includes('does not include Open Positions')
+      ) {
+        continue;
+      }
+      warningSet.add(w);
+    }
+  }
+
+  return {
+    statementTitle: `${results.length} Merged IBKR Statements`,
+    baseCurrency: results.find((r) => r.baseCurrency)?.baseCurrency,
+    periodLabel:
+      minStart && maxEnd
+        ? `${minStart} to ${maxEnd} (Smart Merge)`
+        : authoritative.periodLabel,
+    startDate: minStart,
+    endDate: maxEnd,
+    statementKind: authoritative.statementKind,
+    recommendationLevel: authoritative.recommendationLevel,
+    recommendationText: `Smart Merge active: using authoritative Open Positions from ${authoritative.statementKind.toUpperCase()} (${authoritative.periodLabel}) plus deduplicated multi-year dividends.`,
+    positions: mergedPositions,
+    trades: mergedTrades.sort((a, b) => b.date.localeCompare(a.date)),
+    dividends: mergedDividends.sort((a, b) => b.date.localeCompare(a.date)),
+    skippedForexCount: results.reduce((sum, r) => sum + r.skippedForexCount, 0),
+    skippedUnsupportedCount: results.reduce((sum, r) => sum + r.skippedUnsupportedCount, 0),
+    warnings: Array.from(warningSet),
+  };
+}
+
 /**
  * Merges parsed IBKR CSV data into existing InvestmentTxn[] and Holding[] metadata
  * with deterministic deduplication and sanitized notes/names.
@@ -978,11 +1298,34 @@ export function buildIbkrImportPlan(
         );
       });
     }
+  } else if (input.includeTrades !== false && parsed.trades.length > 0) {
+    // Strip synthetic [IBKR] Snapshot BUY rows when importing raw Trade Ledger rows for those tickers
+    const incomingTradeTickers = new Set(
+      parsed.trades.map((tr) =>
+        resolveOverriddenTicker(tr.exchangeTicker, tr.symbol, tickerOverrides),
+      ),
+    );
+    baseTxns = baseTxns.filter(
+      (t) =>
+        !(
+          t.note.includes(`${IBKR_MARKER} Snapshot`) &&
+          incomingTradeTickers.has(t.exchangeTicker.toUpperCase())
+        ),
+    );
   }
 
   const seenFingerprints = new Set(
     baseTxns.map((t) => buildInvestmentTxnFingerprint(t)),
   );
+
+  const existingDividendPool = baseTxns
+    .filter((t) => t.action === 'DIVIDEND')
+    .map((t) => ({
+      date: t.date,
+      exchangeTicker: t.exchangeTicker,
+      amount: t.shares > 1 ? t.shares * t.pricePerShare : t.pricePerShare,
+      currency: t.currency,
+    }));
 
   const appended: InvestmentTxn[] = [];
   let skippedDuplicates = 0;
@@ -1165,10 +1508,20 @@ export function buildIbkrImportPlan(
       };
 
       const fp = buildInvestmentTxnFingerprint(txn);
-      if (seenFingerprints.has(fp)) {
+      const divCandidate = {
+        date: div.date,
+        exchangeTicker: resolvedTicker,
+        amount: div.amount,
+        currency: div.currency,
+      };
+      const isCrossDup = existingDividendPool.some((existing) =>
+        isCrossCurrencyDuplicateDividend(existing, divCandidate),
+      );
+      if (seenFingerprints.has(fp) || isCrossDup) {
         skippedDuplicates += 1;
       } else {
         seenFingerprints.add(fp);
+        existingDividendPool.push(divCandidate);
         appended.push(txn);
         dividendsAdded += 1;
       }

@@ -1,5 +1,11 @@
 import { extractSpreadsheetId } from '../security/validation';
-import type { AppDataState, BudgetCategory, SheetRecord } from '../types/finance';
+import type {
+  AppDataState,
+  BudgetCategory,
+  PriceHistoryMap,
+  SheetRecord,
+} from '../types/finance';
+import { buildPriceHistoryRows } from './priceHistory';
 import {
   ALL_WORKBOOK_TABS,
   ALL_WORKBOOK_V3_TABS,
@@ -471,6 +477,72 @@ export async function syncOptionalNetWorthLogTab(
           range: 'NetWorth_Log!A1',
           majorDimension: 'ROWS',
           values: [[...V3_TAB_HEADERS.NetWorth_Log], ...rows],
+        },
+      ],
+    }),
+  });
+}
+
+/**
+ * Lazily ensures a hidden Schema v3 Price_History tab exists and populates GOOGLEFINANCE
+ * historical query formulas plus preserved ManualLog_JSON snapshots without touching core ledger tabs.
+ */
+export async function syncOptionalPriceHistoryTab(
+  spreadsheetId: string,
+  token: string,
+  holdingsTickers: readonly string[],
+  existingPriceHistory?: PriceHistoryMap,
+): Promise<void> {
+  const rows = buildPriceHistoryRows(holdingsTickers, existingPriceHistory);
+  if (rows.length === 0) return;
+
+  const id = resolveSpreadsheetId(spreadsheetId);
+  const base = `${SHEETS_API_BASE}/${encodeURIComponent(id)}`;
+
+  const meta = await sheetsFetch<SpreadsheetMetadataResponse>(
+    `${base}?fields=sheets.properties(sheetId,title)`,
+    token,
+    { method: 'GET' },
+  );
+  const existingTitles = new Set(
+    (meta.sheets ?? []).map((s) => s.properties?.title ?? '').filter(Boolean),
+  );
+
+  if (!existingTitles.has('Price_History')) {
+    await sheetsFetch(`${base}:batchUpdate`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            addSheet: {
+              properties: {
+                title: 'Price_History',
+                hidden: true,
+                gridProperties: { frozenRowCount: 1 },
+              },
+            },
+          },
+        ],
+      }),
+    });
+  }
+
+  await sheetsFetch(`${base}/values:batchClear`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      ranges: [`Price_History!${V3_INPUT_COLUMN_RANGES.Price_History}`],
+    }),
+  });
+
+  await sheetsFetch(`${base}/values:batchUpdate`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      valueInputOption: 'USER_ENTERED',
+      data: [
+        {
+          range: 'Price_History!A1',
+          majorDimension: 'ROWS',
+          values: [[...V3_TAB_HEADERS.Price_History], ...rows],
         },
       ],
     }),

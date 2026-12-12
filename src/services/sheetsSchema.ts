@@ -12,6 +12,8 @@ import type {
   InvestmentAction,
   InvestmentTxn,
   MerchantRule,
+  PriceHistoryMap,
+  PriceHistorySeries,
   RecurringFrequency,
   RecurringItem,
   Transaction,
@@ -19,6 +21,12 @@ import type {
   TransactionType,
 } from '../types/finance';
 import { createDefaultSingaporeMerchantRules } from './merchantRules';
+import {
+  inferSeriesCurrency,
+  mergePricePoints,
+  parseCompactPriceSeries,
+  parseManualPriceLogJson,
+} from './priceHistory';
 
 export const REQUIRED_TABS = [
   'Transactions',
@@ -37,7 +45,7 @@ export type OptionalV2TabName = (typeof OPTIONAL_V2_TABS)[number];
 export const ALL_WORKBOOK_TABS = [...REQUIRED_TABS, ...OPTIONAL_V2_TABS] as const;
 export type WorkbookTabName = (typeof ALL_WORKBOOK_TABS)[number];
 
-export const OPTIONAL_V3_TABS = ['Settings', 'NetWorth_Log'] as const;
+export const OPTIONAL_V3_TABS = ['Settings', 'NetWorth_Log', 'Price_History'] as const;
 export type OptionalV3TabName = (typeof OPTIONAL_V3_TABS)[number];
 
 export const ALL_WORKBOOK_V3_TABS = [
@@ -56,16 +64,27 @@ export const V3_TAB_HEADERS: Record<OptionalV3TabName, string[]> = {
     'Liabilities_SGD',
     'Source',
   ],
+  Price_History: [
+    'ExchangeTicker',
+    'Currency',
+    'History90D',
+    'History1Y_Weekly',
+    'History5Y_Weekly',
+    'ManualLog_JSON',
+    'LastUpdated',
+  ],
 };
 
 export const V3_TAB_FULL_RANGES: Record<OptionalV3TabName, string> = {
   Settings: 'A1:C',
   NetWorth_Log: 'A1:F',
+  Price_History: 'A1:G',
 };
 
 export const V3_INPUT_COLUMN_RANGES: Record<OptionalV3TabName, string> = {
   Settings: 'A2:C',
   NetWorth_Log: 'A2:F',
+  Price_History: 'A2:G',
 };
 
 export const EDITABLE_TABS = [
@@ -248,7 +267,7 @@ export function buildHoldingsFormulaRows(maxRows = 40): (string | number)[][] {
     const r = i + 2;
     rows.push([
       i === 0
-        ? '=IFERROR(UNIQUE(FILTER(Investment_Txns!D2:D, Investment_Txns!D2:D<>"")), "")'
+        ? '=IFERROR(LET(t, UNIQUE(FILTER(Investment_Txns!D2:D, Investment_Txns!D2:D<>"")), FILTER(t, BYROW(t, LAMBDA(x, SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,x,Investment_Txns!$C$2:$C,"BUY")-SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,x,Investment_Txns!$C$2:$C,"SELL")>0.0001)))), "")'
         : '',
       `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"name"),A${r}))`,
       `=IF(A${r}="","",IFERROR(INDEX(FILTER(Investment_Txns!$H$2:$H, Investment_Txns!$D$2:$D=A${r}, Investment_Txns!$C$2:$C<>"DIVIDEND"),1),IFERROR(INDEX(FILTER(Investment_Txns!$H$2:$H, Investment_Txns!$D$2:$D=A${r}),1),"USD")))`,
@@ -822,6 +841,43 @@ export function parseWorkbookRawTabs(
     }
   }
 
+  // 11. Optional Schema v3 Price_History tab (hidden; History90D + History1Y_Weekly + History5Y_Weekly + ManualLog_JSON)
+  let priceHistory: PriceHistoryMap | undefined;
+  const priceHistoryRows = rawTabs.Price_History ?? [];
+  if (priceHistoryRows.length > 1) {
+    const parsedMap: PriceHistoryMap = {};
+    for (let i = 1; i < priceHistoryRows.length; i++) {
+      const row = priceHistoryRows[i];
+      if (!row || isBlankRow(row)) continue;
+      const rawTicker = unsanitizeDisplay(getCell(row, 0)).toUpperCase();
+      if (!rawTicker || isFormulaErrorCell(rawTicker)) continue;
+      const rawCurrency = getCell(row, 1);
+      const currency: CurrencyCode =
+        (!isFormulaErrorCell(rawCurrency) && normalizeCurrencyCode(rawCurrency)) ||
+        inferSeriesCurrency(rawTicker);
+      const pts90 = parseCompactPriceSeries(String(row[2] ?? ''));
+      const pts1y = parseCompactPriceSeries(String(row[3] ?? ''));
+      const pts5y = parseCompactPriceSeries(String(row[4] ?? ''));
+      const manualPts = parseManualPriceLogJson(
+        unsanitizeDisplay(String(row[5] ?? '')),
+      );
+      const mergedPts = mergePricePoints(pts5y, pts1y, pts90, manualPts);
+      const lastUpdated = getCell(row, 6);
+
+      const entry: PriceHistorySeries = {
+        exchangeTicker: rawTicker,
+        currency,
+        points: mergedPts,
+        manualPoints: manualPts,
+        ...(validateISODate(lastUpdated) ? { lastUpdated } : {}),
+      };
+      parsedMap[rawTicker] = entry;
+    }
+    if (Object.keys(parsedMap).length > 0) {
+      priceHistory = parsedMap;
+    }
+  }
+
   return {
     transactions,
     budgets,
@@ -833,6 +889,7 @@ export function parseWorkbookRawTabs(
     importLogs,
     ...(settings ? { settings } : {}),
     ...(netWorthLog ? { netWorthLog } : {}),
+    ...(priceHistory ? { priceHistory } : {}),
   };
 }
 

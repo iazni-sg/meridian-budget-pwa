@@ -61,6 +61,14 @@ export default defineConfig({
             urlPattern: /^https:\/\/oauth2\.googleapis\.com\/.*/i,
             handler: 'NetworkOnly',
           },
+          {
+            urlPattern: /^https:\/\/api\.twelvedata\.com\/.*/i,
+            handler: 'NetworkOnly',
+          },
+          {
+            urlPattern: /^https:\/\/eodhd\.com\/.*/i,
+            handler: 'NetworkOnly',
+          },
         ],
       },
     }),

@@ -11,6 +11,7 @@ import {
 import { validateExchangeTicker } from '../security/validation';
 import {
   buildIbkrImportPlan,
+  mergeIbkrStatements,
   parseIbkrActivityCsv,
 } from '../services/ibkrParser';
 import { useFinance } from '../store/financeStore';
@@ -35,6 +36,11 @@ interface PreviewTickerRow {
   currency: CurrencyCode;
   summaryText: string;
   needsReview: boolean;
+}
+
+interface LoadedIbkrFile {
+  fileName: string;
+  parsed: IbkrParseResult;
 }
 
 function formatKindBadge(kind: IbkrStatementKind): string {
@@ -83,9 +89,8 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
     pushToast,
   } = useFinance();
 
-  const [fileName, setFileName] = useState<string>('');
+  const [loadedFiles, setLoadedFiles] = useState<LoadedIbkrFile[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [parsed, setParsed] = useState<IbkrParseResult | null>(null);
   const [mode, setMode] = useState<IbkrImportMode>('holdings_snapshot');
   const [keepManualHoldings, setKeepManualHoldings] = useState(true);
   const [includeTrades, setIncludeTrades] = useState(true);
@@ -93,6 +98,18 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
   const [autoSync, setAutoSync] = useState<boolean>(autoSyncOnImport);
   const [tickerOverrides, setTickerOverrides] = useState<Record<string, string>>({});
   const [isApplying, setIsApplying] = useState(false);
+
+  const parsed = useMemo(
+    () =>
+      loadedFiles.length > 0
+        ? mergeIbkrStatements(loadedFiles.map((f) => f.parsed))
+        : null,
+    [loadedFiles],
+  );
+  const fileName = useMemo(
+    () => loadedFiles.map((f) => f.fileName).join(' + '),
+    [loadedFiles],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -124,37 +141,47 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
   }, [data.holdingsMeta, data.investmentTxns]);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const fileList = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (fileList.length === 0) return;
 
     try {
-      const text = await file.text();
-      const result = parseIbkrActivityCsv(text, knownTickersBySymbol);
-      const hasPositions = result.positions.length > 0;
-      const isTxHistory = result.statementKind === 'transaction_history';
+      const nextLoaded: LoadedIbkrFile[] = [...loadedFiles];
+      for (const file of fileList) {
+        const text = await file.text();
+        const result = parseIbkrActivityCsv(text, knownTickersBySymbol);
+        const existingIdx = nextLoaded.findIndex(
+          (f) => f.fileName === file.name,
+        );
+        if (existingIdx >= 0) {
+          nextLoaded[existingIdx] = { fileName: file.name, parsed: result };
+        } else {
+          nextLoaded.push({ fileName: file.name, parsed: result });
+        }
+      }
 
-      setFileName(file.name);
-      setParsed(result);
+      const merged = mergeIbkrStatements(nextLoaded.map((f) => f.parsed));
+      const hasPositions = merged.positions.length > 0;
+      const isTxOnly =
+        !hasPositions && merged.statementKind === 'transaction_history';
+
+      setLoadedFiles(nextLoaded);
       setParseError(null);
       setMode(hasPositions ? 'holdings_snapshot' : 'trades_ledger');
       setKeepManualHoldings(true);
-      setIncludeTrades(!isTxHistory && result.trades.length > 0);
-      setIncludeDividends(result.dividends.length > 0);
+      setIncludeTrades(!isTxOnly && merged.trades.length > 0);
+      setIncludeDividends(merged.dividends.length > 0);
       setTickerOverrides({});
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Unable to read the selected CSV file.';
+        err instanceof Error ? err.message : 'Unable to read the selected CSV file(s).';
       setParseError(message);
-      setParsed(null);
-      setFileName('');
     }
   };
 
   const resetToUpload = () => {
-    setParsed(null);
+    setLoadedFiles([]);
     setParseError(null);
-    setFileName('');
     setTickerOverrides({});
   };
 
@@ -404,10 +431,10 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
                     htmlFor="input-ibkr-csv"
                     style={{ display: 'block', marginBottom: 4 }}
                   >
-                    Upload IBKR Activity Statement or Transaction History (.csv)
+                    Upload One or More IBKR CSVs (YTD + Transaction History Smart Merge)
                   </label>
                   <p className="field-hint" style={{ margin: 0 }}>
-                    Select a CSV exported from IBKR Client Portal. Holdings, trades, and dividends stay inside your browser vault.
+                    Select your YTD / Daily Activity Statement plus optional Transaction History CSV together. Holdings, trades, and dividends merge safely in your browser vault.
                   </p>
                 </div>
               </div>
@@ -415,6 +442,7 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
                 id="input-ibkr-csv"
                 className="file-input-control"
                 type="file"
+                multiple
                 accept=".csv,text/csv"
                 aria-label="Upload Interactive Brokers CSV statement"
                 onChange={(e) => {
@@ -507,14 +535,40 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
                 <span className={getKindPillClass(parsed.recommendationLevel)}>
                   {formatKindBadge(parsed.statementKind)}
                 </span>
+                {loadedFiles.length > 1 ? (
+                  <span id="ibkr-smart-merge-badge" className="pill pill-pos">
+                    Smart Merge ({loadedFiles.length} CSVs)
+                  </span>
+                ) : null}
                 <span className="pill pill-neutral">{parsed.periodLabel}</span>
                 {parsed.baseCurrency ? (
                   <span className="pill pill-sky">Base: {parsed.baseCurrency}</span>
                 ) : null}
               </div>
               {fileName ? (
-                <div className="field-hint" style={{ margin: 0 }}>
-                  File: {fileName}
+                <div className="bank-file-card-top" style={{ marginTop: 4 }}>
+                  <span className="field-hint" style={{ margin: 0, wordBreak: 'break-word' }}>
+                    Files: {fileName}
+                  </span>
+                  <label
+                    htmlFor="input-ibkr-add-more"
+                    className="btn btn-secondary btn-compact"
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <Upload size={14} aria-hidden="true" />
+                    <span>+ Add CSV (Merge)</span>
+                    <input
+                      id="input-ibkr-add-more"
+                      type="file"
+                      multiple
+                      accept=".csv,text/csv"
+                      className="sr-only-input"
+                      onChange={(e) => {
+                        void handleFileChange(e);
+                      }}
+                      disabled={isApplying}
+                    />
+                  </label>
                 </div>
               ) : null}
             </div>

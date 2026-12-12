@@ -75,6 +75,7 @@ export function salvageCleanData(rawTabs: Record<string, string[][]>): AppDataSt
     importLogs: deduplicateById(parsed.importLogs),
     ...(parsed.settings ? { settings: parsed.settings } : {}),
     ...(parsed.netWorthLog ? { netWorthLog: parsed.netWorthLog } : {}),
+    ...(parsed.priceHistory ? { priceHistory: parsed.priceHistory } : {}),
   };
 }
 

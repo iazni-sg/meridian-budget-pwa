@@ -202,6 +202,20 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           entry.source,
         ]),
       );
+
+    case 'Price_History':
+      return formatCsvRows(
+        headers,
+        Object.values(data.priceHistory ?? {}).map((series) => [
+          series.exchangeTicker,
+          series.currency,
+          series.points.slice(-90).map((p) => `${p.date}:${p.close}`).join(';'),
+          '',
+          '',
+          JSON.stringify(series.manualPoints ?? []),
+          series.lastUpdated ?? '',
+        ]),
+      );
   }
 }
 

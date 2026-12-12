@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: Stage 4 Complete
-LAST_COMPLETED_STAGE: Stage 4
-NEXT_STAGE: Stage 5
-RESUME_FROM: Stage 5 (see docs/EXECUTION_PLAN.md#part-b)
+CURRENT_STAGE: Stage 5 Complete
+LAST_COMPLETED_STAGE: Stage 5
+NEXT_STAGE: Stage 6
+RESUME_FROM: Stage 6 (see docs/EXECUTION_PLAN.md#part-b)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -101,3 +101,13 @@ READONLY_USER_SHEET_ENFORCED: true
   - PII grep audit (`src`, `e2e`, `docs`, `SECURITY.md`): 0 statement/account matches (`PII_CLEAN`).
 - **Next Action:** Execute Stage 5 (Investments toolbar mobile fix, Yahoo Finance 2026 note, IBKR multi-file Smart Auto-Merge + expanded exchange dictionary + closed-ticker filter, Hybrid `Price_History` + `portfolioPerformance.ts` + interactive `PerformanceChart.tsx`).
 
+
+
+---
+
+## Stage 5 — IBKR Smart Merge, Price_History & Interactive Performance Charts
+- Invest toolbar wraps at 390px; IBKR modal accepts multiple files (Smart Merge: authoritative positions, cross-currency dividend dedup, exchange dictionary).
+- Optional hidden `Price_History` tab (GOOGLEFINANCE LET/BYROW formulas + manual log); store `syncPriceHistoryToSheet`, `backfillPriceHistoryWithApi` (Twelve Data / EODHD; API key never persisted); daily price snapshots on checkpoint.
+- `PerformanceChart` (9 ranges, value/P&L/TWR, SGD/USD/GBP, CSPX/CNDX/VWRA/VALU benchmarks, VALU gated to 2026-08-18) on portfolio and ticker modal. Yahoo Finance: disclosure only (no official API).
+- Gate: tsc 0 errors, oxlint 0/0 (62 files), vitest 7 files 93/93, vite build PASS, security:check --strict exit 0, Playwright e2e 12/12 incl. chart interactions, 0 console errors.
+- **Next Action:** Stage 6 retake screenshots + docs sync.

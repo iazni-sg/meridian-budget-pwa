@@ -127,6 +127,38 @@ export interface ImportLogEntry {
   snapshotId: string;
 }
 
+export interface PriceHistoryPoint {
+  date: string; // YYYY-MM-DD
+  close: number;
+}
+
+export interface PriceHistorySeries {
+  exchangeTicker: string;
+  currency: CurrencyCode;
+  points: PriceHistoryPoint[];
+  manualPoints?: PriceHistoryPoint[];
+  lastUpdated?: string;
+}
+
+export type PriceHistoryMap = Record<string, PriceHistorySeries>;
+
+export type PerformanceRange =
+  | '1W'
+  | 'MTD'
+  | '1M'
+  | '3M'
+  | 'YTD'
+  | '1Y'
+  | '2Y'
+  | '5Y'
+  | 'All';
+
+export type PerformanceMetric = 'value' | 'pnl' | 'twr';
+
+export type DisplayCurrency = 'SGD' | 'USD' | 'GBP';
+
+export type BenchmarkId = 'LON:CSPX' | 'LON:CNDX' | 'LON:VWRA' | 'LON:VALU';
+
 export interface AppDataState {
   transactions: Transaction[];
   budgets: BudgetCategory[];
@@ -138,6 +170,7 @@ export interface AppDataState {
   importLogs: ImportLogEntry[];
   settings?: Record<string, string>;
   netWorthLog?: NetWorthSnapshotEntry[];
+  priceHistory?: PriceHistoryMap;
 }
 
 export interface SheetRecord {
