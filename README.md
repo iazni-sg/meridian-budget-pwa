@@ -24,10 +24,11 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
   - Monthly normalized committed total across `Weekly`, `Biweekly`, `Monthly`, `Quarterly`, and `Yearly` schedules.
   - Upcoming due alerts (`Due today`, `Due in Xd`, `Overdue`), pause/resume toggles, and full CRUD.
   - 1-tap **Log & Advance** — records the payment into `Transactions` and advances `NextDueDate` cleanly in UTC, including end-of-month clamping (e.g., `2026-01-31` → `2026-02-28`).
-- **Yahoo Finance-Style Investments:**
-  - SGD portfolio summary (`Total Value`, `Day P&L`, `Total Return`, and `Dividends`).
-  - Live multi-currency FX conversion (`USD` / `SGD`) powered by `GOOGLEFINANCE("CURRENCY:USDSGD")` in Google Sheets (with deterministic offline fallback in Demo Mode).
-  - 30-day SVG sparklines per holding (`NYSE:VOO`, `NASDAQ:NVDA`, `SGX:D05`, `SGX:ES3`, plus any custom `EXCHANGE:TICKER`).
+- **Yahoo Finance-Style Investments + IBKR CSV Importer:**
+  - SGD portfolio summary (`Total Value`, `Day P&L`, `Total Return`, and `Dividends`) across 6 currencies (`SGD`, `USD`, `GBP`, `HKD`, `EUR`, `CNH`).
+  - Live multi-currency FX conversion powered by `GOOGLEFINANCE("CURRENCY:...")` in Google Sheets (with deterministic offline fallback in Demo Mode and automatic `CNH` → `CNY` lookup).
+  - Built-in **IBKR CSV Importer** supporting Activity Statements (**YTD** recommended, **Daily**, **Monthly**, **Annual**) and custom-date **Transaction History** dividend backfills, translating exchanges (`LSEETF` → `LON:`, `SEHK` → `HKG:`, `BATS:`, `NASDAQ:`, `NYSE:`), discarding PII, deduplicating dividends, and creating an automatic `Pre-IBKR Import` restore snapshot.
+  - 30-day SVG sparklines per holding (`NYSE:VOO`, `NASDAQ:NVDA`, `SGX:D05`, `SGX:ES3`, `LON:CSPX`, plus any custom `EXCHANGE:TICKER`).
   - Tap-a-ticker detail modal featuring a **52-Week Range Bar**, `P/E Ratio`, `Market Cap`, FX rate, weighted-average cost basis, trade history, and full `BUY` / `SELL` / `DIVIDEND` ledger CRUD.
 - **Sheets Vault, Sheet Doctor & Version Control:**
   - Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) to switch workbooks, plus a **Saved Sheet Switcher** for jumping between spreadsheets.
@@ -53,7 +54,7 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 | Cryptography | **Web Crypto API** | Native `crypto.subtle` PBKDF2-HMAC-SHA256 + AES-256-GCM (`src/security/crypto.ts`) |
 | PWA & Offline | **`vite-plugin-pwa`** | Auto-update Service Worker (`clientsClaim`, `skipWaiting`), `standalone` manifest, Workbox `NetworkOnly` for Google APIs |
 | Cloud Backend | **Google Sheets REST API v4 + GIS** | Client-side Google Identity Services OAuth (`https://www.googleapis.com/auth/spreadsheets`) |
-| Quality Tooling | **Vitest 5**, **Oxlint**, **Playwright** | 60 unit tests, zero-warning lint, 10-scenario mobile & desktop E2E suite |
+| Quality Tooling | **Vitest 5**, **Oxlint**, **Playwright** | Comprehensive unit suite, zero-warning lint, automated mobile & desktop E2E scenarios |
 
 ### Repository Layout
 
@@ -61,14 +62,15 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 meridian-budget-pwa/
 ├── .github/workflows/deploy.yml   # Automated GitHub Pages build, test & deploy pipeline
 ├── docs/
+│   ├── IBKR_IMPORT_GUIDE.md       # Beginner step-by-step IBKR CSV download, format choice & upload guide
 │   ├── QA_REPORT.md               # Full verification matrix, E2E checks & defect triage log
 │   └── SHEETS_SCHEMA.md           # Exact 6-tab Google Sheets schema & formulas
-├── e2e/run_qa.py                  # Playwright automated 10-scenario mobile & desktop E2E suite
+├── e2e/run_qa.py                  # Playwright automated mobile & desktop E2E suite
 ├── public/                        # Favicon & iOS/Android PWA icons (180, 192, 512)
 ├── src/
-│   ├── components/                # UI tabs, modals, PIN lock screen & sparklines
+│   ├── components/                # UI tabs, modals, IBKR importer, PIN lock screen & sparklines
 │   ├── security/                  # AES-GCM crypto, PIN lock, sanitization & URL/input validation
-│   ├── services/                  # Google OAuth, Sheets API v4, Sheet Doctor, snapshots & CSV export
+│   ├── services/                  # Google OAuth, Sheets API v4, IBKR CSV parser, Sheet Doctor & snapshots
 │   ├── store/financeStore.tsx     # Application state, persistence queue & sync orchestration
 │   ├── styles/                    # Obsidian/emerald Vanilla CSS design system
 │   ├── types/finance.ts           # Core TypeScript domain types
@@ -99,7 +101,7 @@ npm run lint
 # 4. Build production PWA bundle into dist/
 npm run build
 
-# 5. Run the 10-scenario Playwright E2E suite against the built preview
+# 5. Run the Playwright E2E suite against the built preview
 #    (In terminal 1): npx vite preview --host 127.0.0.1 --port 4173
 #    (In terminal 2): python3 e2e/run_qa.py
 ```
@@ -109,6 +111,7 @@ npm run build
 ## Documentation
 
 - [SETUP.md](./SETUP.md) — Beginner-friendly step-by-step guide to push to GitHub, deploy for \$0, configure Google Cloud OAuth, and install Meridian on your iPhone
+- [docs/IBKR_IMPORT_GUIDE.md](./docs/IBKR_IMPORT_GUIDE.md) — Non-technical guide explaining which IBKR CSV statement to download (**YTD** vs Daily vs Transaction History), how to import holdings, and privacy protections
 - [SECURITY.md](./SECURITY.md) — Threat model, OWASP defenses, CSP/HTTP headers, AES-256-GCM vault cryptography, and dependency audit
 - [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact 6-tab Google Sheets column tables, input-only sync ranges, and `GOOGLEFINANCE` / `SUMIFS` formulas
 - [docs/QA_REPORT.md](./docs/QA_REPORT.md) — Build, lint, unit test, audit, Playwright E2E, and visual mobile QA report with defect triage

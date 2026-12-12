@@ -63,11 +63,11 @@ Every Meridian spreadsheet contains **6 required tabs**, each with row 1 frozen 
 | `A` | `ID` | String (unique) | e.g., `inv-01` |
 | `B` | `Date` | `YYYY-MM-DD` | Trade or dividend date |
 | `C` | `Action` | `BUY` \| `SELL` \| `DIVIDEND` | Ledger action |
-| `D` | `ExchangeTicker` | `EXCHANGE:TICKER` | **Mandatory format** (e.g., `NASDAQ:NVDA`, `NYSE:VOO`, `SGX:D05`) |
-| `E` | `Shares` | Number (`> 0`) | Share quantity (`1` for lump-sum dividends) |
+| `D` | `ExchangeTicker` | `EXCHANGE:TICKER` | **Mandatory format** (e.g., `NASDAQ:NVDA`, `NYSE:VOO`, `SGX:D05`, `LON:CSPX`, `HKG:0700`) |
+| `E` | `Shares` | Number (`>= 0`) | Share quantity (`> 0` for `BUY`/`SELL`, `0` or `1` for `DIVIDEND`) |
 | `F` | `PricePerShare` | Number (`>= 0`) | Native currency price (or dividend amount) |
 | `G` | `Fee` | Number (`>= 0`) | Brokerage/clearing fee in native currency (default `0`) |
-| `H` | `Currency` | `SGD` \| `USD` | Native trade currency |
+| `H` | `Currency` | `SGD` \| `USD` \| `GBP` \| `HKD` \| `EUR` \| `CNH` | Native trade or dividend currency (`CNY` normalizes to `CNH`) |
 | `I` | `Note` | String (optional) | Trade notes |
 
 ### 5. `Holdings` (`A1:Q` — 100% Formula-Driven, Rows `2..41`)
@@ -76,7 +76,7 @@ Every Meridian spreadsheet contains **6 required tabs**, each with row 1 frozen 
 | --- | --- | --- |
 | `A` | `ExchangeTicker` | `UNIQUE(FILTER(...))` spilling distinct tickers from `Investment_Txns!D2:D` |
 | `B` | `Name` | `GOOGLEFINANCE(A{r}, "name")` |
-| `C` | `Currency` | First matching currency from `Investment_Txns!H2:H` (fallback `USD`) |
+| `C` | `Currency` | First matching non-`DIVIDEND` (`BUY`/`SELL`) currency from `Investment_Txns!H2:H`, falling back to any row (`USD` default) |
 | `D` | `Shares` | Net shares (`BUY` minus `SELL` via `SUMIFS`) |
 | `E` | `AvgCost` | Weighted average cost per share including `BUY` fees |
 | `F` | `LivePrice` | `GOOGLEFINANCE(A{r}, "price")` |
@@ -86,7 +86,7 @@ Every Meridian spreadsheet contains **6 required tabs**, each with row 1 frozen 
 | `J` | `Low52` | `GOOGLEFINANCE(A{r}, "low52")` |
 | `K` | `PE` | `GOOGLEFINANCE(A{r}, "pe")` |
 | `L` | `MarketCap` | `GOOGLEFINANCE(A{r}, "marketcap")` |
-| `M` | `FX_to_SGD` | `1` for `SGD`, or `GOOGLEFINANCE("CURRENCY:"&C{r}&"SGD")` |
+| `M` | `FX_to_SGD` | `1` for `SGD`, or `GOOGLEFINANCE("CURRENCY:"&IF(C{r}="CNH","CNY",C{r})&"SGD")` |
 | `N` | `MarketValue_SGD` | `D{r} * F{r} * M{r}` |
 | `O` | `TotalGain_SGD` | `(F{r} - E{r}) * D{r} * M{r}` |
 | `P` | `Dividends_Native` | `SUMIFS` of `DIVIDEND` payouts in native currency |

@@ -47,7 +47,7 @@ def main() -> int:
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
         # Scenario 1: Initial Load (390x844 iPhone 15 Pro viewport)
-        print("1/10 Verifying initial load, starter Singapore categories, and mobile layout...")
+        print("1/11 Verifying initial load, starter Singapore categories, and mobile layout...")
         page.goto(BASE_URL, wait_until="networkidle")
         page.get_by_text("Budget Overview").wait_for(state="visible")
         assert page.get_by_text("HDB / Rent").is_visible()
@@ -69,7 +69,7 @@ def main() -> int:
             )
 
         # Scenario 2: Stealth Mode toggle
-        print("2/10 Verifying Stealth Mode privacy blur...")
+        print("2/11 Verifying Stealth Mode privacy blur...")
         page.locator("#btn-stealth-toggle").click()
         assert page.locator(".app-shell.stealth-active").count() == 1
         blur_filter = page.evaluate(
@@ -80,7 +80,7 @@ def main() -> int:
         assert page.locator(".app-shell.stealth-active").count() == 0
 
         # Scenario 3: Custom Category creation
-        print("3/10 Verifying custom budget category creation...")
+        print("3/11 Verifying custom budget category creation...")
         page.locator("#btn-add-category").click()
         page.locator("#input-cat-name").fill("Gym Membership")
         page.locator("#select-cat-bucket").select_option("Wants")
@@ -91,7 +91,7 @@ def main() -> int:
         )
 
         # Scenario 4: Quick-Add + Activity Search/Filter + Duplicate + Split + Month Picker
-        print("4/10 Verifying Quick-Add, Activity search padding, Split, Duplicate & Month Picker...")
+        print("4/11 Verifying Quick-Add, Activity search padding, Split, Duplicate & Month Picker...")
         page.locator("#fab-quick-add").click()
         page.locator("#btn-txn-type-Expense").click()
         page.locator("#input-txn-amount").fill("45.50")
@@ -145,7 +145,7 @@ def main() -> int:
         page.get_by_text("December 2026").wait_for(state="visible")
 
         # Scenario 5: Recurring Tab + Log & Advance
-        print("5/10 Verifying Recurring schedule add & 1-tap Log & Advance...")
+        print("5/11 Verifying Recurring schedule add & 1-tap Log & Advance...")
         page.locator("#nav-recurring").click()
         assert_no_overflow(page, "Recurring mobile")
         page.locator("#btn-add-recurring").click()
@@ -162,7 +162,7 @@ def main() -> int:
         rec_card.get_by_text("Next due: 2027-01-12").wait_for(state="visible")
 
         # Scenario 6: Investments Tab (Yahoo Finance Style) & Ticker Detail Modal
-        print("6/10 Verifying Yahoo Finance Investments tab, Sparklines, Detail Modal & BUY trade...")
+        print("6/11 Verifying Yahoo Finance Investments tab, Sparklines, Detail Modal & BUY trade...")
         page.locator("#nav-investments").click()
         assert_no_overflow(page, "Investments mobile")
         assert page.locator("svg.sparkline-svg").count() >= 4
@@ -186,7 +186,7 @@ def main() -> int:
         page.locator("#holding-row-NASDAQ-AAPL").wait_for(state="visible")
 
         # Scenario 7: Net Worth Accounts CRUD
-        print("7/10 Verifying Net Worth Accounts CRUD...")
+        print("7/11 Verifying Net Worth Accounts CRUD...")
         page.locator("#nav-overview").click()
         initial_nw = parse_sgd(page.locator(".networth-hero-amount").inner_text())
         page.locator("#btn-manage-accounts").click()
@@ -202,7 +202,7 @@ def main() -> int:
         )
 
         # Scenario 8: Sheets Vault (URL validation, Sheet Doctor Clone, Snapshots, Export)
-        print("8/10 Verifying Sheets Vault, URL guard, Sheet Doctor Clone, Snapshots & Exports...")
+        print("8/11 Verifying Sheets Vault, URL guard, Sheet Doctor Clone, Snapshots & Exports...")
         page.locator("#nav-sheets").click()
         assert_no_overflow(page, "Sheets Vault mobile")
 
@@ -256,7 +256,7 @@ def main() -> int:
         page.locator("#btn-export-csv").click()
 
         # Scenario 9: Security PIN Lock & AES-256-GCM Encryption Verification
-        print("9/10 Verifying AES-256-GCM PIN Lock & Zero Plaintext Leak in localStorage...")
+        print("9/11 Verifying AES-256-GCM PIN Lock & Zero Plaintext Leak in localStorage...")
         page.locator("#input-setup-pin").fill("2468")
         page.locator("#btn-enable-pin").click()
         page.get_by_text("AES-256-GCM Vault Active").wait_for(state="visible")
@@ -283,7 +283,7 @@ def main() -> int:
         page.locator("#pin-lock-screen").wait_for(state="hidden")
 
         # Scenario 10: PWA Manifest + iPad & MacBook Responsive Fullscreen Resize Checks
-        print("10/10 Verifying PWA Manifest & iPad (820x1180) + MacBook (1440x900) Fullscreen Resize...")
+        print("10/11 Verifying PWA Manifest & iPad (820x1180) + MacBook (1440x900) Fullscreen Resize...")
         with urllib.request.urlopen(f"{BASE_URL}/manifest.webmanifest") as resp:
             assert resp.status == 200
             manifest = json.loads(resp.read().decode("utf-8"))
@@ -339,12 +339,68 @@ def main() -> int:
         assert 1140 <= restored_w <= 1200, f"Expected restored Auto width ~1180px, got {restored_w}"
         assert_no_overflow(page, "MacBook Sheets Vault Auto")
 
+        # Scenario 11: IBKR CSV Importer (Synthetic YTD Activity Statement + Responsive Checks + Snapshot)
+        print("11/11 Verifying IBKR CSV Importer (YTD Preview, Exchange Mapping, Snapshot & Overflow)...")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#nav-investments").click()
+        page.locator("#btn-import-ibkr").click()
+        page.locator("#modal-ibkr-import").wait_for(state="visible")
+        assert_no_overflow(page, "IBKR Modal Upload Mobile")
+
+        synthetic_ibkr_csv = (
+            "Statement,Header,Field Name,Field Value\n"
+            "Statement,Data,Title,Activity Statement\n"
+            'Statement,Data,Period,"January 1, 2026 - December 10, 2026"\n'
+            "Account Information,Header,Field Name,Field Value\n"
+            "Account Information,Data,Account,U0000000\n"
+            "Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Code\n"
+            "Open Positions,Data,Summary,Stocks,USD,CSPX,5,1,600,3000,740,3700,700,\n"
+            "Open Positions,Data,Summary,Stocks,HKD,700,100,1,380,38000,410,41000,3000,\n"
+            "Dividends,Header,Currency,Date,Description,Amount\n"
+            "Dividends,Data,USD,2026-06-15,CSPX(IE00B5BMR087) Cash Dividend USD 0.50 per Share,25.00\n"
+            "Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,Security ID,Underlying,Listing Exch,Multiplier,Type,Code\n"
+            "Financial Instrument Information,Data,Stocks,CSPX,ISHARES CORE S&P 500 UCITS,111,IE00B5BMR087,,LSEETF,1,ETF,\n"
+            "Financial Instrument Information,Data,Stocks,700,TENCENT HOLDINGS LTD,222,KYG875721634,,SEHK,1,COMMON,\n"
+        )
+        page.locator("#input-ibkr-csv").set_input_files(
+            {
+                "name": "synthetic_ytd.csv",
+                "mimeType": "text/csv",
+                "buffer": synthetic_ibkr_csv.encode("utf-8"),
+            }
+        )
+        page.locator("#modal-ibkr-import").get_by_text("YTD STATEMENT").wait_for(
+            state="visible"
+        )
+        assert page.locator("#input-ibkr-ticker-0").input_value() == "LON:CSPX"
+        assert page.locator("#input-ibkr-ticker-1").input_value() == "HKG:0700"
+        assert_no_overflow(page, "IBKR Modal Preview Mobile 390px")
+
+        page.set_viewport_size({"width": 820, "height": 1180})
+        page.wait_for_timeout(150)
+        assert_no_overflow(page, "IBKR Modal Preview iPad 820px")
+
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(150)
+        assert_no_overflow(page, "IBKR Modal Preview MacBook 1440px")
+
+        page.locator("#btn-confirm-ibkr-import").click()
+        page.locator("#modal-ibkr-import").wait_for(state="hidden")
+
+        page.locator("#holding-row-LON-CSPX").wait_for(state="visible")
+        page.locator("#holding-row-HKG-0700").wait_for(state="visible")
+
+        page.locator("#nav-sheets").click()
+        page.locator(".snapshot-label", has_text="Pre-IBKR Import").first.wait_for(
+            state="visible"
+        )
+
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 
         browser.close()
 
-    print("ALL 10 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)")
+    print("ALL 11 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)")
     return 0
 
 

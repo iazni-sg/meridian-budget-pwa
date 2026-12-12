@@ -49,7 +49,22 @@ const ACTION_ORDER: Record<InvestmentAction, number> = {
   DIVIDEND: 2,
 };
 
-const DEFAULT_USD_TO_SGD = 1.34;
+export const DEFAULT_FX_TO_SGD: Record<CurrencyCode, number> = {
+  SGD: 1,
+  USD: 1.34,
+  GBP: 1.7,
+  HKD: 0.172,
+  EUR: 1.45,
+  CNH: 0.185,
+};
+const CURRENCY_PREFIX: Record<CurrencyCode, string> = {
+  SGD: 'S$',
+  USD: '$',
+  GBP: '£',
+  HKD: 'HK$',
+  EUR: '€',
+  CNH: 'CN¥',
+};
 const SHARE_EPSILON = 1e-8;
 
 function normalizeCategoryKey(category: string): string {
@@ -290,22 +305,26 @@ export function computeHoldingsFromLedger(
     let netShares = 0;
     let totalCostNative = 0;
     let dividendsNative = 0;
+    let dividendsSgd = 0;
     let lastTradePrice = 0;
-    let lastCurrency: CurrencyCode = 'SGD';
+    let lastTradeCurrency: CurrencyCode | null = null;
+    let fallbackCurrency: CurrencyCode = 'SGD';
 
     for (const txn of sorted) {
-      lastCurrency = txn.currency;
+      fallbackCurrency = txn.currency;
       const shares = Number.isFinite(txn.shares) ? txn.shares : 0;
       const price = Number.isFinite(txn.pricePerShare) ? txn.pricePerShare : 0;
       const fee = Number.isFinite(txn.fee) ? txn.fee : 0;
 
       if (txn.action === 'BUY') {
+        lastTradeCurrency = txn.currency;
         if (price > 0) lastTradePrice = price;
         if (shares > 0) {
           netShares += shares;
           totalCostNative += shares * price + fee;
         }
       } else if (txn.action === 'SELL') {
+        lastTradeCurrency = txn.currency;
         if (price > 0) lastTradePrice = price;
         if (netShares > 0 && shares > 0) {
           const avgCostBeforeSell = totalCostNative / netShares;
@@ -319,20 +338,27 @@ export function computeHoldingsFromLedger(
         }
       } else if (txn.action === 'DIVIDEND') {
         const gross = shares > 0 ? shares * price : price;
-        dividendsNative += Math.max(0, gross - fee);
+        const netDiv = Math.max(0, gross - fee);
+        dividendsNative += netDiv;
+        const divMeta = metaByTicker.get(tickerKey);
+        const divFx =
+          divMeta &&
+          divMeta.currency === txn.currency &&
+          Number.isFinite(divMeta.fxToSgd) &&
+          divMeta.fxToSgd > 0
+            ? divMeta.fxToSgd
+            : DEFAULT_FX_TO_SGD[txn.currency] ?? 1.34;
+        dividendsSgd += netDiv * divFx;
       }
     }
 
     const meta = metaByTicker.get(tickerKey);
-    const currency: CurrencyCode = meta?.currency ?? lastCurrency;
+    const currency: CurrencyCode = meta?.currency ?? lastTradeCurrency ?? fallbackCurrency;
     const fxToSgd =
       meta && Number.isFinite(meta.fxToSgd) && meta.fxToSgd > 0
         ? meta.fxToSgd
-        : currency === 'SGD'
-          ? 1
-          : DEFAULT_USD_TO_SGD;
+        : DEFAULT_FX_TO_SGD[currency] ?? 1.34;
 
-    const dividendsSgd = dividendsNative * fxToSgd;
     totalDividendsSgd += dividendsSgd;
 
     const cleanShares = netShares < SHARE_EPSILON ? 0 : netShares;
@@ -540,7 +566,7 @@ export function formatCurrency(
   const normalized = Math.abs(safeAmount) < 1e-9 ? 0 : safeAmount;
   const sign =
     normalized < 0 ? '-' : options?.signed && normalized > 0 ? '+' : '';
-  const prefix = currency === 'USD' ? '$' : 'S$';
+  const prefix = CURRENCY_PREFIX[currency] ?? 'S$';
   const absVal = Math.abs(normalized);
 
   if (options?.compact) {

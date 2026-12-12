@@ -145,6 +145,19 @@ Meridian runs 100% in your browser and talks directly to your own Google Sheet u
 
 ---
 
+## Step 6 (Optional): Import Holdings from Interactive Brokers (IBKR)
+
+If you invest with **Interactive Brokers**, you do not need to enter every position by hand:
+
+1. Log into **IBKR Client Portal** → **Performance & Reports** → **Statements** → **Activity**.
+2. Choose **Year to Date (YTD)** as the period *(recommended best all-in-one file)* and download the **CSV**.
+3. Open Meridian → **Invest** tab → tap **Import IBKR** and upload that `.csv` file.
+4. Review the translated `GOOGLEFINANCE` tickers (such as `LON:...`, `NASDAQ:...`, `HKG:...`), tap **Confirm Import**, and tap **Sync** in Meridian's top header bar.
+
+For full beginner guidance comparing YTD, Daily, Monthly, Annual, and Transaction History CSVs (plus privacy & duplicate safeguards), read [`docs/IBKR_IMPORT_GUIDE.md`](./docs/IBKR_IMPORT_GUIDE.md).
+
+---
+
 ## Troubleshooting & Quick Tips
 
 - **`origin_mismatch` error during Google sign-in:** Double-check **Authorized JavaScript origins** in Google Cloud Console. It must be `https://iazni-sg.github.io` with **no** trailing slash `/` and **no** `/meridian-budget-pwa/` subpath. Wait 1–2 minutes after saving changes in Google Cloud Console before retrying.

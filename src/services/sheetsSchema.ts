@@ -170,7 +170,7 @@ export function buildHoldingsFormulaRows(maxRows = 40): (string | number)[][] {
         ? '=IFERROR(UNIQUE(FILTER(Investment_Txns!D2:D, Investment_Txns!D2:D<>"")), "")'
         : '',
       `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"name"),A${r}))`,
-      `=IF(A${r}="","",IFERROR(INDEX(FILTER(Investment_Txns!$H$2:$H, Investment_Txns!$D$2:$D=A${r}),1),"USD"))`,
+      `=IF(A${r}="","",IFERROR(INDEX(FILTER(Investment_Txns!$H$2:$H, Investment_Txns!$D$2:$D=A${r}, Investment_Txns!$C$2:$C<>"DIVIDEND"),1),IFERROR(INDEX(FILTER(Investment_Txns!$H$2:$H, Investment_Txns!$D$2:$D=A${r}),1),"USD")))`,
       `=IF(A${r}="","",SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"BUY")-SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"SELL"))`,
       `=IF(A${r}="","",IFERROR((SUMPRODUCT((Investment_Txns!$D$2:$D=A${r})*(Investment_Txns!$C$2:$C="BUY"),Investment_Txns!$E$2:$E,Investment_Txns!$F$2:$F)+SUMIFS(Investment_Txns!$G$2:$G,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"BUY"))/SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"BUY"),0))`,
       `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"price"),0))`,
@@ -180,7 +180,7 @@ export function buildHoldingsFormulaRows(maxRows = 40): (string | number)[][] {
       `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"low52"),0))`,
       `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"pe"),""))`,
       `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"marketcap"),""))`,
-      `=IF(A${r}="","",IF(C${r}="SGD",1,IFERROR(GOOGLEFINANCE("CURRENCY:"&C${r}&"SGD"),"")))`,
+      `=IF(A${r}="","",IF(C${r}="SGD",1,IFERROR(GOOGLEFINANCE("CURRENCY:"&IF(C${r}="CNH","CNY",C${r})&"SGD"),"")))`,
       `=IF(A${r}="","",IFERROR(D${r}*F${r}*M${r},0))`,
       `=IF(A${r}="","",IFERROR((F${r}-E${r})*D${r}*M${r},0))`,
       `=IF(A${r}="","",SUMIFS(Investment_Txns!$F$2:$F,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"DIVIDEND"))`,
@@ -204,7 +204,10 @@ export function parseNumberCell(value: unknown): number {
   }
   const raw = String(value ?? '').trim();
   if (!raw || isFormulaErrorCell(raw)) return Number.NaN;
-  const cleaned = raw.replace(/^(S\$|US\$|\$|SGD\s*|USD\s*)/i, '').replace(/,/g, '').trim();
+  const cleaned = raw
+    .replace(/^(S\$|US\$|HK\$|CN¥|£|€|\$|(?:SGD|USD|GBP|HKD|EUR|CNH|CNY)\s*)/i, '')
+    .replace(/,/g, '')
+    .trim();
   if (!cleaned) return Number.NaN;
   const parsed = Number(cleaned);
   return Number.isFinite(parsed) ? parsed : Number.NaN;
@@ -253,6 +256,10 @@ export function normalizeCurrencyCode(value: string): CurrencyCode | null {
   const normalized = value.trim().toUpperCase();
   if (normalized === 'SGD') return 'SGD';
   if (normalized === 'USD') return 'USD';
+  if (normalized === 'GBP') return 'GBP';
+  if (normalized === 'HKD') return 'HKD';
+  if (normalized === 'EUR') return 'EUR';
+  if (normalized === 'CNH' || normalized === 'CNY') return 'CNH';
   return null;
 }
 

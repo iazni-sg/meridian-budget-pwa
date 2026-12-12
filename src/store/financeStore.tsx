@@ -31,6 +31,7 @@ import {
   signInWithGoogle,
   signOutGoogle as revokeGoogleSession,
 } from '../services/googleAuth';
+import { buildIbkrImportPlan } from '../services/ibkrParser';
 import {
   cloneCleanToNewSheet,
   diagnoseWorkbook,
@@ -60,6 +61,8 @@ import type {
   AccountItem,
   AppDataState,
   BudgetCategory,
+  IbkrImportApplyInput,
+  IbkrImportSummary,
   InvestmentTxn,
   LayoutMode,
   MonthlySummary,
@@ -172,6 +175,7 @@ export interface FinanceContextValue {
     patch: Partial<Omit<InvestmentTxn, 'id'>>,
   ) => void;
   deleteInvestmentTxn: (id: string) => void;
+  importIbkrStatement: (input: IbkrImportApplyInput) => Promise<IbkrImportSummary>;
 
   // Accounts CRUD
   addAccount: (input: Omit<AccountItem, 'id'>) => AccountItem;
@@ -925,6 +929,73 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       markLocalEdit();
     },
     [markLocalEdit],
+  );
+
+  const importIbkrStatement = useCallback(
+    async (input: IbkrImportApplyInput): Promise<IbkrImportSummary> => {
+      const plan = buildIbkrImportPlan(
+        data.investmentTxns,
+        data.holdingsMeta,
+        input,
+      );
+
+      const sheetTitle =
+        activeSheet?.title ??
+        (mode === 'demo' ? 'Demo Workbook' : 'Meridian Workbook');
+      const snapRecord = createSnapshotRecord(
+        data,
+        'Pre-IBKR Import',
+        'manual',
+        sheetTitle,
+      );
+      const nextSnapshots = [snapRecord, ...snapshots].slice(0, MAX_SNAPSHOTS);
+      setSnapshots(nextSnapshots);
+      await persistSnapshotList(nextSnapshots);
+
+      setData((prev) => ({
+        ...prev,
+        investmentTxns: plan.nextInvestmentTxns,
+        holdingsMeta: plan.nextHoldingsMeta,
+      }));
+      setHealthReport(null);
+      doctorRawTabsRef.current = null;
+      markLocalEdit(
+        `IBKR import (${input.parsed.statementKind.toUpperCase()}): ${plan.importedCount} rows`,
+      );
+
+      const summaryParts: string[] = [];
+      if (plan.holdingsUpdated > 0) {
+        summaryParts.push(
+          `${plan.holdingsUpdated} ${input.mode === 'holdings_snapshot' ? 'holdings' : 'trades'}`,
+        );
+      }
+      if (plan.dividendsAdded > 0) {
+        summaryParts.push(`${plan.dividendsAdded} dividends`);
+      }
+      if (plan.skippedDuplicates > 0) {
+        summaryParts.push(`${plan.skippedDuplicates} duplicates skipped`);
+      }
+      const detail =
+        summaryParts.length > 0 ? summaryParts.join(', ') : 'no new rows';
+      pushToast('success', `IBKR import complete: ${detail}.`);
+
+      return {
+        importedCount: plan.importedCount,
+        skippedDuplicates: plan.skippedDuplicates,
+        holdingsUpdated: plan.holdingsUpdated,
+        dividendsAdded: plan.dividendsAdded,
+        snapshotId: snapRecord.id,
+      };
+    },
+    [
+      activeSheet?.title,
+      mode,
+      data,
+      snapshots,
+      persistSnapshotList,
+      markLocalEdit,
+      pushToast,
+    ],
   );
 
   // Accounts CRUD
@@ -1907,6 +1978,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addInvestmentTxn,
       updateInvestmentTxn,
       deleteInvestmentTxn,
+      importIbkrStatement,
       addAccount,
       updateAccount,
       deleteAccount,
@@ -1977,6 +2049,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addInvestmentTxn,
       updateInvestmentTxn,
       deleteInvestmentTxn,
+      importIbkrStatement,
       addAccount,
       updateAccount,
       deleteAccount,

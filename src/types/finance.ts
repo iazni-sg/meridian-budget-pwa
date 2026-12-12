@@ -7,7 +7,7 @@ export type RecurringFrequency =
   | 'Quarterly'
   | 'Yearly';
 export type InvestmentAction = 'BUY' | 'SELL' | 'DIVIDEND';
-export type CurrencyCode = 'SGD' | 'USD';
+export type CurrencyCode = 'SGD' | 'USD' | 'GBP' | 'HKD' | 'EUR' | 'CNH';
 export type AccountKind = 'Cash' | 'Savings' | 'Debt' | 'CreditCard';
 
 export type NavTab = 'overview' | 'activity' | 'recurring' | 'investments' | 'sheets';
@@ -234,3 +234,88 @@ export interface NetWorthSummary {
   liabilitiesSgd: number;
   netWorthSgd: number;
 }
+
+export type IbkrStatementKind =
+  | 'ytd'
+  | 'daily'
+  | 'monthly'
+  | 'annual'
+  | 'transaction_history'
+  | 'custom'
+  | 'unknown';
+
+export type IbkrImportMode = 'holdings_snapshot' | 'trades_ledger';
+export type IbkrReplaceScope = 'replace_all' | 'replace_ibkr_only';
+
+export interface IbkrParsedPosition {
+  symbol: string;
+  exchangeTicker: string;
+  listingExchange: string;
+  name: string;
+  currency: CurrencyCode;
+  quantity: number;
+  costPriceNative: number;
+  costBasisNative: number;
+  closePriceNative: number;
+  marketValueNative: number;
+  unrealizedPnlNative: number;
+  needsExchangeReview: boolean;
+}
+
+export interface IbkrParsedTrade {
+  date: string; // YYYY-MM-DD
+  action: 'BUY' | 'SELL';
+  symbol: string;
+  exchangeTicker: string;
+  shares: number;
+  pricePerShare: number;
+  fee: number;
+  currency: CurrencyCode;
+  note: string;
+  needsExchangeReview?: boolean;
+}
+
+export interface IbkrParsedDividend {
+  date: string; // YYYY-MM-DD
+  symbol: string;
+  exchangeTicker: string;
+  amount: number;
+  currency: CurrencyCode;
+  note: string;
+  needsExchangeReview?: boolean;
+}
+
+export interface IbkrParseResult {
+  statementTitle: string;
+  baseCurrency?: CurrencyCode;
+  periodLabel: string;
+  startDate: string | null;
+  endDate: string | null;
+  statementKind: IbkrStatementKind;
+  recommendationLevel: 'recommended' | 'caution' | 'warning';
+  recommendationText: string;
+  positions: IbkrParsedPosition[];
+  trades: IbkrParsedTrade[];
+  dividends: IbkrParsedDividend[];
+  skippedForexCount: number;
+  skippedUnsupportedCount: number;
+  warnings: string[];
+}
+
+export interface IbkrImportApplyInput {
+  parsed: IbkrParseResult;
+  mode: IbkrImportMode;
+  replaceScope: IbkrReplaceScope;
+  includeTrades?: boolean;
+  includeDividends: boolean;
+  tickerOverrides?: Record<string, string>;
+}
+
+export interface IbkrImportSummary {
+  importedCount: number;
+  skippedDuplicates: number;
+  holdingsUpdated: number;
+  dividendsAdded: number;
+  snapshotId: string;
+}
+

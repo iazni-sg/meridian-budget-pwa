@@ -18,9 +18,11 @@ import {
   Stethoscope,
   Trash2,
   Unlock,
+  Upload,
 } from 'lucide-react';
 import { useFinance } from '../store/financeStore';
 import type { LayoutMode } from '../types/finance';
+import { IbkrImportModal } from './IbkrImportModal';
 import { SheetDoctorModal } from './SheetDoctorModal';
 import '../styles/wealth.css';
 
@@ -78,6 +80,7 @@ export function SheetsVaultTab() {
     'starter',
   );
   const [doctorModalOpen, setDoctorModalOpen] = useState(false);
+  const [ibkrModalOpen, setIbkrModalOpen] = useState(false);
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [setupPinInput, setSetupPinInput] = useState('');
   const [autoLockMins, setAutoLockMins] = useState(5);
@@ -638,6 +641,16 @@ export function SheetsVaultTab() {
               <Download size={16} aria-hidden="true" />
               <span>Export All CSVs</span>
             </button>
+            <button
+              type="button"
+              id="btn-vault-import-ibkr"
+              className="btn btn-secondary btn-compact"
+              aria-label="Import Interactive Brokers CSV statement"
+              onClick={() => setIbkrModalOpen(true)}
+            >
+              <Upload size={16} aria-hidden="true" />
+              <span>Import IBKR CSV</span>
+            </button>
           </div>
 
           <div className="file-import-row">
@@ -947,6 +960,11 @@ export function SheetsVaultTab() {
       <SheetDoctorModal
         isOpen={doctorModalOpen}
         onClose={() => setDoctorModalOpen(false)}
+      />
+
+      <IbkrImportModal
+        isOpen={ibkrModalOpen}
+        onClose={() => setIbkrModalOpen(false)}
       />
     </section>
   );

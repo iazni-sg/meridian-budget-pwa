@@ -1,0 +1,675 @@
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileSpreadsheet,
+  Info,
+  ShieldCheck,
+  Upload,
+  X,
+} from 'lucide-react';
+import { validateExchangeTicker } from '../security/validation';
+import { parseIbkrActivityCsv } from '../services/ibkrParser';
+import { useFinance } from '../store/financeStore';
+import type {
+  CurrencyCode,
+  IbkrImportMode,
+  IbkrParseResult,
+  IbkrStatementKind,
+} from '../types/finance';
+import { formatCurrency } from '../utils/calculations';
+import '../styles/wealth.css';
+
+export interface IbkrImportModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+interface PreviewTickerRow {
+  symbol: string;
+  defaultTicker: string;
+  subtitle: string;
+  currency: CurrencyCode;
+  summaryText: string;
+  needsReview: boolean;
+}
+
+function formatKindBadge(kind: IbkrStatementKind): string {
+  switch (kind) {
+    case 'ytd':
+      return 'YTD STATEMENT';
+    case 'daily':
+      return 'DAILY STATEMENT';
+    case 'monthly':
+      return 'MONTHLY STATEMENT';
+    case 'annual':
+      return 'ANNUAL STATEMENT';
+    case 'transaction_history':
+      return 'TRANSACTION HISTORY';
+    case 'custom':
+      return 'CUSTOM PERIOD';
+    case 'unknown':
+      return 'IBKR CSV';
+  }
+}
+
+function getKindPillClass(level: IbkrParseResult['recommendationLevel']): string {
+  switch (level) {
+    case 'recommended':
+      return 'pill pill-pos';
+    case 'caution':
+      return 'pill pill-warn';
+    case 'warning':
+      return 'pill pill-neg';
+  }
+}
+
+function formatQtyCompact(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return Number(value.toFixed(4)).toString();
+}
+
+function IbkrImportContent({ onClose }: { onClose: () => void }) {
+  const { data, importIbkrStatement, pushToast } = useFinance();
+
+  const [fileName, setFileName] = useState<string>('');
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [parsed, setParsed] = useState<IbkrParseResult | null>(null);
+  const [mode, setMode] = useState<IbkrImportMode>('holdings_snapshot');
+  const [keepManualHoldings, setKeepManualHoldings] = useState(true);
+  const [includeTrades, setIncludeTrades] = useState(true);
+  const [includeDividends, setIncludeDividends] = useState(true);
+  const [tickerOverrides, setTickerOverrides] = useState<Record<string, string>>({});
+  const [isApplying, setIsApplying] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isApplying) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isApplying, onClose]);
+
+  const knownTickersBySymbol = useMemo(() => {
+    const map: Record<string, string> = {};
+    const recordTicker = (exchangeTicker: string) => {
+      const idx = exchangeTicker.indexOf(':');
+      if (idx === -1) return;
+      const sym = exchangeTicker.slice(idx + 1).trim().toUpperCase();
+      if (sym && !map[sym]) {
+        map[sym] = exchangeTicker.trim().toUpperCase();
+      }
+    };
+    for (const h of data.holdingsMeta) {
+      recordTicker(h.exchangeTicker);
+    }
+    for (const txn of data.investmentTxns) {
+      recordTicker(txn.exchangeTicker);
+    }
+    return map;
+  }, [data.holdingsMeta, data.investmentTxns]);
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const result = parseIbkrActivityCsv(text, knownTickersBySymbol);
+      const hasPositions = result.positions.length > 0;
+      const isTxHistory = result.statementKind === 'transaction_history';
+
+      setFileName(file.name);
+      setParsed(result);
+      setParseError(null);
+      setMode(hasPositions ? 'holdings_snapshot' : 'trades_ledger');
+      setKeepManualHoldings(true);
+      setIncludeTrades(!isTxHistory && result.trades.length > 0);
+      setIncludeDividends(result.dividends.length > 0);
+      setTickerOverrides({});
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to read the selected CSV file.';
+      setParseError(message);
+      setParsed(null);
+      setFileName('');
+    }
+  };
+
+  const resetToUpload = () => {
+    setParsed(null);
+    setParseError(null);
+    setFileName('');
+    setTickerOverrides({});
+  };
+
+  const previewRows = useMemo<PreviewTickerRow[]>(() => {
+    if (!parsed) return [];
+
+    if (mode === 'holdings_snapshot') {
+      return parsed.positions.map((pos) => ({
+        symbol: pos.symbol,
+        defaultTicker: pos.exchangeTicker,
+        subtitle: pos.name,
+        currency: pos.currency,
+        summaryText: `${formatQtyCompact(pos.quantity)} sh @ avg ${formatCurrency(pos.costPriceNative, pos.currency)}`,
+        needsReview: pos.needsExchangeReview,
+      }));
+    }
+
+    const bySymbol = new Map<string, PreviewTickerRow>();
+
+    if (includeTrades || !includeDividends) {
+      for (const tr of parsed.trades) {
+        const existing = bySymbol.get(tr.symbol);
+        if (!existing) {
+          bySymbol.set(tr.symbol, {
+            symbol: tr.symbol,
+            defaultTicker: tr.exchangeTicker,
+            subtitle: `${tr.action} trade ledger (${tr.currency})`,
+            currency: tr.currency,
+            summaryText: '1 trade',
+            needsReview: Boolean(tr.needsExchangeReview),
+          });
+        } else {
+          const prevCount = Number(existing.summaryText.split(' ')[0]) || 1;
+          existing.summaryText = `${prevCount + 1} trades`;
+        }
+      }
+    }
+
+    if (includeDividends) {
+      for (const div of parsed.dividends) {
+        const existing = bySymbol.get(div.symbol);
+        if (!existing) {
+          bySymbol.set(div.symbol, {
+            symbol: div.symbol,
+            defaultTicker: div.exchangeTicker,
+            subtitle: `Cash dividend (${div.currency})`,
+            currency: div.currency,
+            summaryText: 'Dividends',
+            needsReview: Boolean(div.needsExchangeReview),
+          });
+        } else if (!existing.summaryText.includes('dividend')) {
+          existing.summaryText = `${existing.summaryText} + dividends`;
+        }
+      }
+    }
+
+    return Array.from(bySymbol.values());
+  }, [parsed, mode, includeTrades, includeDividends]);
+
+  const tickerValidationErrors = useMemo(() => {
+    const errors: Record<string, string> = {};
+    for (const row of previewRows) {
+      const candidate = tickerOverrides[row.symbol] ?? row.defaultTicker;
+      const check = validateExchangeTicker(candidate);
+      if (!check.valid) {
+        errors[row.symbol] = check.error || 'Use EXCHANGE:TICKER format';
+      }
+    }
+    return errors;
+  }, [previewRows, tickerOverrides]);
+
+  const hasInvalidTickers = Object.keys(tickerValidationErrors).length > 0;
+
+  const nothingSelectedToImport = useMemo(() => {
+    if (!parsed) return true;
+    if (mode === 'holdings_snapshot') {
+      return (
+        parsed.positions.length === 0 &&
+        !(includeDividends && parsed.dividends.length > 0)
+      );
+    }
+    const tradesSelected = includeTrades && parsed.trades.length > 0;
+    const divsSelected = includeDividends && parsed.dividends.length > 0;
+    return !tradesSelected && !divsSelected;
+  }, [parsed, mode, includeTrades, includeDividends]);
+
+  const handleConfirmImport = async () => {
+    if (!parsed || hasInvalidTickers || nothingSelectedToImport || isApplying) {
+      return;
+    }
+
+    const normalizedOverrides: Record<string, string> = {};
+    for (const row of previewRows) {
+      const candidate = (tickerOverrides[row.symbol] ?? row.defaultTicker).trim();
+      const checked = validateExchangeTicker(candidate);
+      if (!checked.valid) {
+        pushToast('error', `Invalid ticker format for ${row.symbol}.`);
+        return;
+      }
+      if (checked.normalized !== row.defaultTicker) {
+        normalizedOverrides[row.symbol] = checked.normalized;
+      }
+    }
+
+    setIsApplying(true);
+    try {
+      await importIbkrStatement({
+        parsed,
+        mode,
+        replaceScope:
+          mode === 'holdings_snapshot' && !keepManualHoldings
+            ? 'replace_all'
+            : 'replace_ibkr_only',
+        includeTrades: mode === 'trades_ledger' ? includeTrades : false,
+        includeDividends,
+        tickerOverrides:
+          Object.keys(normalizedOverrides).length > 0
+            ? normalizedOverrides
+            : undefined,
+      });
+      onClose();
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to apply IBKR import.';
+      pushToast('error', message);
+    } finally {
+      setIsApplying(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isApplying) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        id="modal-ibkr-import"
+        className="modal-sheet ibkr-modal-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ibkr-modal-title"
+      >
+        <div className="modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <FileSpreadsheet size={20} className="text-pos" aria-hidden="true" />
+            <h2 id="ibkr-modal-title" className="modal-title">
+              Import Interactive Brokers CSV
+            </h2>
+          </div>
+          <button
+            type="button"
+            id="btn-close-ibkr-modal"
+            className="icon-btn"
+            aria-label="Close IBKR import modal"
+            onClick={onClose}
+            disabled={isApplying}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+
+        {!parsed ? (
+          <>
+            <div className="ibkr-dropzone">
+              <div className="ibkr-dropzone-head">
+                <Upload size={22} className="text-pos" aria-hidden="true" />
+                <div>
+                  <label
+                    className="field-label"
+                    htmlFor="input-ibkr-csv"
+                    style={{ display: 'block', marginBottom: 4 }}
+                  >
+                    Upload IBKR Activity Statement or Transaction History (.csv)
+                  </label>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Select a CSV exported from IBKR Client Portal. Holdings, trades, and dividends stay inside your browser vault.
+                  </p>
+                </div>
+              </div>
+              <input
+                id="input-ibkr-csv"
+                className="file-input-control"
+                type="file"
+                accept=".csv,text/csv"
+                aria-label="Upload Interactive Brokers CSV statement"
+                onChange={(e) => {
+                  void handleFileChange(e);
+                }}
+              />
+            </div>
+
+            {parseError ? (
+              <div className="field-error" role="alert">
+                {parseError}
+              </div>
+            ) : null}
+
+            <div className="ibkr-privacy-note">
+              <ShieldCheck size={16} className="text-pos" aria-hidden="true" />
+              <span>
+                Parsed 100% locally on your device. Account IDs, legal names, deposits, and withdrawals are discarded automatically.
+              </span>
+            </div>
+
+            <div className="ibkr-guide-card">
+              <h3 className="ibkr-guide-title">
+                Which IBKR CSV Should I Upload?
+              </h3>
+              <div className="ibkr-guide-grid">
+                <div className="ibkr-guide-item is-recommended">
+                  <div className="ibkr-guide-item-head">
+                    <strong>1. Activity Statement — Year-to-Date (YTD)</strong>
+                    <span className="pill pill-pos">Best All-in-One</span>
+                  </div>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Upload this weekly or monthly. Gives Meridian your latest Open Positions, listing exchanges, plus full YTD trades &amp; dividends.
+                  </p>
+                </div>
+
+                <div className="ibkr-guide-item is-recommended">
+                  <div className="ibkr-guide-item-head">
+                    <strong>2. Activity Statement — Daily</strong>
+                    <span className="pill pill-pos">Fastest Sync</span>
+                  </div>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Great for a quick holdings refresh after making trades (note: quiet days omit earlier trades and dividends).
+                  </p>
+                </div>
+
+                <div className="ibkr-guide-item is-caution">
+                  <div className="ibkr-guide-item-head">
+                    <strong>3. Transaction History — Custom Dates</strong>
+                    <span className="pill pill-warn">Dividend Backfill</span>
+                  </div>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Covers custom date ranges from account opening to today in base currency. Ideal for historical <strong>Dividends</strong>, but do not use it to build current holdings (it lacks stock splits, ticker changes, and listing exchanges).
+                  </p>
+                </div>
+
+                <div className="ibkr-guide-item">
+                  <div className="ibkr-guide-item-head">
+                    <strong>Monthly &amp; Annual Activity Statements</strong>
+                    <span className="pill pill-neutral">Archive Only</span>
+                  </div>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Freeze positions at month-end or year-end. Avoid overwriting active holdings with older Monthly or Annual files.
+                  </p>
+                </div>
+              </div>
+
+              <div className="ibkr-steps-box">
+                <div className="field-label" style={{ marginBottom: 4 }}>
+                  How to download from IBKR Client Portal:
+                </div>
+                <ol className="ibkr-steps-list">
+                  <li>
+                    Sign in to IBKR Client Portal &rarr; <strong>Performance &amp; Reports</strong> &rarr; <strong>Statements</strong>.
+                  </li>
+                  <li>
+                    Choose <strong>Activity</strong>, set Period to <strong>Year to Date (YTD)</strong> (or Daily), and download <strong>CSV</strong>.
+                  </li>
+                  <li>
+                    <em>Optional multi-year dividends:</em> open <strong>Transaction History</strong>, pick your custom date range, and export <strong>CSV</strong>.
+                  </li>
+                </ol>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="ibkr-preview-header">
+              <div className="recurring-badges-row">
+                <span className={getKindPillClass(parsed.recommendationLevel)}>
+                  {formatKindBadge(parsed.statementKind)}
+                </span>
+                <span className="pill pill-neutral">{parsed.periodLabel}</span>
+                {parsed.baseCurrency ? (
+                  <span className="pill pill-sky">Base: {parsed.baseCurrency}</span>
+                ) : null}
+              </div>
+              {fileName ? (
+                <div className="field-hint" style={{ margin: 0 }}>
+                  File: {fileName}
+                </div>
+              ) : null}
+            </div>
+
+            <div className={`ibkr-banner is-${parsed.recommendationLevel}`}>
+              {parsed.recommendationLevel === 'recommended' ? (
+                <CheckCircle2 size={18} aria-hidden="true" />
+              ) : parsed.recommendationLevel === 'warning' ? (
+                <AlertTriangle size={18} aria-hidden="true" />
+              ) : (
+                <Info size={18} aria-hidden="true" />
+              )}
+              <span>{parsed.recommendationText}</span>
+            </div>
+
+            <div className="doctor-metrics-grid ibkr-metrics-grid">
+              <div className="doctor-metric-cell">
+                <div className="doctor-metric-val tabular-num">
+                  {parsed.positions.length}
+                </div>
+                <div className="doctor-metric-label">Open Positions</div>
+              </div>
+              <div className="doctor-metric-cell">
+                <div className="doctor-metric-val tabular-num">
+                  {parsed.trades.length}
+                </div>
+                <div className="doctor-metric-label">Stock Trades</div>
+              </div>
+              <div className="doctor-metric-cell">
+                <div className="doctor-metric-val tabular-num text-pos">
+                  {parsed.dividends.length}
+                </div>
+                <div className="doctor-metric-label">Dividends</div>
+              </div>
+              <div className="doctor-metric-cell">
+                <div className="doctor-metric-val tabular-num text-muted">
+                  {parsed.skippedForexCount + parsed.skippedUnsupportedCount}
+                </div>
+                <div className="doctor-metric-label">Skipped FX/Other</div>
+              </div>
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">Import Mode</span>
+              <div className="ibkr-mode-toggle">
+                <button
+                  type="button"
+                  id="btn-ibkr-mode-holdings"
+                  className={
+                    mode === 'holdings_snapshot'
+                      ? 'btn btn-primary btn-compact'
+                      : 'btn btn-secondary btn-compact'
+                  }
+                  disabled={parsed.positions.length === 0 || isApplying}
+                  onClick={() => setMode('holdings_snapshot')}
+                >
+                  Update Current Holdings ({parsed.positions.length})
+                </button>
+                <button
+                  type="button"
+                  id="btn-ibkr-mode-trades"
+                  className={
+                    mode === 'trades_ledger'
+                      ? 'btn btn-primary btn-compact'
+                      : 'btn btn-secondary btn-compact'
+                  }
+                  disabled={isApplying}
+                  onClick={() => setMode('trades_ledger')}
+                >
+                  Append Trades / Dividends
+                </button>
+              </div>
+              {parsed.positions.length === 0 ? (
+                <p className="field-hint" style={{ margin: '4px 0 0' }}>
+                  Current Holdings sync is unavailable because this file has no Open Positions section.
+                </p>
+              ) : null}
+            </div>
+
+            <div className="ibkr-options-box">
+              {mode === 'holdings_snapshot' ? (
+                <label className="ibkr-checkbox-row" htmlFor="chk-ibkr-keep-manual">
+                  <input
+                    id="chk-ibkr-keep-manual"
+                    type="checkbox"
+                    checked={keepManualHoldings}
+                    onChange={(e) => setKeepManualHoldings(e.target.checked)}
+                    disabled={isApplying}
+                  />
+                  <span>
+                    Keep non-IBKR manual holdings (such as CDP/SGX or SRS stocks)
+                  </span>
+                </label>
+              ) : (
+                <label className="ibkr-checkbox-row" htmlFor="chk-ibkr-include-trades">
+                  <input
+                    id="chk-ibkr-include-trades"
+                    type="checkbox"
+                    checked={includeTrades}
+                    onChange={(e) => setIncludeTrades(e.target.checked)}
+                    disabled={parsed.trades.length === 0 || isApplying}
+                  />
+                  <span>
+                    Include Buy/Sell Trades ({parsed.trades.length})
+                    {parsed.statementKind === 'transaction_history'
+                      ? ' — unchecked by default so stock splits or transfers never distort current shares'
+                      : ''}
+                  </span>
+                </label>
+              )}
+
+              {parsed.dividends.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <label className="ibkr-checkbox-row" htmlFor="chk-ibkr-include-divs">
+                    <input
+                      id="chk-ibkr-include-divs"
+                      type="checkbox"
+                      checked={includeDividends}
+                      onChange={(e) => setIncludeDividends(e.target.checked)}
+                      disabled={isApplying}
+                    />
+                    <span>
+                      Include Dividends ({parsed.dividends.length}) — duplicates are skipped automatically
+                    </span>
+                  </label>
+                  {parsed.statementKind === 'transaction_history' ? (
+                    <p className="field-hint" style={{ margin: '0 0 0 26px' }}>
+                      Note: Transaction History dividends are recorded in your account base currency ({parsed.baseCurrency ?? 'SGD'}). Avoid re-importing dates already imported from a YTD Activity Statement to prevent double-counting.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {previewRows.length > 0 ? (
+              <div className="field-group">
+                <span className="field-label">
+                  GOOGLEFINANCE Ticker Mapping ({previewRows.length})
+                </span>
+                <div className="ibkr-preview-table">
+                  {previewRows.map((row, index) => {
+                    const currentVal = tickerOverrides[row.symbol] ?? row.defaultTicker;
+                    const rowError = tickerValidationErrors[row.symbol];
+                    return (
+                      <div key={row.symbol} className="ibkr-preview-row">
+                        <div className="ibkr-preview-meta">
+                          <div className="ibkr-preview-title-row">
+                            <span className="ibkr-raw-symbol">{row.symbol}</span>
+                            {row.needsReview ? (
+                              <span className="ibkr-review-badge">Verify exchange</span>
+                            ) : null}
+                          </div>
+                          <div className="field-hint" style={{ margin: 0 }}>
+                            {row.subtitle} · {row.summaryText}
+                          </div>
+                          {rowError ? (
+                            <div className="field-error" role="alert">
+                              {rowError}
+                            </div>
+                          ) : null}
+                        </div>
+                        <input
+                          id={`input-ibkr-ticker-${index}`}
+                          type="text"
+                          className="field-input ibkr-ticker-input"
+                          aria-label={`Exchange ticker for ${row.symbol}`}
+                          value={currentVal}
+                          onChange={(e) =>
+                            setTickerOverrides((prev) => ({
+                              ...prev,
+                              [row.symbol]: e.target.value.toUpperCase(),
+                            }))
+                          }
+                          disabled={isApplying}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="ibkr-banner is-caution">
+                <Info size={18} aria-hidden="true" />
+                <span>
+                  Select at least one import item above (Trades or Dividends) to continue.
+                </span>
+              </div>
+            )}
+
+            {parsed.warnings.length > 0 ? (
+              <div className="ibkr-warnings-box">
+                <div className="field-label">Import Notices</div>
+                <ul className="ibkr-warnings-list">
+                  {parsed.warnings.slice(0, 4).map((w, idx) => (
+                    <li key={idx}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <div className="ibkr-privacy-note">
+              <ShieldCheck size={16} className="text-pos" aria-hidden="true" />
+              <span>
+                A local <strong>Pre-IBKR Import</strong> snapshot will be saved automatically before updating your portfolio.
+              </span>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                id="btn-ibkr-choose-other"
+                className="btn btn-secondary"
+                onClick={resetToUpload}
+                disabled={isApplying}
+              >
+                Choose Another File
+              </button>
+              <button
+                type="button"
+                id="btn-confirm-ibkr-import"
+                className="btn btn-primary"
+                onClick={() => {
+                  void handleConfirmImport();
+                }}
+                disabled={hasInvalidTickers || nothingSelectedToImport || isApplying}
+              >
+                {isApplying ? 'Importing...' : 'Confirm Import'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function IbkrImportModal({ isOpen, onClose }: IbkrImportModalProps) {
+  if (!isOpen) return null;
+  return <IbkrImportContent onClose={onClose} />;
+}
+
+export default IbkrImportModal;

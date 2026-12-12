@@ -26,7 +26,7 @@ const VALID_TXN_TYPES = new Set(['Expense', 'Income', 'Savings']);
 const VALID_BUCKETS = new Set(['Needs', 'Wants', 'Savings']);
 const VALID_FREQUENCIES = new Set(['Weekly', 'Biweekly', 'Monthly', 'Quarterly', 'Yearly']);
 const VALID_ACTIONS = new Set(['BUY', 'SELL', 'DIVIDEND']);
-const VALID_CURRENCIES = new Set(['SGD', 'USD']);
+const VALID_CURRENCIES = new Set(['SGD', 'USD', 'GBP', 'HKD', 'EUR', 'CNH']);
 const VALID_ACCOUNT_KINDS = new Set(['Cash', 'Savings', 'Debt', 'CreditCard']);
 
 function cloneAppData(data: AppDataState): AppDataState {
@@ -172,13 +172,17 @@ function validateInvestmentTxn(item: unknown, idx: number): InvestmentTxn {
   const currency = typeof item.currency === 'string' ? item.currency : '';
   const note = typeof item.note === 'string' ? item.note : '';
 
+  const validShares =
+    action === 'DIVIDEND'
+      ? Number.isFinite(shares) && shares >= 0
+      : Number.isFinite(shares) && shares > 0;
+
   if (
     !id ||
     !validateISODate(date) ||
     !VALID_ACTIONS.has(action) ||
     !tickerResult.valid ||
-    !Number.isFinite(shares) ||
-    shares <= 0 ||
+    !validShares ||
     !Number.isFinite(pricePerShare) ||
     pricePerShare < 0 ||
     !Number.isFinite(fee) ||

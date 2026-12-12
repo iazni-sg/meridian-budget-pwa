@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Pencil, Plus, Trash2, TrendingUp, X } from 'lucide-react';
+import { Pencil, Plus, Trash2, TrendingUp, Upload, X } from 'lucide-react';
 import {
   validateExchangeTicker,
   validateISODate,
@@ -13,6 +13,7 @@ import type {
   InvestmentTxn,
 } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
+import { IbkrImportModal } from './IbkrImportModal';
 import { Sparkline } from './Sparkline';
 import { TickerDetailModal } from './TickerDetailModal';
 import '../styles/wealth.css';
@@ -70,6 +71,7 @@ export function InvestmentsTab() {
   const [subView, setSubView] = useState<'holdings' | 'ledger'>('holdings');
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [ibkrModalOpen, setIbkrModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -348,16 +350,28 @@ export function InvestmentsTab() {
           </button>
         </div>
 
-        <button
-          type="button"
-          id="btn-add-investment"
-          className="btn btn-primary btn-compact"
-          aria-label="Log investment trade"
-          onClick={() => openAddModal()}
-        >
-          <Plus size={18} aria-hidden="true" />
-          <span>Log Trade</span>
-        </button>
+        <div className="inv-toolbar-actions">
+          <button
+            type="button"
+            id="btn-import-ibkr"
+            className="btn btn-secondary btn-compact"
+            aria-label="Import Interactive Brokers CSV"
+            onClick={() => setIbkrModalOpen(true)}
+          >
+            <Upload size={16} aria-hidden="true" />
+            <span>Import IBKR</span>
+          </button>
+          <button
+            type="button"
+            id="btn-add-investment"
+            className="btn btn-primary btn-compact"
+            aria-label="Log investment trade"
+            onClick={() => openAddModal()}
+          >
+            <Plus size={18} aria-hidden="true" />
+            <span>Log Trade</span>
+          </button>
+        </div>
       </div>
 
       {subView === 'holdings' ? (
@@ -366,18 +380,30 @@ export function InvestmentsTab() {
             <TrendingUp size={28} className="text-muted" aria-hidden="true" />
             <h2 className="empty-state-title">No open equity positions</h2>
             <p className="empty-state-desc">
-              Log a BUY trade using EXCHANGE:TICKER format (e.g. NYSE:VOO or SGX:D05).
+              Log a BUY trade using EXCHANGE:TICKER format (e.g. NYSE:VOO or SGX:D05), or import your IBKR Activity Statement CSV.
             </p>
-            <button
-              type="button"
-              id="btn-empty-add-investment"
-              className="btn btn-primary"
-              aria-label="Log your first trade"
-              onClick={() => openAddModal()}
-            >
-              <Plus size={18} aria-hidden="true" />
-              <span>Log Trade</span>
-            </button>
+            <div className="inv-toolbar-actions" style={{ justifyContent: 'center' }}>
+              <button
+                type="button"
+                id="btn-empty-import-ibkr"
+                className="btn btn-secondary"
+                aria-label="Import Interactive Brokers CSV"
+                onClick={() => setIbkrModalOpen(true)}
+              >
+                <Upload size={16} aria-hidden="true" />
+                <span>Import IBKR CSV</span>
+              </button>
+              <button
+                type="button"
+                id="btn-empty-add-investment"
+                className="btn btn-primary"
+                aria-label="Log your first trade"
+                onClick={() => openAddModal()}
+              >
+                <Plus size={18} aria-hidden="true" />
+                <span>Log Trade</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="card holdings-card" role="list" aria-label="Portfolio holdings">
@@ -784,6 +810,10 @@ export function InvestmentsTab() {
                   >
                     <option value="USD">USD ($)</option>
                     <option value="SGD">SGD (S$)</option>
+                    <option value="GBP">GBP (£)</option>
+                    <option value="HKD">HKD (HK$)</option>
+                    <option value="EUR">EUR (€)</option>
+                    <option value="CNH">CNH (CN¥)</option>
                   </select>
                 </div>
               </div>
@@ -834,6 +864,11 @@ export function InvestmentsTab() {
           </div>
         </div>
       )}
+
+      <IbkrImportModal
+        isOpen={ibkrModalOpen}
+        onClose={() => setIbkrModalOpen(false)}
+      />
     </section>
   );
 }
