@@ -8,6 +8,34 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 
 ---
 
+## Screenshots (iPhone, Safari → Add to Home Screen)
+
+> All screenshots show built-in **Demo Mode** sample data, not real accounts. Tabs map 1:1 to the bottom navigation bar.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screenshots/1-login.png" alt="Vault lock screen with PIN keypad" width="240"><br><b>1. Vault Lock</b></td>
+    <td align="center" width="33%"><img src="docs/screenshots/2-overview.png" alt="Budget Overview tab with net worth and 50/30/20" width="240"><br><b>2. Overview</b></td>
+    <td align="center" width="33%"><img src="docs/screenshots/3-activity.png" alt="Activity tab with search, filters and transactions" width="240"><br><b>3. Activity</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/4-recurring.png" alt="Recurring payments tab" width="240"><br><b>4. Recurring</b></td>
+    <td align="center"><img src="docs/screenshots/5-invest.png" alt="Investments tab with holdings and sparklines" width="240"><br><b>5. Invest</b></td>
+    <td align="center"><img src="docs/screenshots/6-sheets.png" alt="Sheets and Security Vault tab" width="240"><br><b>6. Sheets</b></td>
+  </tr>
+</table>
+
+| # | Screen | What it does |
+|---|--------|--------------|
+| 1 | **Vault Lock** | Optional 4–8 digit PIN gate. Your local data is encrypted with AES-256-GCM (PBKDF2-derived key); **Emergency Wipe Local Cache** erases everything stored on the device. |
+| 2 | **Overview** | Month picker, **Net Worth** (cash & savings + investments − liabilities), monthly **Cashflow** (income, spent, saved, savings rate, unallocated), and **50 / 30 / 20** Needs/Wants/Savings progress bars. The header has fullscreen, stealth (hide amounts), sync and lock buttons; the floating **+** adds an entry from any tab. |
+| 3 | **Activity** | Every transaction for the selected month with search, type chips (All / Expense / Income / Savings) and category filter, plus per-row **Edit**, **Dup**, **Split** and **Del**. The bank PDF/CSV importer lives here. |
+| 4 | **Recurring** | Bills, subscriptions and DCA commitments with a monthly committed total, upcoming-in-7-days count, annualized cost, next-due badges, and one-tap **Log & Advance** that records the payment and rolls the due date forward. |
+| 5 | **Invest** | Portfolio value in SGD, today's P&L, unrealized return and dividends; **Holdings** with 30-day sparklines and **Ledger** of trades; **Log Trade** for manual entry. The IBKR CSV importer lives here. |
+| 6 | **Sheets** | Google sign-in, paste/switch your Google Sheet link, copy link, Drive Version History, Sheet Doctor, snapshots, schema upgrade and the security vault settings (shown with private fields redacted). |
+
+---
+
 ## Key Features
 
 - **Overview & Net Worth:**
