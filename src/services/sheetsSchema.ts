@@ -8,13 +8,17 @@ import type {
   BudgetCategory,
   CurrencyCode,
   Holding,
+  ImportLogEntry,
   InvestmentAction,
   InvestmentTxn,
+  MerchantRule,
   RecurringFrequency,
   RecurringItem,
   Transaction,
+  TransactionEntryStatus,
   TransactionType,
 } from '../types/finance';
+import { createDefaultSingaporeMerchantRules } from './merchantRules';
 
 export const REQUIRED_TABS = [
   'Transactions',
@@ -27,6 +31,12 @@ export const REQUIRED_TABS = [
 
 export type RequiredTabName = (typeof REQUIRED_TABS)[number];
 
+export const OPTIONAL_V2_TABS = ['Merchant_Rules', 'Import_Log'] as const;
+export type OptionalV2TabName = (typeof OPTIONAL_V2_TABS)[number];
+
+export const ALL_WORKBOOK_TABS = [...REQUIRED_TABS, ...OPTIONAL_V2_TABS] as const;
+export type WorkbookTabName = (typeof ALL_WORKBOOK_TABS)[number];
+
 export const EDITABLE_TABS = [
   'Transactions',
   'Budgets',
@@ -37,16 +47,27 @@ export const EDITABLE_TABS = [
 
 export type EditableTabName = (typeof EDITABLE_TABS)[number];
 
-export const TAB_HEADERS: Record<RequiredTabName, string[]> = {
+export const EDITABLE_V2_TABS = [...EDITABLE_TABS, ...OPTIONAL_V2_TABS] as const;
+export type EditableV2TabName = (typeof EDITABLE_V2_TABS)[number];
+
+export const V1_TRANSACTION_HEADERS = [
+  'ID',
+  'Date',
+  'Type',
+  'Category',
+  'Amount_SGD',
+  'Note',
+  'RecurringID',
+  'SplitGroupID',
+] as const;
+
+export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
   Transactions: [
-    'ID',
-    'Date',
-    'Type',
-    'Category',
-    'Amount_SGD',
-    'Note',
-    'RecurringID',
-    'SplitGroupID',
+    ...V1_TRANSACTION_HEADERS,
+    'Account',
+    'ImportSource',
+    'ExternalRef',
+    'EntryStatus',
   ],
   Budgets: [
     'ID',
@@ -105,23 +126,50 @@ export const TAB_HEADERS: Record<RequiredTabName, string[]> = {
     'UpdatedAt',
     'Note',
   ],
+  Merchant_Rules: [
+    'ID',
+    'Pattern',
+    'Category',
+    'Type',
+    'EntryStatus',
+    'Active',
+  ],
+  Import_Log: [
+    'ID',
+    'Timestamp',
+    'SourceType',
+    'Institution',
+    'StatementPeriod',
+    'Added',
+    'Edited',
+    'Removed',
+    'SnapshotID',
+  ],
 };
 
 export const INPUT_COLUMN_RANGES: Record<EditableTabName, string> = {
-  Transactions: 'A2:H',
+  Transactions: 'A2:L',
   Budgets: 'A2:D',
   Recurring: 'A2:H',
   Investment_Txns: 'A2:I',
   Accounts: 'A2:G',
 };
 
-export const TAB_FULL_RANGES: Record<RequiredTabName, string> = {
-  Transactions: 'A1:H',
+export const V2_INPUT_COLUMN_RANGES: Record<EditableV2TabName, string> = {
+  ...INPUT_COLUMN_RANGES,
+  Merchant_Rules: 'A2:F',
+  Import_Log: 'A2:I',
+};
+
+export const TAB_FULL_RANGES: Record<WorkbookTabName, string> = {
+  Transactions: 'A1:L',
   Budgets: 'A1:F',
   Recurring: 'A1:H',
   Investment_Txns: 'A1:I',
   Holdings: 'A1:Q',
   Accounts: 'A1:G',
+  Merchant_Rules: 'A1:F',
+  Import_Log: 'A1:I',
 };
 
 const FORMULA_ERROR_TOKENS = [
@@ -156,7 +204,7 @@ export function buildBudgetFormulaRow(
     sanitizeForSheetCell(b.category),
     b.bucket,
     b.monthlyLimitSgd,
-    `=SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B${rowNum}, Transactions!$C$2:$C, "<>Income", Transactions!$B$2:$B, ">="&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd"), Transactions!$B$2:$B, "<="&TEXT(EOMONTH(TODAY(),0),"yyyy-mm-dd"))`,
+    `=SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B${rowNum}, Transactions!$C$2:$C, "<>Income", Transactions!$L$2:$L, "<>Transfer", Transactions!$L$2:$L, "<>Excluded", Transactions!$B$2:$B, ">="&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd"), Transactions!$B$2:$B, "<="&TEXT(EOMONTH(TODAY(),0),"yyyy-mm-dd"))`,
     `=D${rowNum}-E${rowNum}`,
   ];
 }
@@ -226,6 +274,15 @@ export function normalizeTransactionType(value: string): TransactionType | null 
   return null;
 }
 
+export function normalizeTransactionEntryStatus(
+  value: string,
+): TransactionEntryStatus {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'transfer') return 'Transfer';
+  if (normalized === 'excluded') return 'Excluded';
+  return 'Cleared';
+}
+
 export function normalizeBudgetBucket(value: string): BudgetBucket | null {
   const normalized = value.trim().toLowerCase();
   if (normalized === 'needs') return 'Needs';
@@ -291,6 +348,8 @@ export function parseWorkbookRawTabs(
   const investmentTxns: InvestmentTxn[] = [];
   const holdingsMeta: Holding[] = [];
   const accounts: AccountItem[] = [];
+  const merchantRules: MerchantRule[] = [];
+  const importLogs: ImportLogEntry[] = [];
 
   // 1. Transactions
   const txnRows = rawTabs.Transactions ?? [];
@@ -305,6 +364,10 @@ export function parseWorkbookRawTabs(
     const note = unsanitizeDisplay(getCell(row, 5));
     const recurringId = getCell(row, 6);
     const splitGroupId = getCell(row, 7);
+    const account = unsanitizeDisplay(getCell(row, 8));
+    const importSource = unsanitizeDisplay(getCell(row, 9));
+    const externalRef = unsanitizeDisplay(getCell(row, 10));
+    const rawEntryStatus = getCell(row, 11);
 
     if (
       !id ||
@@ -332,6 +395,18 @@ export function parseWorkbookRawTabs(
     }
     if (splitGroupId && !isFormulaErrorCell(splitGroupId)) {
       txn.splitGroupId = splitGroupId;
+    }
+    if (account && !isFormulaErrorCell(account)) {
+      txn.account = account;
+    }
+    if (importSource && !isFormulaErrorCell(importSource)) {
+      txn.importSource = importSource;
+    }
+    if (externalRef && !isFormulaErrorCell(externalRef)) {
+      txn.externalRef = externalRef;
+    }
+    if (rawEntryStatus && !isFormulaErrorCell(rawEntryStatus)) {
+      txn.entryStatus = normalizeTransactionEntryStatus(rawEntryStatus);
     }
     transactions.push(txn);
   }
@@ -426,14 +501,18 @@ export function parseWorkbookRawTabs(
     const currency = normalizeCurrencyCode(getCell(row, 7)) ?? 'USD';
     const note = unsanitizeDisplay(getCell(row, 8));
 
+    const validShares =
+      action === 'DIVIDEND'
+        ? Number.isFinite(shares) && shares >= 0
+        : Number.isFinite(shares) && shares > 0;
+
     if (
       !id ||
       isFormulaErrorCell(id) ||
       !validateISODate(date) ||
       !action ||
       !tickerValidation.valid ||
-      !Number.isFinite(shares) ||
-      shares <= 0 ||
+      !validShares ||
       !Number.isFinite(pricePerShare) ||
       pricePerShare < 0 ||
       !Number.isFinite(fee) ||
@@ -579,6 +658,74 @@ export function parseWorkbookRawTabs(
     accounts.push(account);
   }
 
+  // 7. Merchant_Rules (Schema v2 — falls back to SG defaults if tab absent)
+  if (rawTabs.Merchant_Rules !== undefined) {
+    const ruleRows = rawTabs.Merchant_Rules;
+    for (let i = 1; i < ruleRows.length; i++) {
+      const row = ruleRows[i];
+      if (!row || isBlankRow(row)) continue;
+      const id = getCell(row, 0);
+      const pattern = unsanitizeDisplay(getCell(row, 1));
+      const category = unsanitizeDisplay(getCell(row, 2));
+      const type = normalizeTransactionType(getCell(row, 3));
+      const entryStatus = normalizeTransactionEntryStatus(getCell(row, 4));
+      const active = parseBooleanCell(getCell(row, 5), true);
+
+      if (
+        !id ||
+        isFormulaErrorCell(id) ||
+        !pattern ||
+        !category ||
+        !type
+      ) {
+        continue;
+      }
+
+      merchantRules.push({
+        id,
+        pattern,
+        category,
+        type,
+        entryStatus,
+        active,
+      });
+    }
+  } else {
+    merchantRules.push(...createDefaultSingaporeMerchantRules());
+  }
+
+  // 8. Import_Log (Schema v2)
+  const logRows = rawTabs.Import_Log ?? [];
+  for (let i = 1; i < logRows.length; i++) {
+    const row = logRows[i];
+    if (!row || isBlankRow(row)) continue;
+    const id = getCell(row, 0);
+    const timestamp = getCell(row, 1);
+    const rawSourceType = getCell(row, 2);
+    const institution = unsanitizeDisplay(getCell(row, 3));
+    const statementPeriod = unsanitizeDisplay(getCell(row, 4));
+    const addedCount = safeHoldingNumber(row[5], 0);
+    const editedCount = safeHoldingNumber(row[6], 0);
+    const removedCount = safeHoldingNumber(row[7], 0);
+    const snapshotId = getCell(row, 8);
+
+    if (!id || isFormulaErrorCell(id) || !timestamp || !institution) {
+      continue;
+    }
+
+    importLogs.push({
+      id,
+      timestamp,
+      sourceType: rawSourceType.toUpperCase() === 'IBKR' ? 'IBKR' : 'Bank',
+      institution,
+      statementPeriod,
+      addedCount,
+      editedCount,
+      removedCount,
+      snapshotId,
+    });
+  }
+
   return {
     transactions,
     budgets,
@@ -586,12 +733,14 @@ export function parseWorkbookRawTabs(
     investmentTxns,
     holdingsMeta,
     accounts,
+    merchantRules,
+    importLogs,
   };
 }
 
 export function serializeAppDataToTabRows(
   data: AppDataState,
-): Record<EditableTabName, (string | number | boolean)[][]> {
+): Record<EditableV2TabName, (string | number | boolean)[][]> {
   return {
     Transactions: data.transactions.map((t) => [
       t.id,
@@ -602,6 +751,10 @@ export function serializeAppDataToTabRows(
       sanitizeForSheetCell(t.note),
       t.recurringId ?? '',
       t.splitGroupId ?? '',
+      sanitizeForSheetCell(t.account ?? ''),
+      sanitizeForSheetCell(t.importSource ?? ''),
+      sanitizeForSheetCell(t.externalRef ?? ''),
+      t.entryStatus ?? 'Cleared',
     ]),
     Budgets: data.budgets.map((b) => [
       b.id,
@@ -638,6 +791,25 @@ export function serializeAppDataToTabRows(
       sanitizeForSheetCell(a.institution),
       a.updatedAt,
       sanitizeForSheetCell(a.note ?? ''),
+    ]),
+    Merchant_Rules: (data.merchantRules ?? []).map((rule) => [
+      rule.id,
+      sanitizeForSheetCell(rule.pattern),
+      sanitizeForSheetCell(rule.category),
+      rule.type,
+      rule.entryStatus ?? 'Cleared',
+      rule.active,
+    ]),
+    Import_Log: (data.importLogs ?? []).map((log) => [
+      log.id,
+      log.timestamp,
+      log.sourceType,
+      sanitizeForSheetCell(log.institution),
+      sanitizeForSheetCell(log.statementPeriod),
+      log.addedCount,
+      log.editedCount,
+      log.removedCount,
+      log.snapshotId,
     ]),
   };
 }

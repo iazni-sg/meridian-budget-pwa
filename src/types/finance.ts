@@ -13,6 +13,8 @@ export type AccountKind = 'Cash' | 'Savings' | 'Debt' | 'CreditCard';
 export type NavTab = 'overview' | 'activity' | 'recurring' | 'investments' | 'sheets';
 export type LayoutMode = 'auto' | 'compact' | 'wide';
 
+export type TransactionEntryStatus = 'Cleared' | 'Transfer' | 'Excluded';
+
 export interface Transaction {
   id: string;
   date: string; // YYYY-MM-DD
@@ -22,6 +24,10 @@ export interface Transaction {
   note: string;
   recurringId?: string;
   splitGroupId?: string;
+  account?: string;
+  importSource?: string;
+  externalRef?: string;
+  entryStatus?: TransactionEntryStatus;
 }
 
 export interface BudgetCategory {
@@ -89,6 +95,27 @@ export interface AccountItem {
   note?: string;
 }
 
+export interface MerchantRule {
+  id: string;
+  pattern: string;
+  category: string;
+  type: TransactionType;
+  entryStatus?: TransactionEntryStatus;
+  active: boolean;
+}
+
+export interface ImportLogEntry {
+  id: string;
+  timestamp: string;
+  sourceType: 'Bank' | 'IBKR';
+  institution: string;
+  statementPeriod: string;
+  addedCount: number;
+  editedCount: number;
+  removedCount: number;
+  snapshotId: string;
+}
+
 export interface AppDataState {
   transactions: Transaction[];
   budgets: BudgetCategory[];
@@ -96,6 +123,8 @@ export interface AppDataState {
   investmentTxns: InvestmentTxn[];
   holdingsMeta: Holding[];
   accounts: AccountItem[];
+  merchantRules: MerchantRule[];
+  importLogs: ImportLogEntry[];
 }
 
 export interface SheetRecord {
@@ -122,7 +151,8 @@ export interface HealthIssue {
     | 'INVALID_NUMBER'
     | 'INVALID_TICKER'
     | 'DUPLICATE_ID'
-    | 'MISSING_FIELD';
+    | 'MISSING_FIELD'
+    | 'SCHEMA_UPGRADE_AVAILABLE';
   message: string;
   repairable: boolean;
 }
@@ -309,6 +339,7 @@ export interface IbkrImportApplyInput {
   includeTrades?: boolean;
   includeDividends: boolean;
   tickerOverrides?: Record<string, string>;
+  autoSyncToSheets?: boolean;
 }
 
 export interface IbkrImportSummary {
@@ -317,5 +348,94 @@ export interface IbkrImportSummary {
   holdingsUpdated: number;
   dividendsAdded: number;
   snapshotId: string;
+  syncedToSheets?: boolean;
+}
+
+export type BankInstitution = 'UOB' | 'DBS' | 'OCBC' | 'HSBC' | 'GENERIC';
+
+export type BankStatementKind =
+  | 'uob_bank_pdf'
+  | 'uob_cc_pdf'
+  | 'checkmcc_csv'
+  | 'dbs_pdf'
+  | 'dbs_csv'
+  | 'ocbc_pdf'
+  | 'ocbc_csv'
+  | 'generic_csv';
+
+export interface ParsedBankRow {
+  tempId: string;
+  date: string; // YYYY-MM-DD
+  postDate?: string; // YYYY-MM-DD
+  description: string;
+  amountSgd: number;
+  direction: 'debit' | 'credit';
+  type: TransactionType;
+  category: string;
+  entryStatus: TransactionEntryStatus;
+  accountName: string;
+  importSource: string;
+  externalRef: string;
+  foreignCurrencyNote?: string;
+  matchedRuleId?: string;
+  isDuplicate: boolean;
+  included: boolean;
+}
+
+export interface BankBalanceCheck {
+  checked: boolean;
+  balanced: boolean;
+  expectedDeltaSgd?: number;
+  computedDeltaSgd?: number;
+  discrepancySgd: number;
+  note: string;
+}
+
+export interface ParsedBankStatement {
+  fileName: string;
+  institution: BankInstitution;
+  kind: BankStatementKind;
+  isBeta: boolean;
+  accountName: string;
+  accountKind: AccountKind;
+  periodLabel: string;
+  statementDate?: string;
+  openingBalance?: number;
+  closingBalance?: number;
+  amountToPay?: number;
+  totalDebits: number;
+  totalCredits: number;
+  needsYearSelection?: boolean;
+  inferredYearMonth?: string;
+  balanceCheck: BankBalanceCheck;
+  rows: ParsedBankRow[];
+  warnings: string[];
+}
+
+export interface BankAccountBalanceProposal {
+  accountId?: string;
+  name: string;
+  kind: AccountKind;
+  institution: string;
+  oldBalanceSgd: number | null;
+  newBalanceSgd: number;
+  updatedAt: string;
+  include: boolean;
+}
+
+export interface BankImportApplyInput {
+  statements: ParsedBankStatement[];
+  rowsToAdd: ParsedBankRow[];
+  accountUpdates: BankAccountBalanceProposal[];
+  autoSyncToSheets?: boolean;
+}
+
+export interface BankImportApplyResult {
+  addedCount: number;
+  editedAccountsCount: number;
+  skippedCount: number;
+  transferCount: number;
+  snapshotId: string;
+  syncedToSheets: boolean;
 }
 

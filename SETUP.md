@@ -128,8 +128,8 @@ Meridian runs 100% in your browser and talks directly to your own Google Sheet u
    - Tap **Sign in with Google** and pick **`ikhwanmuzzammil@gmail.com`**.
    - *First-time Testing screen:* If Google shows *"Google hasn’t verified this app"*, tap **Continue** (or **Advanced → Go to Meridian (unsafe)**). That warning only appears because you kept your own private app in Testing mode instead of publishing it publicly.
 4. Under **2. Paste & Switch Google Sheet**, choose one of two options:
-   - **Create a brand-new Master Sheet (recommended):** Under **Start Fresh Sheet**, keep **Singapore Template** (preloads SGD categories, sample transactions, and live `SUMIFS` + `GOOGLEFINANCE` formulas) or choose **Blank Template** (clean headers + live formulas only), enter a title such as `Meridian Personal Finance`, and tap **Create / Reset Sheet**. Meridian creates all 6 tabs and formulas in your Google Drive automatically!
-   - **OR connect an existing sheet:** Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) into **Paste Google Sheet URL or ID** and tap **Connect**.
+   - **Create a brand-new Master Sheet (recommended):** Under **Start Fresh Sheet**, keep **Singapore Template** (preloads SGD categories, sample transactions, and live `SUMIFS` + `GOOGLEFINANCE` formulas) or choose **Blank Template** (clean headers + live formulas only), enter a title such as `Meridian Personal Finance`, and tap **Create / Reset Sheet**. Meridian creates all **8 tabs** (Schema v2) and formulas in your Google Drive automatically!
+   - **OR connect an existing sheet:** Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) into **Paste Google Sheet URL or ID** and tap **Connect**. Existing 6-tab sheets work seamlessly and can be upgraded non-destructively to 8-tab Schema v2 in **3. Sheet Doctor & Recovery → Upgrade Sheet to Schema v2** (or on your next Sync).
 5. Optional but recommended: Scroll down to **5. OWASP Security & PIN Lock**, enter a 4–8 digit numeric PIN, choose an auto-lock timeout (`1 min`, `5 min`, `15 min`, or `30 min`), and tap **Enable PIN Lock** to encrypt all cached local data and snapshots with AES-256-GCM.
 
 ---
@@ -152,9 +152,23 @@ If you invest with **Interactive Brokers**, you do not need to enter every posit
 1. Log into **IBKR Client Portal** → **Performance & Reports** → **Statements** → **Activity**.
 2. Choose **Year to Date (YTD)** as the period *(recommended best all-in-one file)* and download the **CSV**.
 3. Open Meridian → **Invest** tab → tap **Import IBKR** and upload that `.csv` file.
-4. Review the translated `GOOGLEFINANCE` tickers (such as `LON:...`, `NASDAQ:...`, `HKG:...`), tap **Confirm Import**, and tap **Sync** in Meridian's top header bar.
+4. Review the **4-Bucket Human Confirmation Diff** and translated `GOOGLEFINANCE` tickers (such as `LON:...`, `NASDAQ:...`, `HKG:...`), keep **Auto-sync** checked (or tap **Sync**), and tap **Confirm Import**.
 
 For full beginner guidance comparing YTD, Daily, Monthly, Annual, and Transaction History CSVs (plus privacy & duplicate safeguards), read [`docs/IBKR_IMPORT_GUIDE.md`](./docs/IBKR_IMPORT_GUIDE.md).
+
+---
+
+## Step 7 (Optional): Import Singapore Bank & Credit Card PDFs / CSVs
+
+Meridian parses Singapore bank statements directly on your iPhone or laptop (**UOB Bank Account PDF**, **UOB Credit Card PDF**, **Check-MCC CSV**, **DBS & OCBC CSVs**, plus **DBS/OCBC Beta PDFs**):
+
+1. Save your bank eStatement PDF(s) or CSV(s) into the iPhone **Files** app (iCloud Drive).
+2. Open **Activity → Import Bank** (or **Sheets → Import Bank PDF / CSV**) and select one or more statements.
+3. *(Optional)* Tap **Download Clean CSV** on any parsed PDF statement to save a clean, formula-safe CSV copy locally.
+4. Inspect the **4-Bucket Human Confirmation Diff Summary** (`+Added`, `~Edited Accounts`, `-0 Removed`, `=Skipped Dups`) — internal card repayments (`PAYMT THRU E-BANK`, `mBK-UOB Cards`) are tagged `Transfer` automatically so they never double-count in your 50/30/20 spending.
+5. Keep **Auto-sync to Google Sheets** enabled (while signed in) and tap **Confirm Import**.
+
+For details on supported banks, limitations, and local PII redaction, read [`docs/BANK_IMPORT_GUIDE.md`](./docs/BANK_IMPORT_GUIDE.md).
 
 ---
 

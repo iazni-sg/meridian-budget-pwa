@@ -1,4 +1,5 @@
 import type { AppDataState } from '../types/finance';
+import { createDefaultSingaporeMerchantRules } from './merchantRules';
 import { TAB_HEADERS } from './sheetsSchema';
 
 export function createStarterSingaporeData(): AppDataState {
@@ -500,6 +501,8 @@ export function createStarterSingaporeData(): AppDataState {
         note: 'Current unbilled dining & petrol cycle',
       },
     ],
+    merchantRules: createDefaultSingaporeMerchantRules(),
+    importLogs: [],
   };
 }
 
@@ -511,6 +514,8 @@ export function createBlankTemplateData(): AppDataState {
     investmentTxns: [],
     holdingsMeta: [],
     accounts: [],
+    merchantRules: createDefaultSingaporeMerchantRules(),
+    importLogs: [],
   };
 }
 

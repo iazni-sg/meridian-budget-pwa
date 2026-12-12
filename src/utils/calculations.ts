@@ -172,6 +172,9 @@ export function computeMonthlySummary(
   };
 
   for (const txn of monthTxns) {
+    if (txn.entryStatus === 'Transfer' || txn.entryStatus === 'Excluded') {
+      continue;
+    }
     const amount = Number.isFinite(txn.amountSgd) ? txn.amountSgd : 0;
     if (txn.type === 'Income') {
       totalIncomeSgd += amount;

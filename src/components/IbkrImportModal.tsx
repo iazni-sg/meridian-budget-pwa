@@ -9,7 +9,10 @@ import {
   X,
 } from 'lucide-react';
 import { validateExchangeTicker } from '../security/validation';
-import { parseIbkrActivityCsv } from '../services/ibkrParser';
+import {
+  buildIbkrImportPlan,
+  parseIbkrActivityCsv,
+} from '../services/ibkrParser';
 import { useFinance } from '../store/financeStore';
 import type {
   CurrencyCode,
@@ -70,7 +73,15 @@ function formatQtyCompact(value: number): string {
 }
 
 function IbkrImportContent({ onClose }: { onClose: () => void }) {
-  const { data, importIbkrStatement, pushToast } = useFinance();
+  const {
+    data,
+    mode: appMode,
+    signedIn,
+    activeSheet,
+    autoSyncOnImport,
+    importIbkrStatement,
+    pushToast,
+  } = useFinance();
 
   const [fileName, setFileName] = useState<string>('');
   const [parseError, setParseError] = useState<string | null>(null);
@@ -79,6 +90,7 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
   const [keepManualHoldings, setKeepManualHoldings] = useState(true);
   const [includeTrades, setIncludeTrades] = useState(true);
   const [includeDividends, setIncludeDividends] = useState(true);
+  const [autoSync, setAutoSync] = useState<boolean>(autoSyncOnImport);
   const [tickerOverrides, setTickerOverrides] = useState<Record<string, string>>({});
   const [isApplying, setIsApplying] = useState(false);
 
@@ -229,6 +241,77 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
     return !tradesSelected && !divsSelected;
   }, [parsed, mode, includeTrades, includeDividends]);
 
+  const liveDiff = useMemo(() => {
+    if (!parsed) return null;
+    try {
+      const normalizedOverrides: Record<string, string> = {};
+      for (const row of previewRows) {
+        const candidate = (tickerOverrides[row.symbol] ?? row.defaultTicker).trim();
+        const checked = validateExchangeTicker(candidate);
+        if (!checked.valid) return null;
+        if (checked.normalized !== row.defaultTicker) {
+          normalizedOverrides[row.symbol] = checked.normalized;
+        }
+      }
+      const plan = buildIbkrImportPlan(data.investmentTxns, data.holdingsMeta, {
+        parsed,
+        mode,
+        replaceScope:
+          mode === 'holdings_snapshot' && !keepManualHoldings
+            ? 'replace_all'
+            : 'replace_ibkr_only',
+        includeTrades: mode === 'trades_ledger' ? includeTrades : false,
+        includeDividends,
+        tickerOverrides:
+          Object.keys(normalizedOverrides).length > 0
+            ? normalizedOverrides
+            : undefined,
+      });
+
+      const removedCount = Math.max(
+        0,
+        data.investmentTxns.length +
+          plan.importedCount -
+          plan.nextInvestmentTxns.length,
+      );
+      const prevByTicker = new Map(
+        data.holdingsMeta.map((h) => [h.exchangeTicker.toUpperCase(), h]),
+      );
+      const editedHoldings: string[] = [];
+      for (const nextH of plan.nextHoldingsMeta) {
+        const prevH = prevByTicker.get(nextH.exchangeTicker.toUpperCase());
+        if (
+          prevH &&
+          (Math.abs(prevH.shares - nextH.shares) > 1e-6 ||
+            Math.abs(prevH.avgCostNative - nextH.avgCostNative) > 1e-4)
+        ) {
+          editedHoldings.push(
+            `${nextH.exchangeTicker}: ${formatQtyCompact(prevH.shares)} -> ${formatQtyCompact(nextH.shares)} sh`,
+          );
+        }
+      }
+
+      return {
+        addedCount: plan.importedCount,
+        editedHoldings,
+        removedCount,
+        skippedCount: plan.skippedDuplicates,
+      };
+    } catch {
+      return null;
+    }
+  }, [
+    parsed,
+    previewRows,
+    tickerOverrides,
+    data.investmentTxns,
+    data.holdingsMeta,
+    mode,
+    keepManualHoldings,
+    includeTrades,
+    includeDividends,
+  ]);
+
   const handleConfirmImport = async () => {
     if (!parsed || hasInvalidTickers || nothingSelectedToImport || isApplying) {
       return;
@@ -262,6 +345,7 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
           Object.keys(normalizedOverrides).length > 0
             ? normalizedOverrides
             : undefined,
+        autoSyncToSheets: autoSync,
       });
       onClose();
     } catch (err) {
@@ -620,6 +704,54 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
+            {liveDiff ? (
+              <div className="field-group">
+                <span className="field-label">
+                  Human Confirmation Diff Summary
+                </span>
+                <div
+                  id="ibkr-diff-summary"
+                  className="diff-summary-grid"
+                  role="region"
+                  aria-label="IBKR confirmation diff summary"
+                >
+                  <div className="diff-bucket is-added">
+                    <div className="diff-bucket-num tabular-num">
+                      +{liveDiff.addedCount}
+                    </div>
+                    <div className="diff-bucket-label">Added Rows</div>
+                  </div>
+                  <div className="diff-bucket is-edited">
+                    <div className="diff-bucket-num tabular-num">
+                      ~{liveDiff.editedHoldings.length}
+                    </div>
+                    <div className="diff-bucket-label">Edited Holdings</div>
+                  </div>
+                  <div className="diff-bucket is-removed">
+                    <div className="diff-bucket-num tabular-num">
+                      -{liveDiff.removedCount}
+                    </div>
+                    <div className="diff-bucket-label">Replaced Rows</div>
+                  </div>
+                  <div className="diff-bucket is-skipped">
+                    <div className="diff-bucket-num tabular-num">
+                      ={liveDiff.skippedCount}
+                    </div>
+                    <div className="diff-bucket-label">Skipped Dups</div>
+                  </div>
+                </div>
+                {liveDiff.editedHoldings.length > 0 ? (
+                  <div className="field-hint" style={{ margin: '4px 0 0' }}>
+                    Updated positions:{' '}
+                    {liveDiff.editedHoldings.slice(0, 5).join(' · ')}
+                    {liveDiff.editedHoldings.length > 5
+                      ? ` (+${liveDiff.editedHoldings.length - 5} more)`
+                      : ''}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             {parsed.warnings.length > 0 ? (
               <div className="ibkr-warnings-box">
                 <div className="field-label">Import Notices</div>
@@ -630,6 +762,26 @@ function IbkrImportContent({ onClose }: { onClose: () => void }) {
                 </ul>
               </div>
             ) : null}
+
+            <div className="ibkr-options-box">
+              <label
+                className="ibkr-checkbox-row"
+                htmlFor="chk-ibkr-autosync-sheets"
+              >
+                <input
+                  id="chk-ibkr-autosync-sheets"
+                  type="checkbox"
+                  checked={autoSync}
+                  onChange={(e) => setAutoSync(e.target.checked)}
+                  disabled={isApplying}
+                />
+                <span>
+                  {appMode === 'live' && activeSheet && signedIn
+                    ? `Automatically sync portfolio & Import_Log to Google Sheet "${activeSheet.title}"`
+                    : 'Auto-sync to Google Sheets when connected (currently saved locally in Demo Mode)'}
+                </span>
+              </label>
+            </div>
 
             <div className="ibkr-privacy-note">
               <ShieldCheck size={16} className="text-pos" aria-hidden="true" />

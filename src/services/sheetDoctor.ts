@@ -8,6 +8,7 @@ import type {
 } from '../types/finance';
 import { createFreshSpreadsheet, repairSpreadsheetTabs } from './sheetsApi';
 import {
+  ALL_WORKBOOK_TABS,
   isFormulaErrorCell,
   normalizeAccountKind,
   normalizeBudgetBucket,
@@ -15,10 +16,12 @@ import {
   normalizeInvestmentAction,
   normalizeRecurringFrequency,
   normalizeTransactionType,
+  OPTIONAL_V2_TABS,
   parseNumberCell,
   parseWorkbookRawTabs,
   REQUIRED_TABS,
   TAB_HEADERS,
+  V1_TRANSACTION_HEADERS,
 } from './sheetsSchema';
 
 function getCell(row: string[], index: number): string {
@@ -67,6 +70,8 @@ export function salvageCleanData(rawTabs: Record<string, string[][]>): AppDataSt
     investmentTxns: deduplicateById(parsed.investmentTxns),
     holdingsMeta,
     accounts: deduplicateById(parsed.accounts),
+    merchantRules: deduplicateById(parsed.merchantRules),
+    importLogs: deduplicateById(parsed.importLogs),
   };
 }
 
@@ -120,14 +125,29 @@ export function diagnoseWorkbook(
 
     const expectedHeaders = TAB_HEADERS[tab];
     if (!headersMatch(rows[0], expectedHeaders)) {
-      pushIssue({
-        tab,
-        row: 1,
-        severity: 'critical',
-        code: 'INVALID_HEADER',
-        message: `Worksheet "${tab}" header row does not match expected schema (${expectedHeaders.join(', ')}).`,
-        repairable: true,
-      });
+      if (
+        tab === 'Transactions' &&
+        headersMatch(rows[0], [...V1_TRANSACTION_HEADERS])
+      ) {
+        pushIssue({
+          tab,
+          row: 1,
+          severity: 'info',
+          code: 'SCHEMA_UPGRADE_AVAILABLE',
+          message:
+            'Transactions uses Schema v1 headers (A:H). Columns I:L (Account, ImportSource, ExternalRef, EntryStatus) will be added cleanly on Sync or Upgrade.',
+          repairable: true,
+        });
+      } else {
+        pushIssue({
+          tab,
+          row: 1,
+          severity: 'critical',
+          code: 'INVALID_HEADER',
+          message: `Worksheet "${tab}" header row does not match expected schema (${expectedHeaders.join(', ')}).`,
+          repairable: true,
+        });
+      }
     }
 
     const seenIds = new Set<string>();
@@ -547,7 +567,12 @@ export function diagnoseWorkbook(
           });
         }
 
+        const parsedAction = normalizeInvestmentAction(actionStr);
         const shares = parseNumberCell(sharesStr);
+        const validShares =
+          parsedAction === 'DIVIDEND'
+            ? Number.isFinite(shares) && shares >= 0
+            : Number.isFinite(shares) && shares > 0;
         if (!sharesStr) {
           rowCorrupted = true;
           pushIssue({
@@ -559,7 +584,7 @@ export function diagnoseWorkbook(
             message: `Investment_Txns row ${rowNum} is missing Shares.`,
             repairable: false,
           });
-        } else if (!isFormulaErrorCell(sharesStr) && (!Number.isFinite(shares) || shares <= 0)) {
+        } else if (!isFormulaErrorCell(sharesStr) && !validShares) {
           rowCorrupted = true;
           pushIssue({
             tab,
@@ -724,10 +749,23 @@ export function diagnoseWorkbook(
     }
   }
 
+  const missingV2Tabs = OPTIONAL_V2_TABS.filter((tab) => !tabTitles.includes(tab));
+  if (missingV2Tabs.length > 0) {
+    pushIssue({
+      tab: missingV2Tabs[0],
+      severity: 'info',
+      code: 'SCHEMA_UPGRADE_AVAILABLE',
+      message: `Schema v2 tabs (${missingV2Tabs.join(', ')}) are not yet created. Use "Upgrade Sheet to Schema v2" or Sync to add them.`,
+      repairable: true,
+    });
+  }
+
   let penalty = 0;
   let criticalCount = 0;
   for (const issue of issues) {
-    if (issue.code === 'MISSING_TAB') {
+    if (issue.code === 'SCHEMA_UPGRADE_AVAILABLE') {
+      continue;
+    } else if (issue.code === 'MISSING_TAB') {
       penalty += 15;
       criticalCount += 1;
     } else if (issue.code === 'INVALID_HEADER') {
@@ -777,7 +815,7 @@ export async function repairSpreadsheetInPlace(
   repairedAt: string;
 }> {
   const cleanData = salvageCleanData(rawTabs);
-  const missingTabsCreated = REQUIRED_TABS.filter((tab) => !tabTitles.includes(tab));
+  const missingTabsCreated = ALL_WORKBOOK_TABS.filter((tab) => !tabTitles.includes(tab));
   const result = await repairSpreadsheetTabs(
     spreadsheetId,
     token,

@@ -20,11 +20,13 @@ import {
 } from '../sheetDoctor';
 import {
   createFreshSpreadsheet,
+  ensureSchemaV2,
   fetchWorkbook,
   SheetsApiError,
   syncAllInputTabs,
 } from '../sheetsApi';
 import {
+  ALL_WORKBOOK_TABS,
   buildBudgetFormulaRow,
   buildHoldingsFormulaRows,
   INPUT_COLUMN_RANGES,
@@ -32,6 +34,8 @@ import {
   REQUIRED_TABS,
   serializeAppDataToTabRows,
   TAB_HEADERS,
+  V1_TRANSACTION_HEADERS,
+  V2_INPUT_COLUMN_RANGES,
 } from '../sheetsSchema';
 import {
   createSnapshotRecord,
@@ -94,11 +98,21 @@ function appDataToHealthyRawTabs(data: AppDataState): Record<string, string[][]>
       [...TAB_HEADERS.Accounts],
       ...serialized.Accounts.map((r) => r.map(String)),
     ],
+    Merchant_Rules: [
+      [...TAB_HEADERS.Merchant_Rules],
+      ...serialized.Merchant_Rules.map((r) =>
+        r.map((v) => (v === true ? 'TRUE' : v === false ? 'FALSE' : String(v))),
+      ),
+    ],
+    Import_Log: [
+      [...TAB_HEADERS.Import_Log],
+      ...serialized.Import_Log.map((r) => r.map(String)),
+    ],
   };
 }
 
 describe('sheetsSchema & formula builders', () => {
-  it('defines all 6 required tabs and input-only column ranges excluding Budgets!E:F and Holdings', () => {
+  it('defines Schema v2 tabs and input-only column ranges excluding Budgets!E:F and Holdings', () => {
     expect(REQUIRED_TABS).toEqual([
       'Transactions',
       'Budgets',
@@ -107,17 +121,24 @@ describe('sheetsSchema & formula builders', () => {
       'Holdings',
       'Accounts',
     ]);
+    expect(ALL_WORKBOOK_TABS).toEqual([
+      ...REQUIRED_TABS,
+      'Merchant_Rules',
+      'Import_Log',
+    ]);
     expect(INPUT_COLUMN_RANGES).toEqual({
-      Transactions: 'A2:H',
+      Transactions: 'A2:L',
       Budgets: 'A2:D',
       Recurring: 'A2:H',
       Investment_Txns: 'A2:I',
       Accounts: 'A2:G',
     });
+    expect(V2_INPUT_COLUMN_RANGES.Merchant_Rules).toBe('A2:F');
+    expect(V2_INPUT_COLUMN_RANGES.Import_Log).toBe('A2:I');
     expect('Holdings' in INPUT_COLUMN_RANGES).toBe(false);
   });
 
-  it('builds budget formula row tracking non-Income expenses and savings', () => {
+  it('builds budget formula row tracking non-Income expenses and excluding Transfer/Excluded', () => {
     const row = buildBudgetFormulaRow(2, {
       id: 'bgt-1',
       category: '=HDB',
@@ -130,6 +151,8 @@ describe('sheetsSchema & formula builders', () => {
     expect(row[3]).toBe(1800);
     expect(String(row[4])).toContain('SUMIFS(');
     expect(String(row[4])).toContain('"<>Income"');
+    expect(String(row[4])).toContain('"<>Transfer"');
+    expect(String(row[4])).toContain('"<>Excluded"');
     expect(String(row[4])).toContain('B2');
     expect(row[5]).toBe('=D2-E2');
   });
@@ -147,12 +170,23 @@ describe('sheetsSchema & formula builders', () => {
     expect(String(rows[4][16])).toContain('IF(A6="","",');
   });
 
-  it('parseWorkbookRawTabs parses all 6 tabs and ignores blank rows and Holdings formula errors', () => {
+  it('parseWorkbookRawTabs parses Schema v2 tabs, DIVIDEND shares=0, and ignores Holdings formula errors', () => {
     const starter = createStarterSingaporeData();
+    starter.investmentTxns.push({
+      id: 'inv-div-zero',
+      date: '2026-12-10',
+      action: 'DIVIDEND',
+      exchangeTicker: 'NYSE:VOO',
+      shares: 0,
+      pricePerShare: 18.5,
+      fee: 0,
+      currency: 'USD',
+      note: '[IBKR] Dividend',
+    });
     const rawTabs = appDataToHealthyRawTabs(starter);
 
     // Inject blank rows and formula errors (#N/A, #LOADING..., #REF!) in Holdings
-    rawTabs.Transactions.push(['', '', '', '', '', '', '', '']);
+    rawTabs.Transactions.push(['', '', '', '', '', '', '', '', '', '', '', '']);
     rawTabs.Holdings.push([
       'NYSE:SPY',
       '#LOADING...',
@@ -182,6 +216,7 @@ describe('sheetsSchema & formula builders', () => {
     expect(parsed.recurring).toHaveLength(starter.recurring.length);
     expect(parsed.investmentTxns).toHaveLength(starter.investmentTxns.length);
     expect(parsed.accounts).toHaveLength(starter.accounts.length);
+    expect(parsed.merchantRules).toHaveLength(starter.merchantRules.length);
     expect(parsed.holdingsMeta).toHaveLength(starter.holdingsMeta.length + 1);
 
     const spy = parsed.holdingsMeta.find((h) => h.exchangeTicker === 'NYSE:SPY');
@@ -215,10 +250,10 @@ describe('sheetsSchema & formula builders', () => {
 });
 
 describe('sheetDoctor diagnoseWorkbook & salvageCleanData', () => {
-  it('scores a healthy starter workbook at 100 with zero issues', () => {
+  it('scores a healthy Schema v2 8-tab workbook at 100 with zero issues', () => {
     const starter = createStarterSingaporeData();
     const rawTabs = appDataToHealthyRawTabs(starter);
-    const report = diagnoseWorkbook(rawTabs, [...REQUIRED_TABS]);
+    const report = diagnoseWorkbook(rawTabs, [...ALL_WORKBOOK_TABS]);
 
     expect(report.status).toBe('healthy');
     expect(report.score).toBe(100);
@@ -226,6 +261,27 @@ describe('sheetDoctor diagnoseWorkbook & salvageCleanData', () => {
     expect(report.missingTabs).toEqual([]);
     expect(report.corruptedRows).toBe(0);
     expect(report.salvageableRows).toBe(report.totalRowsScanned);
+  });
+
+  it('recognizes a legacy v1 6-tab sheet as healthy with SCHEMA_UPGRADE_AVAILABLE info notice', () => {
+    const starter = createStarterSingaporeData();
+    const v2Tabs = appDataToHealthyRawTabs(starter);
+    const v1Tabs: Record<string, string[][]> = {
+      Transactions: [
+        [...V1_TRANSACTION_HEADERS],
+        ...v2Tabs.Transactions.slice(1).map((r) => r.slice(0, 8)),
+      ],
+      Budgets: v2Tabs.Budgets,
+      Recurring: v2Tabs.Recurring,
+      Investment_Txns: v2Tabs.Investment_Txns,
+      Holdings: v2Tabs.Holdings,
+      Accounts: v2Tabs.Accounts,
+    };
+
+    const report = diagnoseWorkbook(v1Tabs, [...REQUIRED_TABS]);
+    expect(report.status).toBe('healthy');
+    expect(report.score).toBe(100);
+    expect(report.issues.some((i) => i.code === 'SCHEMA_UPGRADE_AVAILABLE')).toBe(true);
   });
 
   it('detects missing tabs, #REF!, bad dates, invalid tickers, NaN numbers, and duplicate IDs', () => {
@@ -251,7 +307,7 @@ describe('sheetDoctor diagnoseWorkbook & salvageCleanData', () => {
   it('detects invalid header rows', () => {
     const rawTabs = appDataToHealthyRawTabs(createBlankTemplateData());
     rawTabs.Transactions = [['Wrong', 'Headers', 'Only']];
-    const report = diagnoseWorkbook(rawTabs, [...REQUIRED_TABS]);
+    const report = diagnoseWorkbook(rawTabs, [...ALL_WORKBOOK_TABS]);
     expect(report.issues.some((i) => i.code === 'INVALID_HEADER' && i.tab === 'Transactions')).toBe(
       true,
     );
@@ -303,7 +359,7 @@ describe('csvExport OWASP sanitization', () => {
     const csv = exportTabCsv('Transactions', data);
     const lines = csv.split('\n');
     expect(lines[0]).toBe(
-      'ID,Date,Type,Category,Amount_SGD,Note,RecurringID,SplitGroupID',
+      'ID,Date,Type,Category,Amount_SGD,Note,RecurringID,SplitGroupID,Account,ImportSource,ExternalRef,EntryStatus',
     );
     // Formula payloads must start with leading apostrophe (inside quotes if containing commas)
     expect(lines[1]).toContain('"\'=HYPERLINK(""http://evil.example"",""Click"")"');
@@ -312,12 +368,13 @@ describe('csvExport OWASP sanitization', () => {
     expect(lines[2]).toContain("'-1+1");
   });
 
-  it('exports all 6 tabs in exportAllTabsCsvBundle and rejects unknown tab names', () => {
+  it('exports all 8 Schema v2 tabs in exportAllTabsCsvBundle and rejects unknown tab names', () => {
     const starter = createStarterSingaporeData();
     const bundle = exportAllTabsCsvBundle(starter);
-    expect(Object.keys(bundle)).toEqual([...REQUIRED_TABS]);
+    expect(Object.keys(bundle)).toEqual([...ALL_WORKBOOK_TABS]);
     expect(bundle.Holdings).toContain('NYSE:VOO');
     expect(bundle.Accounts).toContain('DBS Multiplier');
+    expect(bundle.Merchant_Rules).toContain('FAIRPRICE');
     expect(() => exportTabCsv('UnknownTab', starter)).toThrow();
   });
 });
@@ -415,35 +472,63 @@ describe('sheetsApi input-range protection and error handling', () => {
   });
 
   it('syncAllInputTabs clears and writes ONLY input column ranges without touching Budgets!E:F or Holdings', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({}),
-    });
+    const fetchMock = vi
+      .fn()
+      // 1. ensureSchemaV2 metadata GET
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          sheets: ALL_WORKBOOK_TABS.map((title) => ({ properties: { title } })),
+        }),
+      })
+      // 2. ensureSchemaV2 header/formula check GET
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          valueRanges: [
+            { values: [[...TAB_HEADERS.Transactions]] },
+            { values: [['=SUMIFS(Transactions!$E$2:$E, Transactions!$L$2:$L, "<>Transfer")']] },
+          ],
+        }),
+      })
+      // 3. batchClear
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      })
+      // 4. batchUpdate
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      });
     vi.stubGlobal('fetch', fetchMock);
 
     const starter = createStarterSingaporeData();
     await syncAllInputTabs('1AbCdEfGhIjKlMnOpQrStUvWxYz123456', 'mock-token', starter);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const clearBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const clearBody = JSON.parse(String(fetchMock.mock.calls[2][1]?.body));
     expect(clearBody.ranges).toEqual([
-      'Transactions!A2:H',
+      'Transactions!A2:L',
       'Budgets!A2:D',
       'Recurring!A2:H',
       'Investment_Txns!A2:I',
       'Accounts!A2:G',
+      'Merchant_Rules!A2:F',
+      'Import_Log!A2:I',
     ]);
     expect(clearBody.ranges.some((r: string) => r.includes('Holdings'))).toBe(false);
 
-    const updateBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    const updateBody = JSON.parse(String(fetchMock.mock.calls[3][1]?.body));
     expect(updateBody.valueInputOption).toBe('USER_ENTERED');
     const updatedRanges = updateBody.data.map((d: { range: string }) => d.range);
     expect(updatedRanges).toEqual([
-      'Transactions!A2:H',
+      'Transactions!A2:L',
       'Budgets!A2:D',
       'Recurring!A2:H',
       'Investment_Txns!A2:I',
       'Accounts!A2:G',
+      'Merchant_Rules!A2:F',
     ]);
     const budgetsPayload = updateBody.data.find(
       (d: { range: string }) => d.range === 'Budgets!A2:D',
@@ -451,7 +536,50 @@ describe('sheetsApi input-range protection and error handling', () => {
     expect(budgetsPayload.values[0]).toHaveLength(4);
   });
 
-  it('createFreshSpreadsheet populates headers, budget formulas, and Holdings formulas', async () => {
+  it('ensureSchemaV2 adds Merchant_Rules & Import_Log, extends Transactions!A1:L1, and updates Budgets SUMIFS', async () => {
+    const fetchMock = vi
+      .fn()
+      // 1. Metadata GET (legacy v1 6-tab sheet)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          sheets: REQUIRED_TABS.map((title) => ({ properties: { title } })),
+        }),
+      })
+      // 2. batchUpdate addSheet
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) })
+      // 3. header + formula check GET
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          valueRanges: [
+            { values: [[...V1_TRANSACTION_HEADERS]] },
+            { values: [['=SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B2)']] },
+          ],
+        }),
+      })
+      // 4. values:batchUpdate headers + Budgets!E2:F
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const starter = createStarterSingaporeData();
+    const res = await ensureSchemaV2(
+      '1AbCdEfGhIjKlMnOpQrStUvWxYz123456',
+      'mock-token',
+      starter.budgets,
+    );
+
+    expect(res.upgraded).toBe(true);
+    expect(res.addedTabs).toEqual(['Merchant_Rules', 'Import_Log']);
+    const writeBody = JSON.parse(String(fetchMock.mock.calls[3][1]?.body));
+    const ranges = writeBody.data.map((d: { range: string }) => d.range);
+    expect(ranges).toContain('Transactions!A1');
+    expect(ranges).toContain('Merchant_Rules!A1');
+    expect(ranges).toContain('Import_Log!A1');
+    expect(ranges.some((r: string) => r.startsWith('Budgets!E2:F'))).toBe(true);
+  });
+
+  it('createFreshSpreadsheet populates 8 Schema v2 tabs, headers, budget formulas, and Holdings formulas', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -471,7 +599,7 @@ describe('sheetsApi input-range protection and error handling', () => {
     const starter = createStarterSingaporeData();
     const record = await createFreshSpreadsheet('mock-token', 'My Meridian', starter);
     expect(record.spreadsheetId).toBe('1AbCdEfGhIjKlMnOpQrStUvWxYz123456');
-    expect(record.tabCount).toBe(6);
+    expect(record.tabCount).toBe(8);
 
     const batchUpdateBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
     const holdingsEntry = batchUpdateBody.data.find(
@@ -518,7 +646,7 @@ describe('sheetsApi input-range protection and error handling', () => {
       Object.keys(corrupted),
     );
 
-    expect(result.missingTabsCreated).toEqual(['Accounts']);
+    expect(result.missingTabsCreated).toEqual(['Accounts', 'Merchant_Rules', 'Import_Log']);
     expect(result.cleanData.transactions).toHaveLength(2);
     expect(fetchMock).toHaveBeenCalledTimes(3); // addSheet, batchClear, batchUpdate
 

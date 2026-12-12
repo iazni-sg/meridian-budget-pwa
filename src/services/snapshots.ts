@@ -7,10 +7,12 @@ import type {
   BudgetCategory,
   Holding,
   InvestmentTxn,
+  MerchantRule,
   RecurringItem,
   SnapshotRecord,
   Transaction,
 } from '../types/finance';
+import { createDefaultSingaporeMerchantRules } from './merchantRules';
 
 export const MAX_SNAPSHOTS = 15;
 
@@ -23,6 +25,7 @@ export interface ExportedWorkbookPayload {
 }
 
 const VALID_TXN_TYPES = new Set(['Expense', 'Income', 'Savings']);
+const VALID_ENTRY_STATUSES = new Set(['Cleared', 'Transfer', 'Excluded']);
 const VALID_BUCKETS = new Set(['Needs', 'Wants', 'Savings']);
 const VALID_FREQUENCIES = new Set(['Weekly', 'Biweekly', 'Monthly', 'Quarterly', 'Yearly']);
 const VALID_ACTIONS = new Set(['BUY', 'SELL', 'DIVIDEND']);
@@ -78,6 +81,18 @@ function validateTransaction(item: unknown, idx: number): Transaction {
   }
   if (typeof item.splitGroupId === 'string' && item.splitGroupId.trim()) {
     out.splitGroupId = item.splitGroupId.trim();
+  }
+  if (typeof item.account === 'string' && item.account.trim()) {
+    out.account = item.account.trim();
+  }
+  if (typeof item.importSource === 'string' && item.importSource.trim()) {
+    out.importSource = item.importSource.trim();
+  }
+  if (typeof item.externalRef === 'string' && item.externalRef.trim()) {
+    out.externalRef = item.externalRef.trim();
+  }
+  if (typeof item.entryStatus === 'string' && VALID_ENTRY_STATUSES.has(item.entryStatus)) {
+    out.entryStatus = item.entryStatus as Transaction['entryStatus'];
   }
   return out;
 }
@@ -327,6 +342,51 @@ function validateAppDataState(candidate: unknown): AppDataState {
       ? candidate.holdingsMeta.map((h, i) => validateHolding(h, i))
       : [],
     accounts: candidate.accounts.map((a, i) => validateAccount(a, i)),
+    merchantRules: Array.isArray(candidate.merchantRules)
+      ? candidate.merchantRules
+          .filter(isPlainRecord)
+          .filter(
+            (r) =>
+              typeof r.id === 'string' &&
+              typeof r.pattern === 'string' &&
+              typeof r.category === 'string' &&
+              typeof r.type === 'string' &&
+              VALID_TXN_TYPES.has(r.type),
+          )
+          .map((r) => ({
+            id: String(r.id).trim(),
+            pattern: String(r.pattern),
+            category: String(r.category).trim(),
+            type: r.type as MerchantRule['type'],
+            entryStatus:
+              typeof r.entryStatus === 'string' && VALID_ENTRY_STATUSES.has(r.entryStatus)
+                ? (r.entryStatus as MerchantRule['entryStatus'])
+                : 'Cleared',
+            active: typeof r.active === 'boolean' ? r.active : true,
+          }))
+      : createDefaultSingaporeMerchantRules(),
+    importLogs: Array.isArray(candidate.importLogs)
+      ? candidate.importLogs
+          .filter(isPlainRecord)
+          .filter(
+            (l) =>
+              typeof l.id === 'string' &&
+              typeof l.timestamp === 'string' &&
+              typeof l.institution === 'string',
+          )
+          .map((l) => ({
+            id: String(l.id).trim(),
+            timestamp: String(l.timestamp).trim(),
+            sourceType: l.sourceType === 'IBKR' ? 'IBKR' : 'Bank',
+            institution: String(l.institution).trim(),
+            statementPeriod:
+              typeof l.statementPeriod === 'string' ? l.statementPeriod : '',
+            addedCount: typeof l.addedCount === 'number' ? l.addedCount : 0,
+            editedCount: typeof l.editedCount === 'number' ? l.editedCount : 0,
+            removedCount: typeof l.removedCount === 'number' ? l.removedCount : 0,
+            snapshotId: typeof l.snapshotId === 'string' ? l.snapshotId : '',
+          }))
+      : [],
   };
 }
 

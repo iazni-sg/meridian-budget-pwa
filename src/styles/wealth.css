@@ -1572,4 +1572,308 @@
   color: var(--text-secondary);
 }
 
+/* ===========================
+   Bank Import Modal & Diff UI
+   =========================== */
+
+.activity-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.txn-account-pill {
+  background-color: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--accent-sky);
+}
+
+.txn-transfer-pill {
+  background-color: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: var(--accent-amber);
+}
+
+.bank-modal-sheet {
+  max-width: 720px;
+  width: 100%;
+  max-height: 90dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bank-guide-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bank-password-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.bank-password-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.bank-password-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bank-password-row .field-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.bank-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bank-file-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bank-file-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bank-file-meta {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.bank-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bank-ym-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.bank-ym-input {
+  min-height: 44px;
+  width: 150px;
+}
+
+.bank-balance-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  margin-top: 4px;
+}
+
+.diff-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.diff-bucket {
+  padding: 10px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.diff-bucket.is-added {
+  border-color: rgba(16, 185, 129, 0.45);
+  background-color: rgba(16, 185, 129, 0.08);
+}
+
+.diff-bucket.is-added .diff-bucket-num {
+  color: var(--accent-emerald);
+}
+
+.diff-bucket.is-edited {
+  border-color: rgba(56, 189, 248, 0.45);
+  background-color: rgba(56, 189, 248, 0.08);
+}
+
+.diff-bucket.is-edited .diff-bucket-num {
+  color: var(--accent-sky);
+}
+
+.diff-bucket.is-removed {
+  border-color: rgba(244, 63, 94, 0.4);
+  background-color: rgba(244, 63, 94, 0.07);
+}
+
+.diff-bucket.is-removed .diff-bucket-num {
+  color: var(--accent-rose);
+}
+
+.diff-bucket.is-skipped .diff-bucket-num {
+  color: var(--text-secondary);
+}
+
+.diff-bucket-num {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.diff-bucket-label {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.bank-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bank-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bank-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bank-review-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+}
+
+.bank-review-row.is-unchecked {
+  opacity: 0.58;
+}
+
+.bank-review-row.is-duplicate {
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.bank-review-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.bank-review-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-emerald);
+}
+
+.bank-review-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bank-review-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bank-review-desc {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.bank-review-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bank-inline-select {
+  min-height: 44px;
+  font-size: 0.8rem;
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.bank-review-amount {
+  flex-shrink: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  padding-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .diff-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bank-review-row {
+    flex-wrap: wrap;
+  }
+
+  .bank-review-amount {
+    width: 100%;
+    text-align: right;
+    padding-top: 0;
+  }
+}
 

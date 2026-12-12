@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   History,
   KeyRound,
+  Landmark,
   Lock,
   Maximize2,
   Minimize2,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useFinance } from '../store/financeStore';
 import type { LayoutMode } from '../types/finance';
+import { BankImportModal } from './BankImportModal';
 import { IbkrImportModal } from './IbkrImportModal';
 import { SheetDoctorModal } from './SheetDoctorModal';
 import '../styles/wealth.css';
@@ -41,6 +43,7 @@ export function SheetsVaultTab() {
   const {
     mode,
     layoutMode,
+    autoSyncOnImport,
     clientId,
     signedIn,
     activeSheet,
@@ -51,6 +54,7 @@ export function SheetsVaultTab() {
     isSyncing,
     syncStatus,
     setLayoutMode,
+    setAutoSyncOnImport,
     setClientId,
     signInGoogle,
     signOutGoogle,
@@ -58,6 +62,7 @@ export function SheetsVaultTab() {
     switchSavedSheet,
     createFreshSheet,
     syncNow,
+    upgradeSheetSchemaV2,
     runSheetDoctor,
     saveSnapshot,
     restoreSnapshot,
@@ -81,6 +86,7 @@ export function SheetsVaultTab() {
   );
   const [doctorModalOpen, setDoctorModalOpen] = useState(false);
   const [ibkrModalOpen, setIbkrModalOpen] = useState(false);
+  const [bankModalOpen, setBankModalOpen] = useState(false);
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [setupPinInput, setSetupPinInput] = useState('');
   const [autoLockMins, setAutoLockMins] = useState(5);
@@ -483,7 +489,7 @@ export function SheetsVaultTab() {
           </div>
 
           <p className="field-hint" style={{ margin: 0 }}>
-            Scans all 6 required tabs for missing headers, broken{' '}
+            Scans all 6 required tabs plus Schema v2 automation tabs for missing headers, broken{' '}
             <code className="mono-num">#REF!</code>/<code className="mono-num">#N/A</code>{' '}
             formulas, duplicate IDs, and malformed tickers. Creates a snapshot before any repair.
           </p>
@@ -520,6 +526,24 @@ export function SheetsVaultTab() {
               }}
             >
               <span>Simulate Corruption Test</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-upgrade-schema-v2"
+              className="btn btn-secondary btn-compact"
+              aria-label="Upgrade connected sheet to Schema v2 (8 tabs)"
+              disabled={isSyncing}
+              onClick={() => {
+                void upgradeSheetSchemaV2();
+              }}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              <span>
+                {activeSheet && activeSheet.tabCount >= 8
+                  ? 'Verify Schema v2 (8 Tabs)'
+                  : 'Upgrade Sheet to Schema v2'}
+              </span>
             </button>
 
             {healthReport ? (
@@ -651,6 +675,33 @@ export function SheetsVaultTab() {
               <Upload size={16} aria-hidden="true" />
               <span>Import IBKR CSV</span>
             </button>
+            <button
+              type="button"
+              id="btn-vault-import-bank"
+              className="btn btn-secondary btn-compact"
+              aria-label="Import Singapore Bank PDF or CSV statements"
+              onClick={() => setBankModalOpen(true)}
+            >
+              <Landmark size={16} aria-hidden="true" />
+              <span>Import Bank PDF / CSV</span>
+            </button>
+          </div>
+
+          <div className="ibkr-options-box">
+            <label
+              className="ibkr-checkbox-row"
+              htmlFor="chk-vault-autosync-imports"
+            >
+              <input
+                id="chk-vault-autosync-imports"
+                type="checkbox"
+                checked={autoSyncOnImport}
+                onChange={(e) => setAutoSyncOnImport(e.target.checked)}
+              />
+              <span>
+                Auto-sync Bank &amp; IBKR imports directly to Google Sheets when connected (Schema v2)
+              </span>
+            </label>
           </div>
 
           <div className="file-import-row">
@@ -965,6 +1016,11 @@ export function SheetsVaultTab() {
       <IbkrImportModal
         isOpen={ibkrModalOpen}
         onClose={() => setIbkrModalOpen(false)}
+      />
+
+      <BankImportModal
+        isOpen={bankModalOpen}
+        onClose={() => setBankModalOpen(false)}
       />
     </section>
   );

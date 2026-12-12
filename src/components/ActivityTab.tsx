@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Landmark,
   Pencil,
   Plus,
   Search,
@@ -13,6 +14,7 @@ import { unsanitizeDisplay } from '../security/sanitize';
 import { useFinance } from '../store/financeStore';
 import type { Transaction, TransactionType } from '../types/finance';
 import { formatCurrency, formatMonthLabel } from '../utils/calculations';
+import BankImportModal from './BankImportModal';
 import QuickAddModal, { type SplitPrefillData } from './QuickAddModal';
 import SplitTransactionModal from './SplitTransactionModal';
 import '../styles/budget.css';
@@ -22,7 +24,7 @@ export interface ActivityTabProps {
   onOpenSplit?: (prefill?: SplitPrefillData) => void;
 }
 
-type TypeFilter = 'All' | TransactionType;
+type TypeFilter = 'All' | TransactionType | 'Transfers';
 type ActivityScope = 'month' | 'all';
 
 function formatDateHeading(isoDate: string): string {
@@ -63,6 +65,7 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
   const [splitPrefill, setSplitPrefill] = useState<SplitPrefillData | null>(
     null,
   );
+  const [bankModalOpen, setBankModalOpen] = useState(false);
 
   const categoryOptions = useMemo(() => {
     const unique = new Set<string>();
@@ -89,7 +92,11 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return scopedTransactions.filter((txn) => {
-      if (typeFilter !== 'All' && txn.type !== typeFilter) {
+      const isTransferOrExcluded =
+        txn.entryStatus === 'Transfer' || txn.entryStatus === 'Excluded';
+      if (typeFilter === 'Transfers') {
+        if (!isTransferOrExcluded) return false;
+      } else if (typeFilter !== 'All' && txn.type !== typeFilter) {
         return false;
       }
       const catDisplay = unsanitizeDisplay(txn.category);
@@ -125,11 +132,17 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
 
   const filteredNetFlow = useMemo(() => {
     return filteredTransactions.reduce((sum, txn) => {
+      if (
+        typeFilter !== 'Transfers' &&
+        (txn.entryStatus === 'Transfer' || txn.entryStatus === 'Excluded')
+      ) {
+        return sum;
+      }
       if (txn.type === 'Income') return sum + txn.amountSgd;
       if (txn.type === 'Expense') return sum - txn.amountSgd;
       return sum;
     }, 0);
-  }, [filteredTransactions]);
+  }, [filteredTransactions, typeFilter]);
 
   const handleOpenAdd = () => {
     if (onOpenQuickAdd) {
@@ -174,16 +187,29 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
       <div className="tab-header-row">
         <h1 className="page-title">Activity</h1>
 
-        <button
-          id="btn-activity-add"
-          type="button"
-          className="btn btn-primary btn-compact"
-          onClick={handleOpenAdd}
-          aria-label="Add new transaction"
-        >
-          <Plus size={16} aria-hidden="true" />
-          <span>Add</span>
-        </button>
+        <div className="activity-header-actions">
+          <button
+            id="btn-import-bank-activity"
+            type="button"
+            className="btn btn-secondary btn-compact"
+            onClick={() => setBankModalOpen(true)}
+            aria-label="Import bank statement PDF or CSV"
+          >
+            <Landmark size={16} aria-hidden="true" />
+            <span>Import Bank</span>
+          </button>
+
+          <button
+            id="btn-activity-add"
+            type="button"
+            className="btn btn-primary btn-compact"
+            onClick={handleOpenAdd}
+            aria-label="Add new transaction"
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span>Add</span>
+          </button>
+        </div>
       </div>
 
       <div className="activity-controls-bar">
@@ -265,7 +291,7 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
           role="group"
           aria-label="Filter transactions by type"
         >
-          {(['All', 'Expense', 'Income', 'Savings'] as const).map((t) => {
+          {(['All', 'Expense', 'Income', 'Savings', 'Transfers'] as const).map((t) => {
             const active = typeFilter === t;
             return (
               <button
@@ -376,6 +402,17 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
                           {isIncome ? (
                             <span className="pill pill-pos">Income</span>
                           ) : null}
+                          {txn.account ? (
+                            <span className="pill txn-account-pill">
+                              {unsanitizeDisplay(txn.account)}
+                            </span>
+                          ) : null}
+                          {txn.entryStatus === 'Transfer' ||
+                          txn.entryStatus === 'Excluded' ? (
+                            <span className="pill txn-transfer-pill">
+                              {txn.entryStatus}
+                            </span>
+                          ) : null}
                           {txn.splitGroupId ? (
                             <span className="pill pill-sky">Split</span>
                           ) : null}
@@ -478,6 +515,11 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
           }}
         />
       ) : null}
+
+      <BankImportModal
+        isOpen={bankModalOpen}
+        onClose={() => setBankModalOpen(false)}
+      />
     </div>
   );
 }

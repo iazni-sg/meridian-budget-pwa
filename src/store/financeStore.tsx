@@ -40,14 +40,16 @@ import {
 } from '../services/sheetDoctor';
 import {
   createFreshSpreadsheet,
+  ensureSchemaV2,
   fetchWorkbook,
   syncAllInputTabs,
 } from '../services/sheetsApi';
+import { createDefaultSingaporeMerchantRules } from '../services/merchantRules';
 import {
-  REQUIRED_TABS,
-  type RequiredTabName,
+  ALL_WORKBOOK_TABS,
   serializeAppDataToTabRows,
   TAB_HEADERS,
+  type WorkbookTabName,
 } from '../services/sheetsSchema';
 import {
   createSnapshotRecord,
@@ -60,9 +62,12 @@ import {
 import type {
   AccountItem,
   AppDataState,
+  BankImportApplyInput,
+  BankImportApplyResult,
   BudgetCategory,
   IbkrImportApplyInput,
   IbkrImportSummary,
+  ImportLogEntry,
   InvestmentTxn,
   LayoutMode,
   MonthlySummary,
@@ -99,6 +104,7 @@ interface StoredAppPrefs {
   activeSheet: SheetRecord | null;
   savedSheets: SheetRecord[];
   activeMonth: string;
+  autoSyncOnImport: boolean;
 }
 
 interface DoctorRawTabsContext {
@@ -121,6 +127,7 @@ export interface FinanceContextValue {
   stealthMode: boolean;
   layoutMode: LayoutMode;
   syncStatus: SyncStatus;
+  autoSyncOnImport: boolean;
   clientId: string;
   signedIn: boolean;
   activeSheet: SheetRecord | null;
@@ -176,6 +183,7 @@ export interface FinanceContextValue {
   ) => void;
   deleteInvestmentTxn: (id: string) => void;
   importIbkrStatement: (input: IbkrImportApplyInput) => Promise<IbkrImportSummary>;
+  importBankStatements: (input: BankImportApplyInput) => Promise<BankImportApplyResult>;
 
   // Accounts CRUD
   addAccount: (input: Omit<AccountItem, 'id'>) => AccountItem;
@@ -183,6 +191,7 @@ export interface FinanceContextValue {
   deleteAccount: (id: string) => void;
 
   // Google Sheets & Sheet Doctor actions
+  setAutoSyncOnImport: (enabled: boolean) => void;
   setClientId: (id: string) => boolean;
   signInGoogle: () => Promise<boolean>;
   signOutGoogle: () => void;
@@ -193,6 +202,7 @@ export interface FinanceContextValue {
     template: 'starter' | 'blank',
   ) => Promise<boolean>;
   syncNow: () => Promise<boolean>;
+  upgradeSheetSchemaV2: () => Promise<boolean>;
   runSheetDoctor: (
     simulateCorruption?: boolean,
   ) => Promise<SheetHealthReport | null>;
@@ -208,7 +218,7 @@ export interface FinanceContextValue {
   deleteSnapshot: (id: string) => void;
   importBackupJson: (text: string) => boolean;
   exportBackupJson: () => string;
-  exportAllCsv: () => Record<RequiredTabName, string>;
+  exportAllCsv: () => Record<WorkbookTabName, string>;
 
   // Security & PIN Lock actions
   setupPin: (pin: string, autoLockMinutes?: number) => Promise<PinActionResult>;
@@ -260,6 +270,11 @@ function normalizeLoadedAppData(raw: AppDataState): AppDataState {
     investmentTxns: raw.investmentTxns ?? [],
     holdingsMeta: Array.isArray(raw.holdingsMeta) ? raw.holdingsMeta : [],
     accounts: raw.accounts ?? [],
+    merchantRules:
+      Array.isArray(raw.merchantRules) && raw.merchantRules.length > 0
+        ? raw.merchantRules
+        : createDefaultSingaporeMerchantRules(),
+    importLogs: Array.isArray(raw.importLogs) ? raw.importLogs : [],
   };
 }
 
@@ -369,9 +384,17 @@ function buildLocalRawTabs(data: AppDataState): {
       [...TAB_HEADERS.Accounts],
       ...serialized.Accounts.map((row) => row.map((c) => String(c))),
     ],
+    Merchant_Rules: [
+      [...TAB_HEADERS.Merchant_Rules],
+      ...serialized.Merchant_Rules.map((row) => row.map((c) => String(c))),
+    ],
+    Import_Log: [
+      [...TAB_HEADERS.Import_Log],
+      ...serialized.Import_Log.map((row) => row.map((c) => String(c))),
+    ],
   };
 
-  return { rawTabs, tabTitles: [...REQUIRED_TABS] };
+  return { rawTabs, tabTitles: [...ALL_WORKBOOK_TABS] };
 }
 
 function upsertSheetRecord(
@@ -450,6 +473,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [clientId, setClientIdState] = useState<string>(
     typeof initialPrefs.clientId === 'string' ? initialPrefs.clientId : '',
   );
+  const [autoSyncOnImport, setAutoSyncOnImportState] = useState<boolean>(
+    initialPrefs.autoSyncOnImport ?? true,
+  );
   const [signedIn, setSignedIn] = useState<boolean>(() => checkGoogleSignedIn());
   const [activeSheet, setActiveSheet] = useState<SheetRecord | null>(
     initialPrefs.activeSheet ?? null,
@@ -476,6 +502,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
   );
+
+  const setAutoSyncOnImport = useCallback((enabled: boolean) => {
+    setAutoSyncOnImportState(Boolean(enabled));
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id);
@@ -537,8 +567,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       activeSheet,
       savedSheets,
       activeMonth,
+      autoSyncOnImport,
     });
-  }, [mode, stealthMode, layoutMode, clientId, activeSheet, savedSheets, activeMonth]);
+  }, [
+    mode,
+    stealthMode,
+    layoutMode,
+    clientId,
+    activeSheet,
+    savedSheets,
+    activeMonth,
+    autoSyncOnImport,
+  ]);
 
   // Persist vault data whenever unlocked data changes (encrypted when PIN lock enabled)
   const enqueueVaultPersist = useCallback(
@@ -952,16 +992,86 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setSnapshots(nextSnapshots);
       await persistSnapshotList(nextSnapshots);
 
-      setData((prev) => ({
-        ...prev,
+      const removedCount = Math.max(
+        0,
+        data.investmentTxns.length + plan.importedCount - plan.nextInvestmentTxns.length,
+      );
+      const prevMetaByTicker = new Map(
+        data.holdingsMeta.map((h) => [h.exchangeTicker.toUpperCase(), h]),
+      );
+      let editedCount = 0;
+      for (const nextH of plan.nextHoldingsMeta) {
+        const prevH = prevMetaByTicker.get(nextH.exchangeTicker.toUpperCase());
+        if (
+          prevH &&
+          (Math.abs(prevH.shares - nextH.shares) > 1e-6 ||
+            Math.abs(prevH.avgCostNative - nextH.avgCostNative) > 1e-4)
+        ) {
+          editedCount += 1;
+        }
+      }
+
+      const logEntry: ImportLogEntry = {
+        id: makeId('imp'),
+        timestamp: new Date().toISOString(),
+        sourceType: 'IBKR',
+        institution: 'Interactive Brokers',
+        statementPeriod: input.parsed.periodLabel || input.parsed.endDate || 'CSV',
+        addedCount: plan.importedCount,
+        editedCount,
+        removedCount,
+        snapshotId: snapRecord.id,
+      };
+
+      const nextData: AppDataState = {
+        ...data,
         investmentTxns: plan.nextInvestmentTxns,
         holdingsMeta: plan.nextHoldingsMeta,
-      }));
+        importLogs: [logEntry, ...data.importLogs].slice(0, 100),
+      };
+
+      setData(nextData);
       setHealthReport(null);
       doctorRawTabsRef.current = null;
       markLocalEdit(
         `IBKR import (${input.parsed.statementKind.toUpperCase()}): ${plan.importedCount} rows`,
       );
+
+      let syncedToSheets = false;
+      const shouldAutoSync = input.autoSyncToSheets ?? autoSyncOnImport;
+      const token = getValidToken();
+      if (shouldAutoSync && mode === 'live' && activeSheet && token) {
+        setIsSyncing(true);
+        try {
+          const syncRes = await syncAllInputTabs(
+            activeSheet.spreadsheetId,
+            token,
+            nextData,
+          );
+          syncedToSheets = true;
+          const updatedSheet: SheetRecord = {
+            ...activeSheet,
+            lastSyncedAt: syncRes.lastSyncedAt,
+            tabCount: ALL_WORKBOOK_TABS.length,
+          };
+          setActiveSheet(updatedSheet);
+          setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+          setSyncStatus({
+            phase: 'synced',
+            lastSyncedAt: syncRes.lastSyncedAt,
+            message: `Auto-synced IBKR import at ${new Date(syncRes.lastSyncedAt).toLocaleTimeString()}`,
+          });
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : 'Auto-sync to Google Sheets failed.';
+          pushToast(
+            'warning',
+            `IBKR import saved locally, but Google Sheets auto-sync failed: ${msg}`,
+          );
+        } finally {
+          setIsSyncing(false);
+        }
+      }
 
       const summaryParts: string[] = [];
       if (plan.holdingsUpdated > 0) {
@@ -975,6 +1085,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (plan.skippedDuplicates > 0) {
         summaryParts.push(`${plan.skippedDuplicates} duplicates skipped`);
       }
+      if (syncedToSheets) {
+        summaryParts.push('synced to Sheets');
+      }
       const detail =
         summaryParts.length > 0 ? summaryParts.join(', ') : 'no new rows';
       pushToast('success', `IBKR import complete: ${detail}.`);
@@ -985,10 +1098,231 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         holdingsUpdated: plan.holdingsUpdated,
         dividendsAdded: plan.dividendsAdded,
         snapshotId: snapRecord.id,
+        syncedToSheets,
       };
     },
     [
-      activeSheet?.title,
+      activeSheet,
+      autoSyncOnImport,
+      mode,
+      data,
+      snapshots,
+      persistSnapshotList,
+      markLocalEdit,
+      pushToast,
+    ],
+  );
+
+  const importBankStatements = useCallback(
+    async (input: BankImportApplyInput): Promise<BankImportApplyResult> => {
+      const sheetTitle =
+        activeSheet?.title ??
+        (mode === 'demo' ? 'Demo Workbook' : 'Meridian Workbook');
+      const snapRecord = createSnapshotRecord(
+        data,
+        'Pre-Bank Import',
+        'manual',
+        sheetTitle,
+      );
+      const nextSnapshots = [snapRecord, ...snapshots].slice(0, MAX_SNAPSHOTS);
+      setSnapshots(nextSnapshots);
+      await persistSnapshotList(nextSnapshots);
+
+      const existingRefs = new Set<string>();
+      const existingContentKeys = new Set<string>();
+      for (const t of data.transactions) {
+        if (t.externalRef && t.externalRef.trim()) {
+          existingRefs.add(t.externalRef.trim().toLowerCase());
+        }
+        const normNote = t.note.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 32);
+        existingContentKeys.add(
+          `${t.date}|${t.type}|${t.amountSgd.toFixed(2)}|${normNote}`,
+        );
+      }
+
+      const addedTxns: Transaction[] = [];
+      let skippedInCommit = 0;
+
+      for (const row of input.rowsToAdd) {
+        if (!row.included) continue;
+        const refKey = row.externalRef.trim().toLowerCase();
+        const normDesc = row.description
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '')
+          .slice(0, 32);
+        const contentKey = `${row.date}|${row.type}|${row.amountSgd.toFixed(2)}|${normDesc}`;
+
+        if (
+          (refKey && existingRefs.has(refKey)) ||
+          existingContentKeys.has(contentKey)
+        ) {
+          skippedInCommit += 1;
+          continue;
+        }
+        if (refKey) existingRefs.add(refKey);
+        existingContentKeys.add(contentKey);
+
+        addedTxns.push({
+          id: makeId('txn'),
+          date: row.date,
+          type: row.type,
+          category: row.category,
+          amountSgd: Number(row.amountSgd.toFixed(2)),
+          note: row.foreignCurrencyNote
+            ? `${row.description} (${row.foreignCurrencyNote})`
+            : row.description,
+          account: row.accountName,
+          importSource: row.importSource,
+          externalRef: row.externalRef,
+          entryStatus: row.entryStatus,
+        });
+      }
+
+      const transferCount = addedTxns.filter(
+        (t) => t.entryStatus === 'Transfer' || t.entryStatus === 'Excluded',
+      ).length;
+
+      const totalStatementRows = input.statements.reduce(
+        (sum, stmt) => sum + stmt.rows.length,
+        0,
+      );
+      const skippedCount = Math.max(
+        skippedInCommit,
+        totalStatementRows - addedTxns.length,
+      );
+
+      let nextAccounts = data.accounts.slice();
+      let editedAccountsCount = 0;
+      for (const proposal of input.accountUpdates) {
+        if (!proposal.include) continue;
+        const matchIdx = nextAccounts.findIndex(
+          (a) =>
+            (proposal.accountId && a.id === proposal.accountId) ||
+            a.name.trim().toLowerCase() === proposal.name.trim().toLowerCase(),
+        );
+        if (matchIdx >= 0) {
+          nextAccounts[matchIdx] = {
+            ...nextAccounts[matchIdx],
+            balanceSgd: proposal.newBalanceSgd,
+            updatedAt: proposal.updatedAt,
+          };
+          editedAccountsCount += 1;
+        } else {
+          nextAccounts = [
+            ...nextAccounts,
+            {
+              id: makeId('acc'),
+              name: proposal.name,
+              kind: proposal.kind,
+              institution: proposal.institution,
+              balanceSgd: proposal.newBalanceSgd,
+              updatedAt: proposal.updatedAt,
+              note: 'Added from bank statement import',
+            },
+          ];
+          editedAccountsCount += 1;
+        }
+      }
+
+      const institutions = Array.from(
+        new Set(input.statements.map((s) => s.institution)),
+      ).join(', ');
+      const periods = Array.from(
+        new Set(input.statements.map((s) => s.periodLabel)),
+      )
+        .join(' | ')
+        .slice(0, 80);
+
+      const logEntry: ImportLogEntry = {
+        id: makeId('imp'),
+        timestamp: new Date().toISOString(),
+        sourceType: 'Bank',
+        institution: institutions || 'Bank Import',
+        statementPeriod: periods || new Date().toISOString().slice(0, 7),
+        addedCount: addedTxns.length,
+        editedCount: editedAccountsCount,
+        removedCount: 0,
+        snapshotId: snapRecord.id,
+      };
+
+      const mergedTransactions = [...addedTxns, ...data.transactions].sort((a, b) =>
+        b.date.localeCompare(a.date),
+      );
+
+      const nextData: AppDataState = {
+        ...data,
+        transactions: mergedTransactions,
+        accounts: nextAccounts,
+        importLogs: [logEntry, ...data.importLogs].slice(0, 100),
+      };
+
+      setData(nextData);
+      setHealthReport(null);
+      doctorRawTabsRef.current = null;
+      markLocalEdit(
+        `Bank import: +${addedTxns.length} rows (${transferCount} transfers excluded)`,
+      );
+
+      let syncedToSheets = false;
+      const shouldAutoSync = input.autoSyncToSheets ?? autoSyncOnImport;
+      const token = getValidToken();
+      if (shouldAutoSync && mode === 'live' && activeSheet && token) {
+        setIsSyncing(true);
+        try {
+          const syncRes = await syncAllInputTabs(
+            activeSheet.spreadsheetId,
+            token,
+            nextData,
+          );
+          syncedToSheets = true;
+          const updatedSheet: SheetRecord = {
+            ...activeSheet,
+            lastSyncedAt: syncRes.lastSyncedAt,
+            tabCount: ALL_WORKBOOK_TABS.length,
+          };
+          setActiveSheet(updatedSheet);
+          setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+          setSyncStatus({
+            phase: 'synced',
+            lastSyncedAt: syncRes.lastSyncedAt,
+            message: `Auto-synced bank import at ${new Date(syncRes.lastSyncedAt).toLocaleTimeString()}`,
+          });
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : 'Auto-sync to Google Sheets failed.';
+          pushToast(
+            'warning',
+            `Bank import saved locally, but Google Sheets auto-sync failed: ${msg}`,
+          );
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      const msgParts = [`+${addedTxns.length} added`];
+      if (editedAccountsCount > 0) {
+        msgParts.push(`${editedAccountsCount} account(s) updated`);
+      }
+      if (transferCount > 0) {
+        msgParts.push(`${transferCount} transfer(s) excluded from totals`);
+      }
+      if (syncedToSheets) {
+        msgParts.push('synced to Sheets');
+      }
+      pushToast('success', `Bank import complete: ${msgParts.join(', ')}.`);
+
+      return {
+        addedCount: addedTxns.length,
+        editedAccountsCount,
+        skippedCount,
+        transferCount,
+        snapshotId: snapRecord.id,
+        syncedToSheets,
+      };
+    },
+    [
+      activeSheet,
+      autoSyncOnImport,
       mode,
       data,
       snapshots,
@@ -1133,17 +1467,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return json;
   }, [activeSheet?.title, data, pushToast]);
 
-  const exportAllCsv = useCallback((): Record<RequiredTabName, string> => {
+  const exportAllCsv = useCallback((): Record<WorkbookTabName, string> => {
     const bundle = exportAllTabsCsvBundle(data);
     const dateStamp = new Date().toISOString().slice(0, 10);
-    for (const tab of REQUIRED_TABS) {
+    for (const tab of ALL_WORKBOOK_TABS) {
       triggerFileDownload(
         `meridian-${tab.toLowerCase()}-${dateStamp}.csv`,
         bundle[tab],
         'text/csv;charset=utf-8',
       );
     }
-    pushToast('success', 'Exported all 6 worksheet CSV files.');
+    pushToast('success', 'Exported all 8 worksheet CSV files.');
     return bundle;
   }, [data, pushToast]);
 
@@ -1295,7 +1629,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         title: `Linked Sheet (${id.slice(0, 6)}…)`,
         url: `https://docs.google.com/spreadsheets/d/${id}/edit`,
         lastSyncedAt: new Date().toISOString(),
-        tabCount: REQUIRED_TABS.length,
+        tabCount: ALL_WORKBOOK_TABS.length,
       };
       setActiveSheet(record);
       setSavedSheets((prev) => upsertSheetRecord(prev, record));
@@ -1486,6 +1820,54 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return true;
   }, [mode, activeSheet, data, pushToast]);
 
+  const upgradeSheetSchemaV2 = useCallback(async (): Promise<boolean> => {
+    const token = getValidToken();
+    if (mode === 'live' && activeSheet && token) {
+      setIsSyncing(true);
+      try {
+        const res = await ensureSchemaV2(
+          activeSheet.spreadsheetId,
+          token,
+          data.budgets,
+        );
+        const nowIso = new Date().toISOString();
+        const updatedSheet: SheetRecord = {
+          ...activeSheet,
+          lastSyncedAt: nowIso,
+          tabCount: ALL_WORKBOOK_TABS.length,
+        };
+        setActiveSheet(updatedSheet);
+        setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        doctorRawTabsRef.current = null;
+        setHealthReport(null);
+        setSyncStatus({
+          phase: 'synced',
+          lastSyncedAt: nowIso,
+          message: 'Schema v2 active (8 tabs)',
+        });
+        pushToast(
+          'success',
+          res.upgraded
+            ? 'Upgraded connected Google Sheet to Schema v2 (8 tabs & Transfer exclusion).'
+            : 'Connected Google Sheet already matches Schema v2 (8 tabs).',
+        );
+        return true;
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Schema v2 upgrade failed.';
+        pushToast('error', msg);
+        return false;
+      } finally {
+        setIsSyncing(false);
+      }
+    }
+
+    const localTabs = buildLocalRawTabs(data);
+    setHealthReport(diagnoseWorkbook(localTabs.rawTabs, localTabs.tabTitles));
+    pushToast('info', 'Demo workbook already uses Schema v2 (8 tabs).');
+    return true;
+  }, [mode, activeSheet, data, pushToast]);
+
   const runSheetDoctor = useCallback(
     async (
       simulateCorruption = false,
@@ -1600,7 +1982,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const updatedSheet: SheetRecord = {
           ...activeSheet,
           lastSyncedAt: repaired.repairedAt,
-          tabCount: REQUIRED_TABS.length,
+          tabCount: ALL_WORKBOOK_TABS.length,
         };
         setActiveSheet(updatedSheet);
         setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
@@ -1941,6 +2323,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       stealthMode,
       layoutMode,
       syncStatus,
+      autoSyncOnImport,
       clientId,
       signedIn,
       activeSheet,
@@ -1979,9 +2362,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       updateInvestmentTxn,
       deleteInvestmentTxn,
       importIbkrStatement,
+      importBankStatements,
       addAccount,
       updateAccount,
       deleteAccount,
+      setAutoSyncOnImport,
       setClientId,
       signInGoogle,
       signOutGoogle,
@@ -1989,6 +2374,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       switchSavedSheet,
       createFreshSheet,
       syncNow,
+      upgradeSheetSchemaV2,
       runSheetDoctor,
       repairSheetInPlace,
       cloneCleanSheet,
@@ -2013,6 +2399,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       stealthMode,
       layoutMode,
       syncStatus,
+      autoSyncOnImport,
       clientId,
       signedIn,
       activeSheet,
@@ -2050,9 +2437,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       updateInvestmentTxn,
       deleteInvestmentTxn,
       importIbkrStatement,
+      importBankStatements,
       addAccount,
       updateAccount,
       deleteAccount,
+      setAutoSyncOnImport,
       setClientId,
       signInGoogle,
       signOutGoogle,
@@ -2060,6 +2449,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       switchSavedSheet,
       createFreshSheet,
       syncNow,
+      upgradeSheetSchemaV2,
       runSheetDoctor,
       repairSheetInPlace,
       cloneCleanSheet,

@@ -172,6 +172,35 @@ describe('computeMonthlySummary — 50/30/20 bucket math and split transactions'
     const housing = summary.categories.find((c) => c.category === 'Housing')!;
     expect(housing.status).toBe('over'); // 2500 > 2200
   });
+
+  it('excludes Transfer and Excluded transactions from 50/30/20 totals and buckets', () => {
+    const txns: Transaction[] = [
+      { id: 't1', date: '2026-12-01', type: 'Income', category: 'Salary', amountSgd: 5000, note: 'Pay' },
+      { id: 't2', date: '2026-12-03', type: 'Expense', category: 'Groceries', amountSgd: 300, note: 'FairPrice' },
+      {
+        id: 't-xfer',
+        date: '2026-12-05',
+        type: 'Expense',
+        category: 'Credit Card Payment',
+        amountSgd: 1400,
+        note: 'UOB One paying UOB Card',
+        entryStatus: 'Transfer',
+      },
+      {
+        id: 't-excl',
+        date: '2026-12-06',
+        type: 'Income',
+        category: 'Own Account',
+        amountSgd: 2000,
+        note: 'Internal transfer ignored',
+        entryStatus: 'Excluded',
+      },
+    ];
+    const summary = computeMonthlySummary(txns, budgets, '2026-12');
+    expect(summary.totalIncomeSgd).toBe(5000);
+    expect(summary.totalExpensesSgd).toBe(300);
+    expect(summary.netCashflowSgd).toBe(4700);
+  });
 });
 
 describe('recurring date advancement and monthly normalization', () => {

@@ -1,25 +1,27 @@
-# Meridian Google Sheets Schema & Live Formulas
+# Meridian Google Sheets Schema (v2) & Live Formulas
 
-Meridian stores all financial data in a standard 6-tab Google Spreadsheet defined in [`src/services/sheetsSchema.ts`](../src/services/sheetsSchema.ts). You can let Meridian generate the entire workbook automatically via **Create / Reset Sheet**, or build/inspect it manually using the exact specification below.
+Meridian stores financial data in an 8-tab **Schema v2** Google Spreadsheet defined in [`src/services/sheetsSchema.ts`](../src/services/sheetsSchema.ts) (preserving full backward compatibility with v1 6-tab sheets). You can let Meridian generate the entire workbook automatically via **Create / Reset Sheet**, upgrade an existing v1 sheet non-destructively via **Upgrade Sheet to Schema v2**, or inspect the layout below.
 
 ---
 
 ## Workbook Tabs Overview
 
-Every Meridian spreadsheet contains **6 required tabs**, each with row 1 frozen (`frozenRowCount: 1`):
+Every Meridian workbook contains **6 required core tabs** plus **2 Schema v2 automation tabs**, each with row 1 frozen (`frozenRowCount: 1`):
 
-1. **`Transactions`** (`A1:H`) — Expense, Income, and Savings ledger
-2. **`Budgets`** (`A1:F`) — 50/30/20 category limits + live `SUMIFS` spending rollups
+1. **`Transactions`** (`A1:L`) — Expense, Income, and Savings ledger (v2 adds `Account`, `ImportSource`, `ExternalRef`, `EntryStatus`)
+2. **`Budgets`** (`A1:F`) — 50/30/20 category limits + live `SUMIFS` spending rollups (excluding `Transfer` and `Excluded` rows)
 3. **`Recurring`** (`A1:H`) — Scheduled bills and automated savings commitments
 4. **`Investment_Txns`** (`A1:I`) — Multi-currency `BUY`, `SELL`, and `DIVIDEND` ledger
 5. **`Holdings`** (`A1:Q`) — Formula-driven live portfolio table powered by `GOOGLEFINANCE`
 6. **`Accounts`** (`A1:G`) — Cash, Savings, Debt, and Credit Card balances for Net Worth
+7. **`Merchant_Rules`** (`A1:F`, *Schema v2*) — Local Singapore pattern rules assigning categories, types, and `Transfer` status
+8. **`Import_Log`** (`A1:I`, *Schema v2*) — Immutable audit trail of Bank & IBKR imports (`Added`, `Edited`, `Removed`, `SnapshotID`)
 
 ---
 
 ## Exact Column Definitions
 
-### 1. `Transactions` (`A1:H`)
+### 1. `Transactions` (`A1:L`)
 
 | Col | Header | Format / Allowed Values | Notes |
 | --- | --- | --- | --- |
@@ -28,9 +30,13 @@ Every Meridian spreadsheet contains **6 required tabs**, each with row 1 frozen 
 | `C` | `Type` | `Expense` \| `Income` \| `Savings` | Case-insensitive normalization on read |
 | `D` | `Category` | String | Matches `Budgets.Category` for 50/30/20 rollups |
 | `E` | `Amount_SGD` | Number (`>= 0`) | Amount in SGD |
-| `F` | `Note` | String | Sanitized against formula injection |
+| `F` | `Note` | String | Sanitized against formula injection and scrubbed of PII |
 | `G` | `RecurringID` | String (optional) | Links logged bills back to `Recurring.ID` |
 | `H` | `SplitGroupID` | String (optional) | Groups split transactions created together |
+| `I` | `Account` | String (optional, v2) | Bank account or credit card name (e.g., `UOB Preferred Visa`) |
+| `J` | `ImportSource` | String (optional, v2) | e.g., `UOB-Bank-PDF`, `UOB-CC-PDF`, `CheckMCC-CSV`, `DBS-CSV` |
+| `K` | `ExternalRef` | String (optional, v2) | Bank `Ref No.` or deterministic content hash for deduplication |
+| `L` | `EntryStatus` | `Cleared` \| `Transfer` \| `Excluded` (v2) | `Transfer` and `Excluded` are stored for audit but excluded from 50/30/20 and `Budgets!E:F` |
 
 ### 2. `Budgets` (`A1:F`)
 
@@ -40,7 +46,7 @@ Every Meridian spreadsheet contains **6 required tabs**, each with row 1 frozen 
 | `B` | `Category` | String | e.g., `HDB / Rent`, `Motorcycle Servicing & Repair`, `Holiday Trips` |
 | `C` | `Bucket` | `Needs` \| `Wants` \| `Savings` | Drives 50/30/20 allocation cards |
 | `D` | `MonthlyLimit_SGD` | Number (`>= 0`) | Monthly SGD spending/savings target |
-| `E` | `SpentThisMonth_SGD` | **Formula (Read-Only)** | `SUMIFS` over `Transactions` for current month (`<>Income`) |
+| `E` | `SpentThisMonth_SGD` | **Formula (Read-Only)** | `SUMIFS` over `Transactions` (`<>Income`, `<>Transfer`, `<>Excluded`) |
 | `F` | `Remaining_SGD` | **Formula (Read-Only)** | `=D{row}-E{row}` |
 
 ### 3. `Recurring` (`A1:H`)
@@ -104,22 +110,49 @@ Every Meridian spreadsheet contains **6 required tabs**, each with row 1 frozen 
 | `F` | `UpdatedAt` | `YYYY-MM-DD` | Last balance update date |
 | `G` | `Note` | String (optional) | Optional notes |
 
+### 7. `Merchant_Rules` (`A1:F`, *Schema v2*)
+
+| Col | Header | Format / Allowed Values | Notes |
+| --- | --- | --- | --- |
+| `A` | `ID` | String (unique) | Rule ID (e.g., `rule-card-repayment`) |
+| `B` | `Pattern` | String | Pipe-delimited case-insensitive substring matchers (ReDoS-safe) |
+| `C` | `Category` | String | Default assigned budget category |
+| `D` | `Type` | `Expense` \| `Income` \| `Savings` | Default assigned transaction type |
+| `E` | `EntryStatus` | `Cleared` \| `Transfer` \| `Excluded` | Optional status override (e.g., `Transfer` for repayments/brokers) |
+| `F` | `Active` | `TRUE` \| `FALSE` | Whether the rule applies during statement imports |
+
+### 8. `Import_Log` (`A1:I`, *Schema v2*)
+
+| Col | Header | Format / Allowed Values | Notes |
+| --- | --- | --- | --- |
+| `A` | `ID` | String (unique) | Import event ID (`imp-...`) |
+| `B` | `Timestamp` | ISO 8601 String | UTC import timestamp |
+| `C` | `SourceType` | `Bank` \| `IBKR` | Importer source |
+| `D` | `Institution` | String | e.g., `UOB`, `DBS`, `OCBC`, `Interactive Brokers` |
+| `E` | `StatementPeriod` | String | Statement period label or date |
+| `F` | `Added` | Number (`>= 0`) | Added transaction/holding rows |
+| `G` | `Edited` | Number (`>= 0`) | Updated account balances or modified holdings |
+| `H` | `Removed` | Number (`>= 0`) | Replaced rows (`0` for Bank imports) |
+| `I` | `SnapshotID` | String | Linked `Pre-Bank Import` / `Pre-IBKR Import` local backup ID |
+
 ---
 
 ## Input-Only Sync Ranges (Protecting Your Formulas)
 
-During normal bidirectional sync (`syncAllInputTabs` in [`src/services/sheetsApi.ts`](../src/services/sheetsApi.ts)), Meridian clears and writes **only input columns** (`INPUT_COLUMN_RANGES`) using `valueInputOption: 'USER_ENTERED'`:
+During normal bidirectional sync (`syncAllInputTabs` in [`src/services/sheetsApi.ts`](../src/services/sheetsApi.ts)), Meridian clears and writes **only input columns** (`V2_INPUT_COLUMN_RANGES`) using `valueInputOption: 'USER_ENTERED'`:
 
 | Tab | Synced Input Range | Protected Formula Columns (Never Overwritten on Sync) |
 | --- | --- | --- |
-| `Transactions` | `Transactions!A2:H` | *(None)* |
+| `Transactions` | `Transactions!A2:L` | *(None)* |
 | `Budgets` | `Budgets!A2:D` | **`Budgets!E:F`** (`SpentThisMonth_SGD`, `Remaining_SGD`) |
 | `Recurring` | `Recurring!A2:H` | *(None)* |
 | `Investment_Txns` | `Investment_Txns!A2:I` | *(None)* |
 | `Holdings` | *(Not synced)* | **`Holdings!A:Q`** (entire sheet remains formula-driven) |
 | `Accounts` | `Accounts!A2:G` | *(None)* |
+| `Merchant_Rules` | `Merchant_Rules!A2:F` | *(None)* |
+| `Import_Log` | `Import_Log!A2:I` | *(None)* |
 
-> Only **Create / Reset Sheet** (`createFreshSpreadsheet`) and **Sheet Doctor Repair** (`repairSpreadsheetTabs`) write the full header rows and regenerate the formula columns in `Budgets!E:F` and `Holdings!A2:Q41`.
+> When upgrading from v1 (6 tabs, `Transactions!A1:H`), `ensureSchemaV2` non-destructively appends `Merchant_Rules` and `Import_Log`, extends `Transactions!A1:L1` headers, and upgrades `Budgets!E:F` formulas without deleting your existing rows.
 
 ---
 
@@ -130,7 +163,7 @@ During normal bidirectional sync (`syncAllInputTabs` in [`src/services/sheetsApi
 - **Cell `E2` (`SpentThisMonth_SGD`):**
 
 ```excel
-=SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B2, Transactions!$C$2:$C, "<>Income", Transactions!$B$2:$B, ">="&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd"), Transactions!$B$2:$B, "<="&TEXT(EOMONTH(TODAY(),0),"yyyy-mm-dd"))
+=SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B2, Transactions!$C$2:$C, "<>Income", Transactions!$L$2:$L, "<>Transfer", Transactions!$L$2:$L, "<>Excluded", Transactions!$B$2:$B, ">="&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd"), Transactions!$B$2:$B, "<="&TEXT(EOMONTH(TODAY(),0),"yyyy-mm-dd"))
 ```
 
 - **Cell `F2` (`Remaining_SGD`):**

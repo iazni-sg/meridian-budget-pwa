@@ -1,0 +1,1056 @@
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileText,
+  HelpCircle,
+  KeyRound,
+  Landmark,
+  ShieldCheck,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  buildBankAccountProposals,
+  exportParsedBankStatementToCsv,
+  parseBankCsv,
+  parseBankPdfPages,
+} from '../services/bankStatementParser';
+import {
+  extractPdfPagesFromBuffer,
+  PdfPasswordRequiredError,
+} from '../services/pdfTextExtractor';
+import { useFinance } from '../store/financeStore';
+import type {
+  BankAccountBalanceProposal,
+  ParsedBankRow,
+  ParsedBankStatement,
+  Transaction,
+  TransactionEntryStatus,
+} from '../types/finance';
+import { formatCurrency } from '../utils/calculations';
+import '../styles/wealth.css';
+
+export interface BankImportModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+interface LoadedStatementEntry {
+  entryId: string;
+  fileName: string;
+  rawCsvText?: string;
+  overrideYearMonth?: string;
+  statement: ParsedBankStatement;
+}
+
+interface EditableBankRow extends ParsedBankRow {
+  entryId: string;
+}
+
+interface PendingEncryptedPdf {
+  id: string;
+  fileName: string;
+  buffer: ArrayBuffer;
+  errorMessage: string;
+}
+
+type ReviewFilter = 'all' | 'new' | 'transfers' | 'duplicates';
+
+const STANDARD_SG_CATEGORIES = [
+  'Groceries',
+  'Hawker & Dining',
+  'MRT & Transport',
+  'Utilities & Telco',
+  'Subscriptions',
+  'Shopping & Lifestyle',
+  'Medical & Health',
+  'Motorcycle Servicing & Repair',
+  'Holiday Trips',
+  'Salary',
+  'Bonus / Reimbursements',
+  'ETF Investing',
+  'Emergency Fund',
+  'Transfer',
+  'Others',
+];
+
+function triggerCsvDownload(filename: string, csvText: string): void {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return;
+  }
+  const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
+  const href = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = filename;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => {
+    URL.revokeObjectURL(href);
+  }, 1000);
+}
+
+function makeLocalId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function BankImportContent({ onClose }: { onClose: () => void }) {
+  const {
+    data,
+    mode,
+    signedIn,
+    activeSheet,
+    autoSyncOnImport,
+    importBankStatements,
+    pushToast,
+  } = useFinance();
+
+  const [entries, setEntries] = useState<LoadedStatementEntry[]>([]);
+  const [rows, setRows] = useState<EditableBankRow[]>([]);
+  const [proposals, setProposals] = useState<BankAccountBalanceProposal[]>([]);
+  const [pendingPdfs, setPendingPdfs] = useState<PendingEncryptedPdf[]>([]);
+  const [pdfPassword, setPdfPassword] = useState('');
+  const [parseErrors, setParseErrors] = useState<string[]>([]);
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [autoSync, setAutoSync] = useState(autoSyncOnImport);
+  const [isParsing, setIsParsing] = useState(false);
+  const [isApplying, setIsApplying] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isApplying) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isApplying, onClose]);
+
+  const categoryOptions = useMemo(() => {
+    const set = new Set<string>(STANDARD_SG_CATEGORIES);
+    for (const b of data.budgets) {
+      if (b.category.trim()) set.add(b.category.trim());
+    }
+    for (const r of rows) {
+      if (r.category.trim()) set.add(r.category.trim());
+    }
+    return Array.from(set);
+  }, [data.budgets, rows]);
+
+  const batchExistingTxns = useMemo(() => {
+    const synthetic: Transaction[] = rows.map((r) => ({
+      id: r.tempId,
+      date: r.date,
+      type: r.type,
+      category: r.category,
+      amountSgd: r.amountSgd,
+      note: r.description,
+      account: r.accountName,
+      externalRef: r.externalRef,
+      entryStatus: r.entryStatus,
+    }));
+    return [...data.transactions, ...synthetic];
+  }, [data.transactions, rows]);
+
+  const appendParsedStatement = (
+    stmt: ParsedBankStatement,
+    rawCsvText?: string,
+    overrideYearMonth?: string,
+  ) => {
+    const entryId = makeLocalId('stmt');
+    const newEntry: LoadedStatementEntry = {
+      entryId,
+      fileName: stmt.fileName,
+      rawCsvText,
+      overrideYearMonth,
+      statement: stmt,
+    };
+    const taggedRows: EditableBankRow[] = stmt.rows.map((r) => ({
+      ...r,
+      entryId,
+    }));
+
+    setEntries((prev) => {
+      const nextEntries = [...prev, newEntry];
+      setProposals(
+        buildBankAccountProposals(
+          nextEntries.map((e) => e.statement),
+          data.accounts,
+        ),
+      );
+      return nextEntries;
+    });
+    setRows((prev) => [...prev, ...taggedRows]);
+  };
+
+  const handleFilesChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (fileList.length === 0) return;
+
+    setIsParsing(true);
+    const nextErrors: string[] = [];
+    const nextEncrypted: PendingEncryptedPdf[] = [];
+    const nextEntries: LoadedStatementEntry[] = [...entries];
+    const nextRows: EditableBankRow[] = [...rows];
+    const runningExisting: Transaction[] = [...batchExistingTxns];
+
+    for (const file of fileList) {
+      const lowerName = file.name.toLowerCase();
+      try {
+        if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
+          const buffer = await file.arrayBuffer();
+          try {
+            const pages = await extractPdfPagesFromBuffer(buffer);
+            const parsedStmt = parseBankPdfPages(pages, file.name, {
+              rules: data.merchantRules,
+              budgets: data.budgets,
+              existingTxns: runningExisting,
+            });
+            const entryId = makeLocalId('stmt');
+            nextEntries.push({
+              entryId,
+              fileName: file.name,
+              statement: parsedStmt,
+            });
+            for (const r of parsedStmt.rows) {
+              nextRows.push({ ...r, entryId });
+              runningExisting.push({
+                id: r.tempId,
+                date: r.date,
+                type: r.type,
+                category: r.category,
+                amountSgd: r.amountSgd,
+                note: r.description,
+                account: r.accountName,
+                externalRef: r.externalRef,
+                entryStatus: r.entryStatus,
+              });
+            }
+          } catch (pdfErr) {
+            if (pdfErr instanceof PdfPasswordRequiredError) {
+              nextEncrypted.push({
+                id: makeLocalId('enc'),
+                fileName: file.name,
+                buffer,
+                errorMessage: pdfErr.message,
+              });
+            } else {
+              throw pdfErr;
+            }
+          }
+        } else {
+          const text = await file.text();
+          const parsedStmt = parseBankCsv(text, file.name, {
+            rules: data.merchantRules,
+            budgets: data.budgets,
+            existingTxns: runningExisting,
+          });
+          const entryId = makeLocalId('stmt');
+          nextEntries.push({
+            entryId,
+            fileName: file.name,
+            rawCsvText: text,
+            overrideYearMonth: parsedStmt.inferredYearMonth,
+            statement: parsedStmt,
+          });
+          for (const r of parsedStmt.rows) {
+            nextRows.push({ ...r, entryId });
+            runningExisting.push({
+              id: r.tempId,
+              date: r.date,
+              type: r.type,
+              category: r.category,
+              amountSgd: r.amountSgd,
+              note: r.description,
+              account: r.accountName,
+              externalRef: r.externalRef,
+              entryStatus: r.entryStatus,
+            });
+          }
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : `Failed to parse "${file.name}".`;
+        nextErrors.push(`${file.name}: ${msg}`);
+      }
+    }
+
+    setEntries(nextEntries);
+    setRows(nextRows);
+    setProposals(
+      buildBankAccountProposals(
+        nextEntries.map((ent) => ent.statement),
+        data.accounts,
+      ),
+    );
+    if (nextEncrypted.length > 0) {
+      setPendingPdfs((prev) => [...prev, ...nextEncrypted]);
+    }
+    setParseErrors(nextErrors);
+    setIsParsing(false);
+  };
+
+  const handleUnlockPdf = async () => {
+    const active = pendingPdfs[0];
+    if (!active || !pdfPassword || isParsing) return;
+
+    const candidatePassword = pdfPassword;
+    setIsParsing(true);
+    try {
+      const pages = await extractPdfPagesFromBuffer(
+        active.buffer,
+        candidatePassword,
+      );
+      const stmt = parseBankPdfPages(pages, active.fileName, {
+        rules: data.merchantRules,
+        budgets: data.budgets,
+        existingTxns: batchExistingTxns,
+      });
+      setPdfPassword('');
+      setPendingPdfs((prev) => prev.slice(1));
+      appendParsedStatement(stmt);
+      setParseErrors([]);
+    } catch (err) {
+      if (err instanceof PdfPasswordRequiredError) {
+        setPendingPdfs((prev) =>
+          prev.map((p, idx) =>
+            idx === 0 ? { ...p, errorMessage: err.message } : p,
+          ),
+        );
+      } else {
+        const msg =
+          err instanceof Error ? err.message : `Failed to read "${active.fileName}".`;
+        setParseErrors((prev) => [...prev, `${active.fileName}: ${msg}`]);
+        setPendingPdfs((prev) => prev.slice(1));
+      }
+      setPdfPassword('');
+    } finally {
+      setIsParsing(false);
+    }
+  };
+
+  const handleOverrideCsvMonth = (entryId: string, yearMonth: string) => {
+    const target = entries.find((e) => e.entryId === entryId);
+    if (!target || !target.rawCsvText || !/^\d{4}-\d{2}$/.test(yearMonth)) {
+      return;
+    }
+
+    const otherRows = rows.filter((r) => r.entryId !== entryId);
+    const otherTxns: Transaction[] = [
+      ...data.transactions,
+      ...otherRows.map((r) => ({
+        id: r.tempId,
+        date: r.date,
+        type: r.type,
+        category: r.category,
+        amountSgd: r.amountSgd,
+        note: r.description,
+        account: r.accountName,
+        externalRef: r.externalRef,
+        entryStatus: r.entryStatus,
+      })),
+    ];
+
+    try {
+      const reparsed = parseBankCsv(target.rawCsvText, target.fileName, {
+        rules: data.merchantRules,
+        budgets: data.budgets,
+        existingTxns: otherTxns,
+        overrideYearMonth: yearMonth,
+      });
+
+      const updatedEntries = entries.map((e) =>
+        e.entryId === entryId
+          ? { ...e, overrideYearMonth: yearMonth, statement: reparsed }
+          : e,
+      );
+      setEntries(updatedEntries);
+      setRows([
+        ...otherRows,
+        ...reparsed.rows.map((r) => ({ ...r, entryId })),
+      ]);
+      setProposals(
+        buildBankAccountProposals(
+          updatedEntries.map((e) => e.statement),
+          data.accounts,
+        ),
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to apply month override.';
+      pushToast('error', msg);
+    }
+  };
+
+  const handleDownloadCleanCsv = (stmt: ParsedBankStatement) => {
+    const csv = exportParsedBankStatementToCsv(stmt);
+    const slug = stmt.accountName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32);
+    const periodTag = stmt.inferredYearMonth || stmt.statementDate || 'extract';
+    triggerCsvDownload(`meridian_${slug || 'bank'}_${periodTag}.csv`, csv);
+    pushToast('info', `Downloaded clean CSV (${stmt.rows.length} rows).`);
+  };
+
+  const updateRowPatch = (
+    tempId: string,
+    patch: Partial<EditableBankRow>,
+  ) => {
+    setRows((prev) =>
+      prev.map((r) => (r.tempId === tempId ? { ...r, ...patch } : r)),
+    );
+  };
+
+  const toggleProposal = (idx: number) => {
+    setProposals((prev) =>
+      prev.map((p, i) => (i === idx ? { ...p, include: !p.include } : p)),
+    );
+  };
+
+  const resetAll = () => {
+    setEntries([]);
+    setRows([]);
+    setProposals([]);
+    setPendingPdfs([]);
+    setPdfPassword('');
+    setParseErrors([]);
+    setReviewFilter('all');
+  };
+
+  const counts = useMemo(() => {
+    const newRows = rows.filter((r) => !r.isDuplicate && r.entryStatus === 'Cleared');
+    const transferRows = rows.filter(
+      (r) => r.entryStatus === 'Transfer' || r.entryStatus === 'Excluded',
+    );
+    const dupRows = rows.filter((r) => r.isDuplicate);
+    const includedRows = rows.filter((r) => r.included);
+    const includedTransfers = includedRows.filter(
+      (r) => r.entryStatus === 'Transfer' || r.entryStatus === 'Excluded',
+    ).length;
+    const editedAccounts = proposals.filter((p) => p.include).length;
+
+    return {
+      total: rows.length,
+      added: includedRows.length,
+      editedAccounts,
+      removed: 0,
+      skipped: rows.length - includedRows.length,
+      includedTransfers,
+      filterNewCount: newRows.length,
+      filterTransferCount: transferRows.length,
+      filterDupCount: dupRows.length,
+    };
+  }, [rows, proposals]);
+
+  const filteredRows = useMemo(() => {
+    switch (reviewFilter) {
+      case 'new':
+        return rows.filter((r) => !r.isDuplicate && r.entryStatus === 'Cleared');
+      case 'transfers':
+        return rows.filter(
+          (r) => r.entryStatus === 'Transfer' || r.entryStatus === 'Excluded',
+        );
+      case 'duplicates':
+        return rows.filter((r) => r.isDuplicate);
+      case 'all':
+      default:
+        return rows;
+    }
+  }, [rows, reviewFilter]);
+
+  const handleConfirm = async () => {
+    if (isApplying || (counts.added === 0 && counts.editedAccounts === 0)) {
+      return;
+    }
+    setIsApplying(true);
+    try {
+      await importBankStatements({
+        statements: entries.map((e) => e.statement),
+        rowsToAdd: rows,
+        accountUpdates: proposals,
+        autoSyncToSheets: autoSync,
+      });
+      onClose();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to apply bank import.';
+      pushToast('error', msg);
+    } finally {
+      setIsApplying(false);
+    }
+  };
+
+  const activeEncrypted = pendingPdfs[0] ?? null;
+  const hasStatements = entries.length > 0;
+  const isLiveConnected = mode === 'live' && Boolean(activeSheet) && signedIn;
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isApplying) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        id="modal-bank-import"
+        className="modal-sheet bank-modal-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="bank-modal-title"
+      >
+        <div className="modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Landmark size={20} className="text-pos" aria-hidden="true" />
+            <h2 id="bank-modal-title" className="modal-title">
+              Import SG Bank Statements (PDF / CSV)
+            </h2>
+          </div>
+          <button
+            type="button"
+            id="btn-close-bank-modal"
+            className="icon-btn"
+            aria-label="Close bank statement import modal"
+            onClick={onClose}
+            disabled={isApplying}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+
+        <label className="ibkr-upload-zone" htmlFor="input-bank-files">
+          <Upload size={22} className="text-pos" aria-hidden="true" />
+          <div className="ibkr-upload-text">
+            <strong>
+              {hasStatements
+                ? 'Add More Bank PDFs or CSVs'
+                : 'Select One or More Bank PDF / CSV Statements'}
+            </strong>
+            <span>
+              UOB Bank Account PDF, UOB Credit Card PDF, Check-MCC CSV, DBS &amp; OCBC CSV/PDF
+            </span>
+          </div>
+          <input
+            id="input-bank-files"
+            type="file"
+            multiple
+            accept=".pdf,.csv,application/pdf,text/csv"
+            onChange={(e) => {
+              void handleFilesChange(e);
+            }}
+            disabled={isParsing || isApplying}
+            className="sr-only-input"
+          />
+        </label>
+
+        {isParsing ? (
+          <div className="ibkr-banner is-caution">
+            <FileText size={18} aria-hidden="true" />
+            <span>Extracting text locally inside your browser...</span>
+          </div>
+        ) : null}
+
+        {activeEncrypted ? (
+          <div className="bank-password-box" role="region" aria-label="Encrypted PDF Unlock">
+            <div className="bank-password-head">
+              <KeyRound size={16} className="text-warn" aria-hidden="true" />
+              <strong>Unlock Password-Protected PDF: {activeEncrypted.fileName}</strong>
+            </div>
+            <p className="field-hint" style={{ margin: 0 }}>
+              {activeEncrypted.errorMessage} Your password stays in memory for this file only and is never stored.
+            </p>
+            <div className="bank-password-row">
+              <input
+                id="input-bank-pdf-password"
+                type="password"
+                className="field-input"
+                placeholder="Enter PDF password (often NRIC / DOB format)"
+                value={pdfPassword}
+                onChange={(e) => setPdfPassword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleUnlockPdf();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                id="btn-unlock-bank-pdf"
+                className="btn btn-primary btn-compact"
+                disabled={!pdfPassword || isParsing}
+                onClick={() => {
+                  void handleUnlockPdf();
+                }}
+              >
+                Unlock PDF
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => {
+                  setPendingPdfs((prev) => prev.slice(1));
+                  setPdfPassword('');
+                }}
+              >
+                Skip File
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {parseErrors.length > 0 ? (
+          <div className="ibkr-banner is-warning" role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <div>
+              {parseErrors.map((err, i) => (
+                <div key={i}>{err}</div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="bank-guide-toggle-row">
+          <button
+            type="button"
+            id="btn-toggle-bank-guide"
+            className="btn btn-secondary btn-compact"
+            aria-expanded={guideOpen}
+            onClick={() => setGuideOpen((v) => !v)}
+          >
+            <HelpCircle size={15} aria-hidden="true" />
+            <span>
+              {guideOpen
+                ? 'Hide Supported Banks & Privacy Guide'
+                : 'Supported Singapore Banks, Limitations & Privacy'}
+            </span>
+          </button>
+        </div>
+
+        {guideOpen || !hasStatements ? (
+          <div className="ibkr-guide-card">
+            <div className="ibkr-guide-grid">
+              <div className="ibkr-guide-item is-recommended">
+                <div className="ibkr-guide-item-head">
+                  <strong>UOB Bank Account &amp; Card PDFs</strong>
+                  <span className="pill pill-pos">Verified</span>
+                </div>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Upload native UOB eStatements directly from iPhone Files / iCloud Drive — includes running-balance cross-checks and Clean CSV export.
+                </p>
+              </div>
+              <div className="ibkr-guide-item is-recommended">
+                <div className="ibkr-guide-item-head">
+                  <strong>Check-MCC CSV / DBS &amp; OCBC CSV</strong>
+                  <span className="pill pill-pos">Clean CSV</span>
+                </div>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Supports Check-MCC UOB CSV exports (auto-strips card-total bleed) plus DBS/POSB &amp; OCBC native CSV downloads.
+                </p>
+              </div>
+              <div className="ibkr-guide-item is-caution">
+                <div className="ibkr-guide-item-head">
+                  <strong>DBS / POSB &amp; OCBC eStatement PDFs</strong>
+                  <span className="pill pill-warn">Beta</span>
+                </div>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Text-based PDFs parse locally in Beta. Verify Debit/Credit direction before confirming, or download CSV from internet banking.
+                </p>
+              </div>
+              <div className="ibkr-guide-item">
+                <div className="ibkr-guide-item-head">
+                  <strong>Internal Transfers &amp; Limitations</strong>
+                  <span className="pill pill-neutral">Zero Double-Count</span>
+                </div>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Card repayments (<code className="mono-num">PAYMT THRU E-BANK</code>,{' '}
+                  <code className="mono-num">mBK-UOB Cards</code>) and broker transfers (
+                  <code className="mono-num">INTERACTIVE BROKERS</code>) are tagged{' '}
+                  <strong>Transfer</strong> and excluded from 50/30/20 budgets. Scanned image PDFs (e.g. OCR-only statements) are not supported.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {hasStatements ? (
+          <>
+            <div className="field-group">
+              <span className="field-label">
+                Parsed Statements ({entries.length})
+              </span>
+              <div className="bank-file-list">
+                {entries.map((ent, idx) => {
+                  const st = ent.statement;
+                  return (
+                    <div key={ent.entryId} className="bank-file-card">
+                      <div className="bank-file-card-top">
+                        <div className="bank-file-meta">
+                          <div className="recurring-badges-row">
+                            <span
+                              className={
+                                st.isBeta ? 'pill pill-warn' : 'pill pill-pos'
+                              }
+                            >
+                              {st.institution} · {st.isBeta ? 'Beta' : 'Verified'}
+                            </span>
+                            <span className="pill pill-sky">{st.accountName}</span>
+                            <span className="pill pill-neutral">{st.periodLabel}</span>
+                          </div>
+                          <div className="field-hint" style={{ margin: '4px 0 0' }}>
+                            {st.fileName} — {st.rows.length} rows (Debits:{' '}
+                            {formatCurrency(st.totalDebits, 'SGD')}, Credits:{' '}
+                            {formatCurrency(st.totalCredits, 'SGD')})
+                          </div>
+                          <div
+                            className={`bank-balance-note ${
+                              st.balanceCheck.checked
+                                ? st.balanceCheck.balanced
+                                  ? 'text-pos'
+                                  : 'text-warn'
+                                : 'text-muted'
+                            }`}
+                          >
+                            {st.balanceCheck.checked ? (
+                              <CheckCircle2 size={14} aria-hidden="true" />
+                            ) : null}
+                            <span>{st.balanceCheck.note}</span>
+                          </div>
+                        </div>
+
+                        <div className="bank-file-actions">
+                          {st.needsYearSelection ? (
+                            <label
+                              className="bank-ym-label"
+                              htmlFor={`input-bank-csv-ym-${idx}`}
+                            >
+                              <span>Statement Month</span>
+                              <input
+                                id={`input-bank-csv-ym-${idx}`}
+                                type="month"
+                                className="field-input bank-ym-input"
+                                value={
+                                  ent.overrideYearMonth ||
+                                  st.inferredYearMonth ||
+                                  ''
+                                }
+                                onChange={(e) =>
+                                  handleOverrideCsvMonth(
+                                    ent.entryId,
+                                    e.target.value,
+                                  )
+                                }
+                              />
+                            </label>
+                          ) : null}
+
+                          <button
+                            type="button"
+                            id={`btn-download-extracted-csv-${idx}`}
+                            className="btn btn-secondary btn-compact"
+                            onClick={() => handleDownloadCleanCsv(st)}
+                          >
+                            <Download size={14} aria-hidden="true" />
+                            <span>Download Clean CSV</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {st.warnings.length > 0 ? (
+                        <ul className="ibkr-warnings-list" style={{ marginTop: 6 }}>
+                          {st.warnings.slice(0, 3).map((w, wIdx) => (
+                            <li key={wIdx}>{w}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">
+                Human Confirmation Diff Summary
+              </span>
+              <div
+                id="bank-diff-summary"
+                className="diff-summary-grid"
+                role="region"
+                aria-label="Human confirmation diff summary"
+              >
+                <div className="diff-bucket is-added">
+                  <div className="diff-bucket-num tabular-num">
+                    +{counts.added}
+                  </div>
+                  <div className="diff-bucket-label">Added Rows</div>
+                </div>
+                <div className="diff-bucket is-edited">
+                  <div className="diff-bucket-num tabular-num">
+                    ~{counts.editedAccounts}
+                  </div>
+                  <div className="diff-bucket-label">Edited Accounts</div>
+                </div>
+                <div className="diff-bucket is-removed">
+                  <div className="diff-bucket-num tabular-num">
+                    -{counts.removed}
+                  </div>
+                  <div className="diff-bucket-label">Removed Rows</div>
+                </div>
+                <div className="diff-bucket is-skipped">
+                  <div className="diff-bucket-num tabular-num">
+                    ={counts.skipped}
+                  </div>
+                  <div className="diff-bucket-label">Skipped / Dups</div>
+                </div>
+              </div>
+              {counts.includedTransfers > 0 ? (
+                <div className="ibkr-banner is-caution" style={{ marginTop: 6 }}>
+                  <ShieldCheck size={16} className="text-pos" aria-hidden="true" />
+                  <span>
+                    <strong>{counts.includedTransfers}</strong> internal transfer / exclusion row(s) will be logged for audit and{' '}
+                    <strong>excluded from 50/30/20 spending &amp; Budgets formulas</strong>.
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            {proposals.length > 0 ? (
+              <div className="field-group">
+                <span className="field-label">
+                  Proposed Account Balance Updates ({proposals.length})
+                </span>
+                <div className="ibkr-options-box">
+                  {proposals.map((p, idx) => (
+                    <label
+                      key={`${p.name}-${idx}`}
+                      className="ibkr-checkbox-row"
+                      htmlFor={`chk-bank-update-account-${idx}`}
+                    >
+                      <input
+                        id={`chk-bank-update-account-${idx}`}
+                        type="checkbox"
+                        checked={p.include}
+                        onChange={() => toggleProposal(idx)}
+                        disabled={isApplying}
+                      />
+                      <span>
+                        <strong>{p.name}</strong> ({p.kind}):{' '}
+                        {p.oldBalanceSgd !== null
+                          ? `${formatCurrency(p.oldBalanceSgd, 'SGD')} -> `
+                          : 'New account -> '}
+                        <strong className="text-pos">
+                          {formatCurrency(p.newBalanceSgd, 'SGD')}
+                        </strong>{' '}
+                        <span className="text-muted">({p.updatedAt})</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="field-group">
+              <div className="bank-review-head">
+                <span className="field-label">
+                  Review Extracted Rows ({filteredRows.length} shown of {counts.total})
+                </span>
+                <div className="bank-filter-pills" role="group" aria-label="Filter parsed rows">
+                  {(
+                    [
+                      ['all', `All (${counts.total})`],
+                      ['new', `New (${counts.filterNewCount})`],
+                      ['transfers', `Transfers (${counts.filterTransferCount})`],
+                      ['duplicates', `Duplicates (${counts.filterDupCount})`],
+                    ] as Array<[ReviewFilter, string]>
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={
+                        reviewFilter === key
+                          ? 'btn btn-primary btn-compact'
+                          : 'btn btn-secondary btn-compact'
+                      }
+                      onClick={() => setReviewFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bank-review-list">
+                {filteredRows.map((row) => (
+                  <div
+                    key={row.tempId}
+                    className={`bank-review-row ${
+                      !row.included ? 'is-unchecked' : ''
+                    } ${row.isDuplicate ? 'is-duplicate' : ''}`}
+                  >
+                    <label className="bank-review-check">
+                      <input
+                        type="checkbox"
+                        aria-label={`Include ${row.description}`}
+                        checked={row.included}
+                        onChange={(e) =>
+                          updateRowPatch(row.tempId, {
+                            included: e.target.checked,
+                          })
+                        }
+                        disabled={isApplying}
+                      />
+                    </label>
+
+                    <div className="bank-review-main">
+                      <div className="bank-review-badges">
+                        <span className="pill pill-neutral tabular-num">
+                          {row.date}
+                        </span>
+                        <span className="pill pill-sky">{row.accountName}</span>
+                        {row.entryStatus !== 'Cleared' ? (
+                          <span className="pill pill-warn">{row.entryStatus}</span>
+                        ) : null}
+                        {row.isDuplicate ? (
+                          <span className="pill pill-neg">Duplicate</span>
+                        ) : null}
+                        {row.foreignCurrencyNote ? (
+                          <span className="pill pill-neutral">
+                            {row.foreignCurrencyNote}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="bank-review-desc">{row.description}</div>
+                      <div className="bank-review-controls">
+                        <select
+                          aria-label={`Category for ${row.description}`}
+                          className="field-select bank-inline-select"
+                          value={row.category}
+                          onChange={(e) =>
+                            updateRowPatch(row.tempId, {
+                              category: e.target.value,
+                            })
+                          }
+                          disabled={isApplying}
+                        >
+                          {categoryOptions.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label={`Entry status for ${row.description}`}
+                          className="field-select bank-inline-select"
+                          value={row.entryStatus}
+                          onChange={(e) =>
+                            updateRowPatch(row.tempId, {
+                              entryStatus: e.target.value as TransactionEntryStatus,
+                            })
+                          }
+                          disabled={isApplying}
+                        >
+                          <option value="Cleared">Cleared (Count in Budget)</option>
+                          <option value="Transfer">Transfer (Exclude)</option>
+                          <option value="Excluded">Excluded (Ignore)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`bank-review-amount tabular-num ${
+                        row.type === 'Income' ? 'text-pos' : ''
+                      }`}
+                    >
+                      {row.type === 'Income' ? '+' : '-'}
+                      {formatCurrency(row.amountSgd, 'SGD')}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="ibkr-options-box">
+              <label className="ibkr-checkbox-row" htmlFor="chk-bank-autosync-sheets">
+                <input
+                  id="chk-bank-autosync-sheets"
+                  type="checkbox"
+                  checked={autoSync}
+                  onChange={(e) => setAutoSync(e.target.checked)}
+                  disabled={isApplying}
+                />
+                <span>
+                  {isLiveConnected
+                    ? `Automatically sync Transactions, Accounts & Import_Log to Google Sheet "${activeSheet?.title}"`
+                    : 'Auto-sync to Google Sheets when signed in (currently saves to local vault in Demo Mode)'}
+                </span>
+              </label>
+            </div>
+
+            <div className="ibkr-privacy-note">
+              <ShieldCheck size={16} className="text-pos" aria-hidden="true" />
+              <span>
+                100% browser-local PDF/CSV parsing with automatic card &amp; holder PII redaction. A <strong>Pre-Bank Import</strong> snapshot will be saved automatically.
+              </span>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                id="btn-bank-reset"
+                className="btn btn-secondary"
+                onClick={resetAll}
+                disabled={isApplying}
+              >
+                Clear Batch
+              </button>
+              <button
+                type="button"
+                id="btn-confirm-bank-import"
+                className="btn btn-primary"
+                disabled={
+                  isApplying ||
+                  (counts.added === 0 && counts.editedAccounts === 0)
+                }
+                onClick={() => {
+                  void handleConfirm();
+                }}
+              >
+                {isApplying
+                  ? 'Applying Import...'
+                  : `Confirm Import (+${counts.added} rows, ~${counts.editedAccounts} accts)`}
+              </button>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function BankImportModal({ isOpen, onClose }: BankImportModalProps) {
+  if (!isOpen) return null;
+  return <BankImportContent onClose={onClose} />;
+}
+
+export default BankImportModal;

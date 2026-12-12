@@ -1,9 +1,9 @@
 import { sanitizeCsvField } from '../security/sanitize';
 import type { AppDataState } from '../types/finance';
 import {
-  REQUIRED_TABS,
-  type RequiredTabName,
+  ALL_WORKBOOK_TABS,
   TAB_HEADERS,
+  type WorkbookTabName,
 } from './sheetsSchema';
 
 function formatCsvRows(
@@ -17,11 +17,11 @@ function formatCsvRows(
 }
 
 export function exportTabCsv(tabName: string, data: AppDataState): string {
-  if (!REQUIRED_TABS.includes(tabName as RequiredTabName)) {
+  if (!ALL_WORKBOOK_TABS.includes(tabName as WorkbookTabName)) {
     throw new Error(`Unsupported worksheet tab for CSV export: "${tabName}".`);
   }
 
-  const tab = tabName as RequiredTabName;
+  const tab = tabName as WorkbookTabName;
   const headers = TAB_HEADERS[tab];
 
   switch (tab) {
@@ -37,6 +37,10 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           t.note,
           t.recurringId ?? '',
           t.splitGroupId ?? '',
+          t.account ?? '',
+          t.importSource ?? '',
+          t.externalRef ?? '',
+          t.entryStatus ?? 'Cleared',
         ]),
       );
 
@@ -49,6 +53,8 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
             .filter(
               (t) =>
                 t.type !== 'Income' &&
+                t.entryStatus !== 'Transfer' &&
+                t.entryStatus !== 'Excluded' &&
                 t.category === b.category &&
                 t.date.startsWith(currentMonth),
             )
@@ -134,12 +140,41 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           a.note ?? '',
         ]),
       );
+
+    case 'Merchant_Rules':
+      return formatCsvRows(
+        headers,
+        (data.merchantRules ?? []).map((rule) => [
+          rule.id,
+          rule.pattern,
+          rule.category,
+          rule.type,
+          rule.entryStatus ?? 'Cleared',
+          rule.active ? 'TRUE' : 'FALSE',
+        ]),
+      );
+
+    case 'Import_Log':
+      return formatCsvRows(
+        headers,
+        (data.importLogs ?? []).map((log) => [
+          log.id,
+          log.timestamp,
+          log.sourceType,
+          log.institution,
+          log.statementPeriod,
+          log.addedCount,
+          log.editedCount,
+          log.removedCount,
+          log.snapshotId,
+        ]),
+      );
   }
 }
 
 export function exportAllTabsCsvBundle(
   data: AppDataState,
-): Record<RequiredTabName, string> {
+): Record<WorkbookTabName, string> {
   return {
     Transactions: exportTabCsv('Transactions', data),
     Budgets: exportTabCsv('Budgets', data),
@@ -147,5 +182,7 @@ export function exportAllTabsCsvBundle(
     Investment_Txns: exportTabCsv('Investment_Txns', data),
     Holdings: exportTabCsv('Holdings', data),
     Accounts: exportTabCsv('Accounts', data),
+    Merchant_Rules: exportTabCsv('Merchant_Rules', data),
+    Import_Log: exportTabCsv('Import_Log', data),
   };
 }

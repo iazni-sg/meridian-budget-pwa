@@ -16,8 +16,9 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
   - **50/30/20 Allocation** tracking across `Needs` (50%), `Wants` (30%), and `Savings` (20%) with progress bars and status alerts.
   - **Stealth Mode** privacy blur (`Eye` / `EyeOff` toggle) masking all monetary figures on screen with a single tap.
   - Month Picker (`Previous` / `Next` month) and full CRUD on custom budget categories (preloaded with *HDB / Rent*, *Groceries*, *MRT & Transport*, *Utilities & Telco*, *Motorcycle Servicing & Repair*, *Hawker & Dining*, *Holiday Trips*, *Shopping & Lifestyle*, *Subscriptions*, *Emergency Fund*, *ETF Investing*) and linked accounts.
-- **Activity & Quick Add:**
-  - Instant keyword search (note & category) plus `All` / `Expense` / `Income` / `Savings` type and category filters.
+- **Activity, Quick Add & SG Bank PDF/CSV Importer:**
+  - Instant keyword search (note & category) plus `All` / `Expense` / `Income` / `Savings` / `Transfers` type and category filters.
+  - Built-in **SG Bank PDF & CSV Importer** running 100% locally via `pdfjs-dist` for **UOB Bank Account PDFs**, **UOB Credit Card PDFs**, **Check-MCC CSVs**, **DBS & OCBC native CSVs**, and **DBS/OCBC Beta PDFs** — with encrypted PDF password unlock, running-balance reconciliation, OWASP-safe **Download Clean CSV** export, PII scrubbing, automatic `Transfer` exclusion from 50/30/20 totals, **4-Bucket Human Confirmation Diff**, `Pre-Bank Import` snapshot, and optional **Google Sheets Auto-Sync**.
   - Split transactions across multiple categories with a live remaining SGD balance indicator.
   - 1-tap transaction duplicate, full edit/delete, and global floating `+` Quick Add modal.
 - **Recurring Bills:**
@@ -27,12 +28,12 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 - **Yahoo Finance-Style Investments + IBKR CSV Importer:**
   - SGD portfolio summary (`Total Value`, `Day P&L`, `Total Return`, and `Dividends`) across 6 currencies (`SGD`, `USD`, `GBP`, `HKD`, `EUR`, `CNH`).
   - Live multi-currency FX conversion powered by `GOOGLEFINANCE("CURRENCY:...")` in Google Sheets (with deterministic offline fallback in Demo Mode and automatic `CNH` → `CNY` lookup).
-  - Built-in **IBKR CSV Importer** supporting Activity Statements (**YTD** recommended, **Daily**, **Monthly**, **Annual**) and custom-date **Transaction History** dividend backfills, translating exchanges (`LSEETF` → `LON:`, `SEHK` → `HKG:`, `BATS:`, `NASDAQ:`, `NYSE:`), discarding PII, deduplicating dividends, and creating an automatic `Pre-IBKR Import` restore snapshot.
+  - Built-in **IBKR CSV Importer** supporting Activity Statements (**YTD** recommended, **Daily**, **Monthly**, **Annual**) and custom-date **Transaction History** dividend backfills, translating exchanges (`LSEETF` → `LON:`, `SEHK` → `HKG:`, `BATS:`, `NASDAQ:`, `NYSE:`), displaying a **4-Bucket Human Confirmation Diff** (`Added`, `Edited`, `Removed`, `Skipped`), discarding PII, deduplicating dividends, creating an automatic `Pre-IBKR Import` snapshot, and optionally auto-syncing to Sheets.
   - 30-day SVG sparklines per holding (`NYSE:VOO`, `NASDAQ:NVDA`, `SGX:D05`, `SGX:ES3`, `LON:CSPX`, plus any custom `EXCHANGE:TICKER`).
   - Tap-a-ticker detail modal featuring a **52-Week Range Bar**, `P/E Ratio`, `Market Cap`, FX rate, weighted-average cost basis, trade history, and full `BUY` / `SELL` / `DIVIDEND` ledger CRUD.
-- **Sheets Vault, Sheet Doctor & Version Control:**
+- **Sheets Vault, Schema v2, Sheet Doctor & Version Control:**
   - Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) to switch workbooks, plus a **Saved Sheet Switcher** for jumping between spreadsheets.
-  - 1-click **Create / Reset Sheet** using either the **Singapore Template** or a **Blank Template** (automatically builds all 6 tabs, frozen headers, `SUMIFS` budget formulas, and `GOOGLEFINANCE` formulas).
+  - 1-click **Create / Reset Sheet** and non-destructive **Upgrade Sheet to Schema v2** building all **8 tabs** (`Transactions!A1:L`, `Budgets`, `Recurring`, `Investment_Txns`, `Holdings`, `Accounts`, `Merchant_Rules`, `Import_Log`) while remaining backward-compatible with v1 6-tab sheets.
   - Direct **Drive Version History** link for native Google Drive point-in-time recovery.
   - **Sheet Doctor** health scanner (0–100 score) that detects missing tabs, invalid headers, `#REF!` / `#N/A` / `#ERROR!` cells, duplicate IDs, and malformed dates or tickers — then automatically saves a pre-repair snapshot and either repairs in place or clones salvaged rows into a clean new sheet.
   - Up to **15 local JSON Snapshots**, full workbook JSON backup import/export, and OWASP-safe CSV exports for every worksheet tab.
@@ -50,6 +51,7 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 | Build & Bundler | **Vite 8** (`vite` 8.4) | Static output (`base: './'`) compatible with GitHub Pages & Vercel |
 | UI Framework | **React 19** (`react` 19.3) | Single-store context (`src/store/financeStore.tsx`) with 5-tab mobile-first shell |
 | Type System | **TypeScript 7** (`~7.0.2`) | Strict browser `tsconfig.app.json` + Node/build `tsconfig.node.json` |
+| PDF Extraction | **`pdfjs-dist`** | Bundled Web Worker PDF text extraction (`worker-src 'self' blob:`) running 100% locally |
 | Styling | **Pure Vanilla CSS** | Obsidian/slate design tokens (`tokens.css`, `global.css`, `budget.css`, `wealth.css`), iOS safe-area insets, 44px tap targets |
 | Cryptography | **Web Crypto API** | Native `crypto.subtle` PBKDF2-HMAC-SHA256 + AES-256-GCM (`src/security/crypto.ts`) |
 | PWA & Offline | **`vite-plugin-pwa`** | Auto-update Service Worker (`clientsClaim`, `skipWaiting`), `standalone` manifest, Workbox `NetworkOnly` for Google APIs |
@@ -62,16 +64,17 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 meridian-budget-pwa/
 ├── .github/workflows/deploy.yml   # Automated GitHub Pages build, test & deploy pipeline
 ├── docs/
+│   ├── BANK_IMPORT_GUIDE.md       # Non-technical SG bank PDF/CSV import, Clean CSV & privacy guide
 │   ├── IBKR_IMPORT_GUIDE.md       # Beginner step-by-step IBKR CSV download, format choice & upload guide
 │   ├── QA_REPORT.md               # Full verification matrix, E2E checks & defect triage log
-│   └── SHEETS_SCHEMA.md           # Exact 6-tab Google Sheets schema & formulas
+│   └── SHEETS_SCHEMA.md           # Exact 8-tab Schema v2 Google Sheets tables & formulas
 ├── e2e/run_qa.py                  # Playwright automated mobile & desktop E2E suite
 ├── public/                        # Favicon & iOS/Android PWA icons (180, 192, 512)
 ├── src/
-│   ├── components/                # UI tabs, modals, IBKR importer, PIN lock screen & sparklines
+│   ├── components/                # UI tabs, modals, Bank/IBKR importers, PIN lock screen & sparklines
 │   ├── security/                  # AES-GCM crypto, PIN lock, sanitization & URL/input validation
-│   ├── services/                  # Google OAuth, Sheets API v4, IBKR CSV parser, Sheet Doctor & snapshots
-│   ├── store/financeStore.tsx     # Application state, persistence queue & sync orchestration
+│   ├── services/                  # Google OAuth, Sheets API v4, PDF/CSV bank & IBKR parsers, merchant rules & Sheet Doctor
+│   ├── store/financeStore.tsx     # Application state, persistence queue, auto-sync & snapshot orchestration
 │   ├── styles/                    # Obsidian/emerald Vanilla CSS design system
 │   ├── types/finance.ts           # Core TypeScript domain types
 │   └── utils/calculations.ts      # 50/30/20 math, FX/cost-basis holdings, net worth & UTC date math
@@ -111,9 +114,10 @@ npm run build
 ## Documentation
 
 - [SETUP.md](./SETUP.md) — Beginner-friendly step-by-step guide to push to GitHub, deploy for \$0, configure Google Cloud OAuth, and install Meridian on your iPhone
+- [docs/BANK_IMPORT_GUIDE.md](./docs/BANK_IMPORT_GUIDE.md) — Step-by-step guide to importing Singapore bank/credit card PDFs and CSVs, exporting clean CSVs, transfer exclusion, and privacy protections
 - [docs/IBKR_IMPORT_GUIDE.md](./docs/IBKR_IMPORT_GUIDE.md) — Non-technical guide explaining which IBKR CSV statement to download (**YTD** vs Daily vs Transaction History), how to import holdings, and privacy protections
 - [SECURITY.md](./SECURITY.md) — Threat model, OWASP defenses, CSP/HTTP headers, AES-256-GCM vault cryptography, and dependency audit
-- [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact 6-tab Google Sheets column tables, input-only sync ranges, and `GOOGLEFINANCE` / `SUMIFS` formulas
+- [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact 8-tab Google Sheets Schema v2 column tables, input-only sync ranges, and `GOOGLEFINANCE` / `SUMIFS` formulas
 - [docs/QA_REPORT.md](./docs/QA_REPORT.md) — Build, lint, unit test, audit, Playwright E2E, and visual mobile QA report with defect triage
 - [AGENT_LOGS.md](./AGENT_LOGS.md) — Multi-agent build execution ledger
 - [LICENSE](./LICENSE) — MIT License

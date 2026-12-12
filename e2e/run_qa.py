@@ -47,7 +47,7 @@ def main() -> int:
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
         # Scenario 1: Initial Load (390x844 iPhone 15 Pro viewport)
-        print("1/11 Verifying initial load, starter Singapore categories, and mobile layout...")
+        print("1/12 Verifying initial load, starter Singapore categories, and mobile layout...")
         page.goto(BASE_URL, wait_until="networkidle")
         page.get_by_text("Budget Overview").wait_for(state="visible")
         assert page.get_by_text("HDB / Rent").is_visible()
@@ -69,7 +69,7 @@ def main() -> int:
             )
 
         # Scenario 2: Stealth Mode toggle
-        print("2/11 Verifying Stealth Mode privacy blur...")
+        print("2/12 Verifying Stealth Mode privacy blur...")
         page.locator("#btn-stealth-toggle").click()
         assert page.locator(".app-shell.stealth-active").count() == 1
         blur_filter = page.evaluate(
@@ -80,7 +80,7 @@ def main() -> int:
         assert page.locator(".app-shell.stealth-active").count() == 0
 
         # Scenario 3: Custom Category creation
-        print("3/11 Verifying custom budget category creation...")
+        print("3/12 Verifying custom budget category creation...")
         page.locator("#btn-add-category").click()
         page.locator("#input-cat-name").fill("Gym Membership")
         page.locator("#select-cat-bucket").select_option("Wants")
@@ -91,7 +91,7 @@ def main() -> int:
         )
 
         # Scenario 4: Quick-Add + Activity Search/Filter + Duplicate + Split + Month Picker
-        print("4/11 Verifying Quick-Add, Activity search padding, Split, Duplicate & Month Picker...")
+        print("4/12 Verifying Quick-Add, Activity search padding, Split, Duplicate & Month Picker...")
         page.locator("#fab-quick-add").click()
         page.locator("#btn-txn-type-Expense").click()
         page.locator("#input-txn-amount").fill("45.50")
@@ -145,7 +145,7 @@ def main() -> int:
         page.get_by_text("December 2026").wait_for(state="visible")
 
         # Scenario 5: Recurring Tab + Log & Advance
-        print("5/11 Verifying Recurring schedule add & 1-tap Log & Advance...")
+        print("5/12 Verifying Recurring schedule add & 1-tap Log & Advance...")
         page.locator("#nav-recurring").click()
         assert_no_overflow(page, "Recurring mobile")
         page.locator("#btn-add-recurring").click()
@@ -162,7 +162,7 @@ def main() -> int:
         rec_card.get_by_text("Next due: 2027-01-12").wait_for(state="visible")
 
         # Scenario 6: Investments Tab (Yahoo Finance Style) & Ticker Detail Modal
-        print("6/11 Verifying Yahoo Finance Investments tab, Sparklines, Detail Modal & BUY trade...")
+        print("6/12 Verifying Yahoo Finance Investments tab, Sparklines, Detail Modal & BUY trade...")
         page.locator("#nav-investments").click()
         assert_no_overflow(page, "Investments mobile")
         assert page.locator("svg.sparkline-svg").count() >= 4
@@ -186,7 +186,7 @@ def main() -> int:
         page.locator("#holding-row-NASDAQ-AAPL").wait_for(state="visible")
 
         # Scenario 7: Net Worth Accounts CRUD
-        print("7/11 Verifying Net Worth Accounts CRUD...")
+        print("7/12 Verifying Net Worth Accounts CRUD...")
         page.locator("#nav-overview").click()
         initial_nw = parse_sgd(page.locator(".networth-hero-amount").inner_text())
         page.locator("#btn-manage-accounts").click()
@@ -202,7 +202,7 @@ def main() -> int:
         )
 
         # Scenario 8: Sheets Vault (URL validation, Sheet Doctor Clone, Snapshots, Export)
-        print("8/11 Verifying Sheets Vault, URL guard, Sheet Doctor Clone, Snapshots & Exports...")
+        print("8/12 Verifying Sheets Vault, URL guard, Sheet Doctor Clone, Snapshots & Exports...")
         page.locator("#nav-sheets").click()
         assert_no_overflow(page, "Sheets Vault mobile")
 
@@ -256,7 +256,7 @@ def main() -> int:
         page.locator("#btn-export-csv").click()
 
         # Scenario 9: Security PIN Lock & AES-256-GCM Encryption Verification
-        print("9/11 Verifying AES-256-GCM PIN Lock & Zero Plaintext Leak in localStorage...")
+        print("9/12 Verifying AES-256-GCM PIN Lock & Zero Plaintext Leak in localStorage...")
         page.locator("#input-setup-pin").fill("2468")
         page.locator("#btn-enable-pin").click()
         page.get_by_text("AES-256-GCM Vault Active").wait_for(state="visible")
@@ -283,7 +283,7 @@ def main() -> int:
         page.locator("#pin-lock-screen").wait_for(state="hidden")
 
         # Scenario 10: PWA Manifest + iPad & MacBook Responsive Fullscreen Resize Checks
-        print("10/11 Verifying PWA Manifest & iPad (820x1180) + MacBook (1440x900) Fullscreen Resize...")
+        print("10/12 Verifying PWA Manifest & iPad (820x1180) + MacBook (1440x900) Fullscreen Resize...")
         with urllib.request.urlopen(f"{BASE_URL}/manifest.webmanifest") as resp:
             assert resp.status == 200
             manifest = json.loads(resp.read().decode("utf-8"))
@@ -340,7 +340,7 @@ def main() -> int:
         assert_no_overflow(page, "MacBook Sheets Vault Auto")
 
         # Scenario 11: IBKR CSV Importer (Synthetic YTD Activity Statement + Responsive Checks + Snapshot)
-        print("11/11 Verifying IBKR CSV Importer (YTD Preview, Exchange Mapping, Snapshot & Overflow)...")
+        print("11/12 Verifying IBKR CSV Importer (YTD Preview, Exchange Mapping, Snapshot & Overflow)...")
         page.set_viewport_size({"width": 390, "height": 844})
         page.locator("#nav-investments").click()
         page.locator("#btn-import-ibkr").click()
@@ -384,6 +384,7 @@ def main() -> int:
         page.wait_for_timeout(150)
         assert_no_overflow(page, "IBKR Modal Preview MacBook 1440px")
 
+        page.locator("#ibkr-diff-summary").wait_for(state="visible")
         page.locator("#btn-confirm-ibkr-import").click()
         page.locator("#modal-ibkr-import").wait_for(state="hidden")
 
@@ -395,12 +396,155 @@ def main() -> int:
             state="visible"
         )
 
+        # Scenario 12: SG Bank PDF/CSV Importer (Real Browser PDF Web Worker + Check-MCC CSV, Clean CSV Download, 4-Bucket Diff & Transfer Exclusion)
+        print("12/12 Verifying SG Bank Importer (PDF Web Worker, Human Diff, Clean CSV Export, Transfer Exclusion & Snapshot)...")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#nav-overview").click()
+        spent_before = parse_sgd(
+            page.locator(".cashflow-cell", has_text="Spent")
+            .locator(".cashflow-cell-value")
+            .inner_text()
+        )
+
+        page.locator("#nav-activity").click()
+        page.locator("#btn-import-bank-activity").click()
+        page.locator("#modal-bank-import").wait_for(state="visible")
+        assert_no_overflow(page, "Bank Modal Empty Mobile 390px")
+
+        def build_minimal_uob_pdf() -> bytes:
+            cmds = [
+                "BT",
+                "/F1 10 Tf",
+                "1 0 0 1 47 760 Tm (Statement of Account) Tj",
+                "1 0 0 1 47 745 Tm (Period: 01 Dec 2026 to 31 Dec 2026) Tj",
+                "1 0 0 1 53 730 Tm (One Account) Tj",
+                "1 0 0 1 52 710 Tm (Account Transaction Details) Tj",
+                "1 0 0 1 52 695 Tm (Date) Tj",
+                "1 0 0 1 120 695 Tm (Description) Tj",
+                "1 0 0 1 344 695 Tm (Withdrawals) Tj",
+                "1 0 0 1 435 695 Tm (Deposits) Tj",
+                "1 0 0 1 517 695 Tm (Balance) Tj",
+                "1 0 0 1 52 680 Tm (01 Dec) Tj",
+                "1 0 0 1 120 680 Tm (BALANCE B/F) Tj",
+                "1 0 0 1 521 680 Tm (1,000.00) Tj",
+                "1 0 0 1 52 665 Tm (05 Dec) Tj",
+                "1 0 0 1 120 665 Tm (NTUC FAIRPRICE QA PDF) Tj",
+                "1 0 0 1 367 665 Tm (25.00) Tj",
+                "1 0 0 1 515 665 Tm (975.00) Tj",
+                "1 0 0 1 120 650 Tm (Total) Tj",
+                "1 0 0 1 367 650 Tm (25.00) Tj",
+                "1 0 0 1 451 650 Tm (0.00) Tj",
+                "1 0 0 1 515 650 Tm (975.00) Tj",
+                "ET",
+            ]
+            stream = ("\n".join(cmds) + "\n").encode("latin1")
+            objs = [
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                f"<< /Length {len(stream)} >>\nstream\n".encode("latin1") + stream + b"endstream",
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            ]
+            buf = bytearray(b"%PDF-1.4\n")
+            offsets = [0]
+            for idx, body in enumerate(objs, start=1):
+                offsets.append(len(buf))
+                buf.extend(f"{idx} 0 obj\n".encode("latin1") + body + b"\nendobj\n")
+            xref_pos = len(buf)
+            buf.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("latin1"))
+            for off in offsets[1:]:
+                buf.extend(f"{off:010d} 00000 n \n".encode("latin1"))
+            buf.extend(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("latin1"))
+            return bytes(buf)
+
+        # Verify PDF Web Worker parses synthetic UOB Bank Account PDF cleanly under CSP
+        page.locator("#input-bank-files").set_input_files(
+            {
+                "name": "eStatement_202612.pdf",
+                "mimeType": "application/pdf",
+                "buffer": build_minimal_uob_pdf(),
+            }
+        )
+        page.locator("#bank-diff-summary").wait_for(state="visible")
+        page.locator("#modal-bank-import").get_by_text("matches Closing (975.00)").wait_for(
+            state="visible"
+        )
+        page.locator("#modal-bank-import").get_by_text("NTUC FAIRPRICE QA PDF").first.wait_for(
+            state="visible"
+        )
+        page.locator("#btn-bank-reset").click()
+        page.locator("#bank-diff-summary").wait_for(state="hidden")
+
+        synthetic_checkmcc_csv = (
+            "Card,Card Number,Cardholder,Post Date,Trans Date,Description,Ref No.,Amount (SGD),Type\n"
+            '"PREFERRED VISA 1,282.81   50.00",0000-0000-0000-1234,SYNTHETIC USER,12 DEC,12 DEC,PAYMT THRU E-BANK/HOMEB/CYBERB (EP1),,400.00,Credit\n'
+            '"PREFERRED VISA 1,282.81   50.00",0000-0000-0000-1234,SYNTHETIC USER,11 DEC,11 DEC,FAIRPRICE FINEST QA SHOP,7410380628599001,42.50,Debit\n'
+        )
+        page.locator("#input-bank-files").set_input_files(
+            {
+                "name": "preferred-visa-12th-december-2026.csv",
+                "mimeType": "text/csv",
+                "buffer": synthetic_checkmcc_csv.encode("utf-8"),
+            }
+        )
+        page.locator("#bank-diff-summary").wait_for(state="visible")
+        assert page.locator("#bank-diff-summary .diff-bucket.is-added").inner_text().startswith("+2")
+        assert page.locator("#bank-diff-summary .diff-bucket.is-removed").inner_text().startswith("-0")
+        page.locator("#modal-bank-import").get_by_text("excluded from 50/30/20 spending").wait_for(
+            state="visible"
+        )
+
+        with page.expect_download() as csv_dl_info:
+            page.locator("#btn-download-extracted-csv-0").click()
+        assert csv_dl_info.value.suggested_filename.endswith(".csv")
+
+        assert_no_overflow(page, "Bank Modal Preview Mobile 390px")
+        page.set_viewport_size({"width": 820, "height": 1180})
+        page.wait_for_timeout(150)
+        assert_no_overflow(page, "Bank Modal Preview iPad 820px")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(150)
+        assert_no_overflow(page, "Bank Modal Preview MacBook 1440px")
+
+        page.locator("#btn-confirm-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="hidden")
+
+        page.locator(".txn-row", has_text="FAIRPRICE FINEST QA SHOP").first.wait_for(
+            state="visible"
+        )
+        transfer_row = page.locator(".txn-row", has_text="PAYMT THRU E-BANK").first
+        transfer_row.wait_for(state="visible")
+        transfer_row.locator(".txn-transfer-pill", has_text="Transfer").wait_for(
+            state="visible"
+        )
+
+        page.locator("#filter-type-Transfers").click()
+        page.locator(".txn-row", has_text="PAYMT THRU E-BANK").first.wait_for(
+            state="visible"
+        )
+        page.locator("#filter-type-All").click()
+
+        page.locator("#nav-overview").click()
+        spent_after = parse_sgd(
+            page.locator(".cashflow-cell", has_text="Spent")
+            .locator(".cashflow-cell-value")
+            .inner_text()
+        )
+        assert abs((spent_after - spent_before) - 42.50) < 0.05, (
+            f"Expected Overview Spent +42.50 (excluding 400.00 Transfer), got {spent_before} -> {spent_after}"
+        )
+
+        page.locator("#nav-sheets").click()
+        page.locator(".snapshot-label", has_text="Pre-Bank Import").first.wait_for(
+            state="visible"
+        )
+
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 
         browser.close()
 
-    print("ALL 11 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)")
+    print("ALL 12 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)")
     return 0
 
 
