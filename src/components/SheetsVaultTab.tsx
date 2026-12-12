@@ -1,0 +1,840 @@
+import { useEffect, useState, type ChangeEvent } from 'react';
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  History,
+  KeyRound,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Stethoscope,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import { useFinance } from '../store/financeStore';
+import { SheetDoctorModal } from './SheetDoctorModal';
+import '../styles/wealth.css';
+
+function formatTimestamp(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function SheetsVaultTab() {
+  const {
+    mode,
+    clientId,
+    signedIn,
+    activeSheet,
+    savedSheets,
+    snapshots,
+    healthReport,
+    pinMeta,
+    isSyncing,
+    syncStatus,
+    setClientId,
+    signInGoogle,
+    signOutGoogle,
+    connectSheetByUrl,
+    switchSavedSheet,
+    createFreshSheet,
+    syncNow,
+    runSheetDoctor,
+    saveSnapshot,
+    restoreSnapshot,
+    deleteSnapshot,
+    importBackupJson,
+    exportBackupJson,
+    exportAllCsv,
+    setupPin,
+    lockNow,
+    removePin,
+    wipeVault,
+    pushToast,
+  } = useFinance();
+
+  const [clientIdDraft, setClientIdDraft] = useState<string | null>(null);
+  const clientIdInput = clientIdDraft ?? clientId;
+  const [sheetUrlInput, setSheetUrlInput] = useState('');
+  const [newSheetTitle, setNewSheetTitle] = useState('Meridian Personal Finance');
+  const [newSheetTemplate, setNewSheetTemplate] = useState<'starter' | 'blank'>(
+    'starter',
+  );
+  const [doctorModalOpen, setDoctorModalOpen] = useState(false);
+  const [snapshotLabel, setSnapshotLabel] = useState('');
+  const [setupPinInput, setSetupPinInput] = useState('');
+  const [autoLockMins, setAutoLockMins] = useState(5);
+  const [disablePinInput, setDisablePinInput] = useState('');
+  const [confirmWipe, setConfirmWipe] = useState(false);
+
+  useEffect(() => {
+    if (!confirmWipe) return;
+    const timer = setTimeout(() => setConfirmWipe(false), 6000);
+    return () => clearTimeout(timer);
+  }, [confirmWipe]);
+
+  const handleCopySheetLink = async () => {
+    if (!activeSheet) {
+      pushToast('info', 'Connect or create a Google Sheet first.');
+      return;
+    }
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function'
+      ) {
+        await navigator.clipboard.writeText(activeSheet.url);
+        pushToast('success', 'Copied Google Sheet link to clipboard.');
+      } else {
+        pushToast('info', activeSheet.url);
+      }
+    } catch {
+      pushToast('error', 'Clipboard unavailable. Open the link directly.');
+    }
+  };
+
+  const handleImportJsonFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importBackupJson(text);
+    } catch {
+      pushToast('error', 'Unable to read selected JSON file.');
+    }
+  };
+
+  const handleEnablePin = async () => {
+    if (!/^\d{4,8}$/.test(setupPinInput)) {
+      pushToast('error', 'Enter a numeric PIN between 4 and 8 digits.');
+      return;
+    }
+    const res = await setupPin(setupPinInput, autoLockMins);
+    if (res.ok) {
+      setSetupPinInput('');
+    }
+  };
+
+  const handleDisablePin = async () => {
+    if (!/^\d{4,8}$/.test(disablePinInput)) {
+      pushToast('error', 'Enter your current 4–8 digit PIN to disable lock.');
+      return;
+    }
+    const res = await removePin(disablePinInput);
+    if (res.ok) {
+      setDisablePinInput('');
+    } else if (res.error) {
+      pushToast('error', res.error);
+    }
+  };
+
+  const handleWipeClick = () => {
+    if (!confirmWipe) {
+      setConfirmWipe(true);
+      return;
+    }
+    setConfirmWipe(false);
+    setClientIdDraft(null);
+    wipeVault();
+  };
+
+  const healthBadgeClass = !healthReport
+    ? 'pill pill-neutral'
+    : healthReport.status === 'healthy'
+      ? 'pill pill-pos'
+      : healthReport.status === 'degraded'
+        ? 'pill pill-warn'
+        : 'pill pill-neg';
+
+  return (
+    <section className="wealth-page" aria-label="Sheets and Security Vault">
+      <header className="wealth-page-header">
+        <div>
+          <h1 className="wealth-page-title">Sheets &amp; Security Vault</h1>
+          <p className="wealth-page-subtitle">
+            Google Sheets live sync, Sheet Doctor recovery &amp; AES-GCM PIN lock
+          </p>
+        </div>
+      </header>
+
+      <div className="vault-stack">
+        {/* 1. Google Connection & Auth Card */}
+        <article className="card vault-card">
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <KeyRound size={18} className="text-sky" aria-hidden="true" />
+              <span>1. Google Connection &amp; Auth</span>
+            </h2>
+            <span
+              className={
+                mode === 'live' && signedIn
+                  ? 'pill pill-pos'
+                  : 'pill pill-neutral'
+              }
+            >
+              {mode === 'live' && signedIn
+                ? 'Connected to Google Sheets'
+                : 'Demo Mode'}
+            </span>
+          </div>
+
+          {syncStatus.message ? (
+            <div className="field-hint">{syncStatus.message}</div>
+          ) : null}
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="input-google-client-id">
+              Google OAuth 2.0 Web Client ID
+            </label>
+            <div className="vault-inline-row">
+              <input
+                id="input-google-client-id"
+                className="field-input mono-num"
+                type="text"
+                placeholder="123456-abc.apps.googleusercontent.com"
+                aria-label="Google OAuth Client ID"
+                value={clientIdInput}
+                onChange={(e) => setClientIdDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                id="btn-save-client-id"
+                className="btn btn-secondary btn-compact"
+                aria-label="Save Google OAuth Client ID"
+                onClick={() => {
+                  if (setClientId(clientIdInput)) {
+                    setClientIdDraft(null);
+                  }
+                }}
+              >
+                Save Client ID
+              </button>
+            </div>
+          </div>
+
+          <div className="vault-actions-wrap">
+            {!signedIn ? (
+              <button
+                type="button"
+                id="btn-google-signin"
+                className="btn btn-primary"
+                aria-label="Sign in with Google"
+                disabled={isSyncing}
+                onClick={() => {
+                  void signInGoogle();
+                }}
+              >
+                <span>Sign in with Google</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  id="btn-google-signout"
+                  className="btn btn-secondary"
+                  aria-label="Sign out of Google"
+                  onClick={signOutGoogle}
+                >
+                  <span>Sign out</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-vault-sync-now"
+                  className="btn btn-primary"
+                  aria-label="Sync workbook with Google Sheets now"
+                  disabled={isSyncing}
+                  onClick={() => {
+                    void syncNow();
+                  }}
+                >
+                  <RefreshCw size={16} aria-hidden="true" />
+                  <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="card-elevated">
+            <div className="section-heading" style={{ marginBottom: 6 }}>
+              Quick OAuth Setup (See SETUP.md)
+            </div>
+            <ol className="vault-steps">
+              <li>
+                Create a free Web OAuth Client ID in Google Cloud Console with the Google Sheets API enabled.
+              </li>
+              <li>
+                Add{' '}
+                <code className="mono-num">https://iazni-sg.github.io</code>{' '}
+                under Authorized JavaScript Origins.
+              </li>
+              <li>
+                Add your Gmail address as a Test User on the OAuth consent screen.
+              </li>
+            </ol>
+          </div>
+        </article>
+
+        {/* 2. Paste & Switch Google Sheet Card */}
+        <article className="card vault-card">
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <FileSpreadsheet size={18} className="text-pos" aria-hidden="true" />
+              <span>2. Paste &amp; Switch Google Sheet</span>
+            </h2>
+            {activeSheet ? (
+              <span className="pill pill-pos">Linked</span>
+            ) : null}
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="input-sheet-url">
+              Paste Google Sheet URL or ID
+            </label>
+            <div className="vault-inline-row">
+              <input
+                id="input-sheet-url"
+                className="field-input"
+                type="url"
+                placeholder="https://docs.google.com/spreadsheets/d/..."
+                aria-label="Google Sheet URL or Spreadsheet ID"
+                value={sheetUrlInput}
+                onChange={(e) => setSheetUrlInput(e.target.value)}
+              />
+              <button
+                type="button"
+                id="btn-connect-sheet"
+                className="btn btn-primary btn-compact"
+                aria-label="Connect Google Sheet"
+                disabled={isSyncing}
+                onClick={async () => {
+                  const ok = await connectSheetByUrl(sheetUrlInput);
+                  if (ok) {
+                    setSheetUrlInput('');
+                  }
+                }}
+              >
+                Connect
+              </button>
+            </div>
+          </div>
+
+          <div className="vault-actions-wrap">
+            <button
+              type="button"
+              id="btn-copy-sheet-link"
+              className="btn btn-secondary btn-compact"
+              aria-label="Copy Google Sheet link"
+              onClick={() => {
+                void handleCopySheetLink();
+              }}
+            >
+              <Copy size={16} aria-hidden="true" />
+              <span>Copy Sheet Link</span>
+            </button>
+
+            {activeSheet ? (
+              <a
+                id="link-drive-version-history"
+                className="btn btn-secondary btn-compact"
+                href={`https://docs.google.com/spreadsheets/d/${activeSheet.spreadsheetId}/edit`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open Google Sheets Drive Version History"
+              >
+                <ExternalLink size={16} aria-hidden="true" />
+                <span>Drive Version History</span>
+              </a>
+            ) : null}
+          </div>
+
+          {savedSheets.length > 0 && (
+            <div className="field-group">
+              <span className="field-label">Saved Sheet Switcher</span>
+              <div className="saved-sheets-list">
+                {savedSheets.map((sheet) => {
+                  const isCurrent =
+                    activeSheet?.spreadsheetId === sheet.spreadsheetId;
+                  return (
+                    <button
+                      key={sheet.spreadsheetId}
+                      type="button"
+                      id={`btn-switch-sheet-${sheet.spreadsheetId}`}
+                      className={
+                        isCurrent
+                          ? 'saved-sheet-btn is-current'
+                          : 'saved-sheet-btn'
+                      }
+                      aria-label={`Switch to spreadsheet ${sheet.title}`}
+                      onClick={() => {
+                        void switchSavedSheet(sheet.spreadsheetId);
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div className="saved-sheet-title">{sheet.title}</div>
+                        <div className="saved-sheet-meta mono-num">
+                          Synced {formatTimestamp(sheet.lastSyncedAt)}
+                        </div>
+                      </div>
+                      <span
+                        className={
+                          isCurrent ? 'pill pill-pos' : 'pill pill-neutral'
+                        }
+                      >
+                        {isCurrent ? 'Active' : 'Switch'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <hr className="vault-divider" />
+
+          <div className="form-stack">
+            <div className="section-heading">Start Fresh Sheet</div>
+            <div className="form-row-2">
+              <div className="field-group">
+                <label className="field-label" htmlFor="input-new-sheet-title">
+                  Sheet Title
+                </label>
+                <input
+                  id="input-new-sheet-title"
+                  className="field-input"
+                  type="text"
+                  placeholder="Meridian Personal Finance"
+                  aria-label="New spreadsheet title"
+                  value={newSheetTitle}
+                  onChange={(e) => setNewSheetTitle(e.target.value)}
+                />
+              </div>
+
+              <div className="field-group">
+                <label
+                  className="field-label"
+                  htmlFor="select-new-sheet-template"
+                >
+                  Template
+                </label>
+                <select
+                  id="select-new-sheet-template"
+                  className="field-select"
+                  aria-label="New spreadsheet template"
+                  value={newSheetTemplate}
+                  onChange={(e) =>
+                    setNewSheetTemplate(
+                      e.target.value === 'blank' ? 'blank' : 'starter',
+                    )
+                  }
+                >
+                  <option value="starter">Singapore Template</option>
+                  <option value="blank">Blank Template</option>
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              id="btn-create-fresh-sheet"
+              className="btn btn-secondary btn-full"
+              aria-label="Create or reset spreadsheet"
+              disabled={isSyncing}
+              onClick={() => {
+                void createFreshSheet(newSheetTitle, newSheetTemplate);
+              }}
+            >
+              Create / Reset Sheet
+            </button>
+          </div>
+        </article>
+
+        {/* 3. Sheet Doctor & Recovery Card */}
+        <article className="card vault-card">
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <Stethoscope size={18} className="text-sky" aria-hidden="true" />
+              <span>3. Sheet Doctor &amp; Recovery</span>
+            </h2>
+            <span className={healthBadgeClass}>
+              {healthReport ? `${healthReport.score}/100` : 'Not scanned'}
+            </span>
+          </div>
+
+          <p className="field-hint" style={{ margin: 0 }}>
+            Scans all 6 required tabs for missing headers, broken{' '}
+            <code className="mono-num">#REF!</code>/<code className="mono-num">#N/A</code>{' '}
+            formulas, duplicate IDs, and malformed tickers. Creates a snapshot before any repair.
+          </p>
+
+          <div className="vault-actions-wrap">
+            <button
+              type="button"
+              id="btn-run-doctor"
+              className="btn btn-primary"
+              aria-label="Run Sheet Doctor scan"
+              disabled={isSyncing}
+              onClick={async () => {
+                const report = await runSheetDoctor(false);
+                if (report) {
+                  setDoctorModalOpen(true);
+                }
+              }}
+            >
+              <Stethoscope size={16} aria-hidden="true" />
+              <span>Run Sheet Doctor</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-simulate-corruption"
+              className="btn btn-secondary"
+              aria-label="Simulate workbook corruption test"
+              disabled={isSyncing}
+              onClick={async () => {
+                const report = await runSheetDoctor(true);
+                if (report) {
+                  setDoctorModalOpen(true);
+                }
+              }}
+            >
+              <span>Simulate Corruption Test</span>
+            </button>
+
+            {healthReport ? (
+              <button
+                type="button"
+                id="btn-view-doctor-report"
+                className="btn btn-ghost btn-compact"
+                aria-label="View last Sheet Doctor report"
+                onClick={() => setDoctorModalOpen(true)}
+              >
+                View Report
+              </button>
+            ) : null}
+          </div>
+        </article>
+
+        {/* 4. Snapshots & Portability Card */}
+        <article className="card vault-card">
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <History size={18} className="text-warn" aria-hidden="true" />
+              <span>4. Snapshots &amp; Portability</span>
+            </h2>
+            <span className="pill pill-neutral tabular-num">
+              {snapshots.length} saved
+            </span>
+          </div>
+
+          <div className="vault-inline-row">
+            <input
+              id="input-snapshot-label"
+              className="field-input"
+              type="text"
+              placeholder="Snapshot label (e.g. Pre-Sync)"
+              aria-label="Snapshot label"
+              value={snapshotLabel}
+              onChange={(e) => setSnapshotLabel(e.target.value)}
+            />
+            <button
+              type="button"
+              id="btn-save-snapshot"
+              className="btn btn-primary btn-compact"
+              aria-label="Save local snapshot"
+              onClick={async () => {
+                await saveSnapshot(snapshotLabel.trim() || 'Manual Snapshot', 'manual');
+                setSnapshotLabel('');
+              }}
+            >
+              Save Snapshot
+            </button>
+          </div>
+
+          {snapshots.length > 0 && (
+            <div className="snapshots-list">
+              {snapshots.map((snap) => (
+                <div key={snap.id} className="snapshot-row">
+                  <div className="snapshot-top">
+                    <div>
+                      <div className="snapshot-label">{snap.label}</div>
+                      <div className="snapshot-meta">
+                        {formatTimestamp(snap.createdAt)} •{' '}
+                        {snap.counts.transactions} txns, {snap.counts.budgets}{' '}
+                        budgets, {snap.counts.investmentTxns} trades
+                      </div>
+                    </div>
+                    <span className="pill pill-neutral">{snap.source}</span>
+                  </div>
+                  <div className="snapshot-actions">
+                    <button
+                      type="button"
+                      id={`btn-restore-snap-${snap.id}`}
+                      className="btn btn-secondary btn-compact"
+                      aria-label={`Restore snapshot ${snap.label}`}
+                      onClick={() => restoreSnapshot(snap.id)}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      type="button"
+                      id={`btn-del-snap-${snap.id}`}
+                      className="icon-btn text-neg"
+                      aria-label={`Delete snapshot ${snap.label}`}
+                      onClick={() => deleteSnapshot(snap.id)}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <hr className="vault-divider" />
+
+          <div className="vault-actions-wrap">
+            <button
+              type="button"
+              id="btn-export-json"
+              className="btn btn-secondary btn-compact"
+              aria-label="Export workbook backup as JSON"
+              onClick={() => {
+                exportBackupJson();
+              }}
+            >
+              <Download size={16} aria-hidden="true" />
+              <span>Export JSON</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-export-csv"
+              className="btn btn-secondary btn-compact"
+              aria-label="Export all worksheet tabs as CSV"
+              onClick={() => {
+                exportAllCsv();
+              }}
+            >
+              <Download size={16} aria-hidden="true" />
+              <span>Export All CSVs</span>
+            </button>
+          </div>
+
+          <div className="file-import-row">
+            <label className="field-label" htmlFor="input-import-json">
+              Import JSON Backup
+            </label>
+            <input
+              id="input-import-json"
+              className="file-input-control"
+              type="file"
+              accept=".json,application/json"
+              aria-label="Import JSON workbook backup"
+              onChange={(e) => {
+                void handleImportJsonFile(e);
+              }}
+            />
+          </div>
+        </article>
+
+        {/* 5. OWASP Security & AES-GCM PIN Lock Card */}
+        <article className="card vault-card">
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <ShieldCheck size={18} className="text-pos" aria-hidden="true" />
+              <span>5. OWASP Security &amp; PIN Lock</span>
+            </h2>
+            <span
+              className={
+                pinMeta.enabled ? 'pill pill-pos' : 'pill pill-warn'
+              }
+            >
+              {pinMeta.enabled
+                ? 'AES-256-GCM Vault Active'
+                : 'PIN Lock Off'}
+            </span>
+          </div>
+
+          <ul className="owasp-list">
+            <li>
+              OAuth access tokens reside strictly in memory (never written to{' '}
+              <code className="mono-num">localStorage</code>).
+            </li>
+            <li>
+              Formula-injection guard neutralizes leading{' '}
+              <code className="mono-num">= + - @</code> triggers in Sheets and CSV exports.
+            </li>
+            <li>
+              PBKDF2-SHA256 (210,000 iterations) derives an AES-256-GCM key for local vault data &amp; snapshots.
+            </li>
+          </ul>
+
+          {!pinMeta.enabled ? (
+            <div className="form-stack">
+              <div className="form-row-2">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="input-setup-pin">
+                    New PIN (4–8 digits)
+                  </label>
+                  <input
+                    id="input-setup-pin"
+                    className="field-input mono-num"
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={8}
+                    placeholder="••••"
+                    autoComplete="new-password"
+                    aria-label="New 4 to 8 digit PIN"
+                    value={setupPinInput}
+                    onChange={(e) =>
+                      setSetupPinInput(e.target.value.replace(/\D/g, '').slice(0, 8))
+                    }
+                  />
+                </div>
+
+                <div className="field-group">
+                  <label
+                    className="field-label"
+                    htmlFor="select-autolock-mins"
+                  >
+                    Auto-Lock
+                  </label>
+                  <select
+                    id="select-autolock-mins"
+                    className="field-select"
+                    aria-label="Auto-lock timeout in minutes"
+                    value={autoLockMins}
+                    onChange={(e) => setAutoLockMins(Number(e.target.value))}
+                  >
+                    <option value={1}>1 min</option>
+                    <option value={5}>5 min</option>
+                    <option value={15}>15 min</option>
+                    <option value={30}>30 min</option>
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                id="btn-enable-pin"
+                className="btn btn-primary btn-full"
+                aria-label="Enable AES-GCM PIN lock"
+                onClick={() => {
+                  void handleEnablePin();
+                }}
+              >
+                <Lock size={16} aria-hidden="true" />
+                <span>Enable PIN Lock</span>
+              </button>
+            </div>
+          ) : (
+            <div className="form-stack">
+              <button
+                type="button"
+                id="btn-vault-lock-now"
+                className="btn btn-primary btn-full"
+                aria-label="Lock app now"
+                onClick={lockNow}
+              >
+                <Lock size={16} aria-hidden="true" />
+                <span>Lock App Now</span>
+              </button>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="input-disable-pin">
+                  Confirm Current PIN to Disable Lock
+                </label>
+                <div className="vault-inline-row">
+                  <input
+                    id="input-disable-pin"
+                    className="field-input mono-num"
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={8}
+                    placeholder="Current PIN"
+                    autoComplete="current-password"
+                    aria-label="Current PIN to disable lock"
+                    value={disablePinInput}
+                    onChange={(e) =>
+                      setDisablePinInput(
+                        e.target.value.replace(/\D/g, '').slice(0, 8),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    id="btn-disable-pin"
+                    className="btn btn-secondary btn-compact"
+                    aria-label="Disable PIN lock"
+                    onClick={() => {
+                      void handleDisablePin();
+                    }}
+                  >
+                    <Unlock size={16} aria-hidden="true" />
+                    <span>Disable PIN Lock</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <hr className="vault-divider" />
+
+          <div className="vault-actions-wrap">
+            <button
+              type="button"
+              id="btn-wipe-vault"
+              className="btn btn-danger"
+              style={{ flex: 1 }}
+              aria-label={
+                confirmWipe
+                  ? 'Confirm wiping local vault'
+                  : 'Wipe local vault'
+              }
+              onClick={handleWipeClick}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              <span>
+                {confirmWipe
+                  ? 'Tap Again to Confirm Wipe'
+                  : 'Wipe Local Vault'}
+              </span>
+            </button>
+            {confirmWipe ? (
+              <button
+                type="button"
+                id="btn-cancel-wipe-vault"
+                className="btn btn-secondary"
+                aria-label="Cancel local vault wipe"
+                onClick={() => setConfirmWipe(false)}
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        </article>
+      </div>
+
+      <SheetDoctorModal
+        isOpen={doctorModalOpen}
+        onClose={() => setDoctorModalOpen(false)}
+      />
+    </section>
+  );
+}
+
+export default SheetsVaultTab;

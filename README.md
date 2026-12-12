@@ -1,0 +1,116 @@
+# Meridian — Personal Finance & Portfolio PWA
+
+Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google Sheet (`GOOGLEFINANCE` live quotes + SGD 50/30/20 budgeting). Works immediately offline in **Demo Mode** with the **Starter Singapore** template and syncs bi-directionally to Google Sheets once connected.
+
+- **Live Hosting Target:** `https://iazni-sg.github.io/meridian-budget-pwa/`
+- **Owner / Target Account:** `iazni-sg` (`ikhwanmuzzammil@gmail.com`)
+- **Running Cost:** **\$0/month** (static hosting on GitHub Pages or Vercel + your own personal Google Sheet + free Google Cloud OAuth in Testing mode)
+
+---
+
+## Key Features
+
+- **Overview & Net Worth:**
+  - Hero Net Worth (`Cash & Savings + Investments - Debt/Credit Cards`) across linked accounts (`Cash`, `Savings`, `Debt`, `CreditCard`).
+  - Monthly Cashflow strip (`Income`, `Expenses`, `Savings`, `Net Cashflow`, and `Savings Rate %`).
+  - **50/30/20 Allocation** tracking across `Needs` (50%), `Wants` (30%), and `Savings` (20%) with progress bars and status alerts.
+  - **Stealth Mode** privacy blur (`Eye` / `EyeOff` toggle) masking all monetary figures on screen with a single tap.
+  - Month Picker (`Previous` / `Next` month) and full CRUD on custom budget categories (preloaded with *HDB / Rent*, *Groceries*, *MRT & Transport*, *Utilities & Telco*, *Motorcycle Servicing & Repair*, *Hawker & Dining*, *Holiday Trips*, *Shopping & Lifestyle*, *Subscriptions*, *Emergency Fund*, *ETF Investing*) and linked accounts.
+- **Activity & Quick Add:**
+  - Instant keyword search (note & category) plus `All` / `Expense` / `Income` / `Savings` type and category filters.
+  - Split transactions across multiple categories with a live remaining SGD balance indicator.
+  - 1-tap transaction duplicate, full edit/delete, and global floating `+` Quick Add modal.
+- **Recurring Bills:**
+  - Monthly normalized committed total across `Weekly`, `Biweekly`, `Monthly`, `Quarterly`, and `Yearly` schedules.
+  - Upcoming due alerts (`Due today`, `Due in Xd`, `Overdue`), pause/resume toggles, and full CRUD.
+  - 1-tap **Log & Advance** — records the payment into `Transactions` and advances `NextDueDate` cleanly in UTC, including end-of-month clamping (e.g., `2026-01-31` → `2026-02-28`).
+- **Yahoo Finance-Style Investments:**
+  - SGD portfolio summary (`Total Value`, `Day P&L`, `Total Return`, and `Dividends`).
+  - Live multi-currency FX conversion (`USD` / `SGD`) powered by `GOOGLEFINANCE("CURRENCY:USDSGD")` in Google Sheets (with deterministic offline fallback in Demo Mode).
+  - 30-day SVG sparklines per holding (`NYSE:VOO`, `NASDAQ:NVDA`, `SGX:D05`, `SGX:ES3`, plus any custom `EXCHANGE:TICKER`).
+  - Tap-a-ticker detail modal featuring a **52-Week Range Bar**, `P/E Ratio`, `Market Cap`, FX rate, weighted-average cost basis, trade history, and full `BUY` / `SELL` / `DIVIDEND` ledger CRUD.
+- **Sheets Vault, Sheet Doctor & Version Control:**
+  - Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) to switch workbooks, plus a **Saved Sheet Switcher** for jumping between spreadsheets.
+  - 1-click **Create / Reset Sheet** using either the **Singapore Template** or a **Blank Template** (automatically builds all 6 tabs, frozen headers, `SUMIFS` budget formulas, and `GOOGLEFINANCE` formulas).
+  - Direct **Drive Version History** link for native Google Drive point-in-time recovery.
+  - **Sheet Doctor** health scanner (0–100 score) that detects missing tabs, invalid headers, `#REF!` / `#N/A` / `#ERROR!` cells, duplicate IDs, and malformed dates or tickers — then automatically saves a pre-repair snapshot and either repairs in place or clones salvaged rows into a clean new sheet.
+  - Up to **15 local JSON Snapshots**, full workbook JSON backup import/export, and OWASP-safe CSV exports for every worksheet tab.
+- **OWASP Security:**
+  - Optional 4–8 digit numeric PIN Lock encrypting both `localStorage` vault data and snapshots using **PBKDF2-SHA256 (210,000 iterations) + AES-256-GCM** with auto-lock inactivity timeout and exponential-backoff brute-force lockout.
+  - Memory-only Google OAuth tokens (never stored in `localStorage`, `sessionStorage`, or Service Worker caches).
+  - Strict spreadsheet/CSV formula-injection sanitization and URL/input allowlisting.
+
+---
+
+## Tech Stack & Architecture
+
+| Layer | Technology | Notes |
+| --- | --- | --- |
+| Build & Bundler | **Vite 8** (`vite` 8.4) | Static output (`base: './'`) compatible with GitHub Pages & Vercel |
+| UI Framework | **React 19** (`react` 19.3) | Single-store context (`src/store/financeStore.tsx`) with 5-tab mobile-first shell |
+| Type System | **TypeScript 7** (`~7.0.2`) | Strict browser `tsconfig.app.json` + Node/build `tsconfig.node.json` |
+| Styling | **Pure Vanilla CSS** | Obsidian/slate design tokens (`tokens.css`, `global.css`, `budget.css`, `wealth.css`), iOS safe-area insets, 44px tap targets |
+| Cryptography | **Web Crypto API** | Native `crypto.subtle` PBKDF2-HMAC-SHA256 + AES-256-GCM (`src/security/crypto.ts`) |
+| PWA & Offline | **`vite-plugin-pwa`** | Auto-update Service Worker (`clientsClaim`, `skipWaiting`), `standalone` manifest, Workbox `NetworkOnly` for Google APIs |
+| Cloud Backend | **Google Sheets REST API v4 + GIS** | Client-side Google Identity Services OAuth (`https://www.googleapis.com/auth/spreadsheets`) |
+| Quality Tooling | **Vitest 5**, **Oxlint**, **Playwright** | 60 unit tests, zero-warning lint, 10-scenario mobile & desktop E2E suite |
+
+### Repository Layout
+
+```text
+meridian-budget-pwa/
+├── .github/workflows/deploy.yml   # Automated GitHub Pages build, test & deploy pipeline
+├── docs/
+│   ├── QA_REPORT.md               # Full verification matrix, E2E checks & defect triage log
+│   └── SHEETS_SCHEMA.md           # Exact 6-tab Google Sheets schema & formulas
+├── e2e/run_qa.py                  # Playwright automated 10-scenario mobile & desktop E2E suite
+├── public/                        # Favicon & iOS/Android PWA icons (180, 192, 512)
+├── src/
+│   ├── components/                # UI tabs, modals, PIN lock screen & sparklines
+│   ├── security/                  # AES-GCM crypto, PIN lock, sanitization & URL/input validation
+│   ├── services/                  # Google OAuth, Sheets API v4, Sheet Doctor, snapshots & CSV export
+│   ├── store/financeStore.tsx     # Application state, persistence queue & sync orchestration
+│   ├── styles/                    # Obsidian/emerald Vanilla CSS design system
+│   ├── types/finance.ts           # Core TypeScript domain types
+│   └── utils/calculations.ts      # 50/30/20 math, FX/cost-basis holdings, net worth & UTC date math
+├── index.html                     # iOS PWA meta tags & Content-Security-Policy
+├── vercel.json                    # Static hosting OWASP HTTP security headers
+└── vite.config.ts                 # Vite + Workbox PWA manifest & NetworkOnly API rules
+```
+
+---
+
+## Quick Local Commands
+
+Run these from the project root (`meridian-budget-pwa/`):
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Start local dev server (http://localhost:5173)
+npm run dev
+
+# 3. Run TypeScript checks, unit tests, and linter
+npm run typecheck
+npm test
+npm run lint
+
+# 4. Build production PWA bundle into dist/
+npm run build
+
+# 5. Run the 10-scenario Playwright E2E suite against the built preview
+#    (In terminal 1): npx vite preview --host 127.0.0.1 --port 4173
+#    (In terminal 2): python3 e2e/run_qa.py
+```
+
+---
+
+## Documentation
+
+- [SETUP.md](./SETUP.md) — Beginner-friendly step-by-step guide to push to GitHub, deploy for \$0, configure Google Cloud OAuth, and install Meridian on your iPhone
+- [SECURITY.md](./SECURITY.md) — Threat model, OWASP defenses, CSP/HTTP headers, AES-256-GCM vault cryptography, and dependency audit
+- [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact 6-tab Google Sheets column tables, input-only sync ranges, and `GOOGLEFINANCE` / `SUMIFS` formulas
+- [docs/QA_REPORT.md](./docs/QA_REPORT.md) — Build, lint, unit test, audit, Playwright E2E, and visual mobile QA report with defect triage
+- [AGENT_LOGS.md](./AGENT_LOGS.md) — Multi-agent build execution ledger
+- [LICENSE](./LICENSE) — MIT License

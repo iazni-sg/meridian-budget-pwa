@@ -1,0 +1,153 @@
+# Meridian Setup Guide (Zero-Cost GitHub Pages / Vercel + iPhone PWA)
+
+This step-by-step guide is written for a first-time builder (**GitHub:** `iazni-sg`, **Google account:** `ikhwanmuzzammil@gmail.com`) running Meridian completely free (**\$0/month**) on GitHub Pages (or Vercel) and your iPhone Home Screen.
+
+No backend server, no credit card, no Mac/Xcode, and no 7-day sideload expiry required.
+
+---
+
+## Step 1: Push Your Repo to GitHub (`iazni-sg/meridian-budget-pwa`)
+
+All application code, PWA icons, tests, and GitHub Actions deployment workflows were built and committed locally on your `main` branch. Because remote GitHub repositories are created under your personal GitHub account, you just need to create an empty repository once and push your local `main` branch up to it.
+
+1. Sign in to [GitHub](https://github.com) as **`iazni-sg`**.
+2. Click the **`+`** icon in the top-right corner and select **New repository**.
+3. Fill in the form exactly like this:
+   - **Owner:** `iazni-sg`
+   - **Repository name:** `meridian-budget-pwa`
+   - **Visibility:** **Public** *(required for free GitHub Pages on a free GitHub account)*
+   - **Initialize this repository with:** Leave **Add a README file**, **Add .gitignore**, and **Choose a license** all **UNCHECKED** *(your local repo already has them — adding new ones on GitHub would cause a push conflict)*.
+4. Click **Create repository**.
+5. Open a terminal inside the `meridian-budget-pwa` project folder and run this exact command:
+
+```bash
+git remote add origin https://github.com/iazni-sg/meridian-budget-pwa.git && git push -u origin main
+```
+
+When that finishes, refresh your GitHub repository page — all files and commits are now on GitHub.
+
+---
+
+## Step 2: Enable Free Hosting (\$0)
+
+Choose **Option A** (recommended, completely inside GitHub) or **Option B** (Vercel).
+
+### Option A (Recommended): GitHub Pages
+
+1. On your `iazni-sg/meridian-budget-pwa` GitHub page, click **Settings** (top tab).
+2. In the left sidebar, click **Pages**.
+3. Under **Build and deployment**, find the **Source** dropdown and select **GitHub Actions**.
+4. Click the **Actions** tab at the top of your repository. You will see the **Deploy PWA to GitHub Pages** workflow (`.github/workflows/deploy.yml`) running automatically.
+5. Wait **~1 minute** until the workflow shows a green checkmark. Your app is now live at:
+   - **`https://iazni-sg.github.io/meridian-budget-pwa/`**
+
+### Option B: Free Vercel Import
+
+If you prefer Vercel (or want a second mirror with HTTP response headers):
+
+1. Sign in at [vercel.com](https://vercel.com) using your **`iazni-sg`** GitHub account.
+2. Click **Add New…** → **Project**.
+3. Find **`iazni-sg/meridian-budget-pwa`** and click **Import**.
+4. Leave the Framework Preset (**Vite**), Build Command (`npm run build`), and Output Directory (`dist`) at their defaults.
+5. Click **Deploy**.
+6. Your repo already includes [`vercel.json`](./vercel.json), which automatically configures OWASP HTTP security headers (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) on every response.
+
+> **Important:** Note your exact Vercel domain (for example `https://meridian-budget-pwa.vercel.app`) — you will add it as an Authorized JavaScript Origin in Step 3 if you use Vercel.
+
+---
+
+## Step 3: Free Google Cloud OAuth Web Client ID (for `ikhwanmuzzammil@gmail.com`)
+
+Meridian runs 100% in your browser and talks directly to your own Google Sheet using a free Google OAuth Client ID. Google Cloud does **not** charge anything for this and does **not** require billing to be enabled.
+
+### 3.1 Create the Google Cloud Project
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and sign in with **`ikhwanmuzzammil@gmail.com`**.
+2. Click the project selector dropdown in the top navigation bar (next to the Google Cloud logo) and click **New Project**.
+3. Enter Project name: **`MeridianBudget`**.
+4. Click **Create**.
+5. Once created, make sure **`MeridianBudget`** is selected in the top project dropdown.
+
+### 3.2 Enable the Google Sheets API
+
+1. Open the left navigation menu (**☰**) → **APIs & Services** → **Library**.
+2. In the search box, type **`Google Sheets API`** and press Enter.
+3. Click **Google Sheets API** in the results.
+4. Click **Enable**.
+
+### 3.3 Configure the OAuth Consent Screen (Testing Mode = Free)
+
+> *Note: Google Cloud Console shows this either under **Google Auth Platform** or **APIs & Services → OAuth consent screen** depending on your account layout. The steps below work in both.*
+
+1. Open **APIs & Services** → **OAuth consent screen** (or **Google Auth Platform → Overview → Get started**).
+2. Under **User Type** / **Audience**, choose **External** (required for personal `@gmail.com` accounts) and click **Create** / **Next**.
+3. Fill in the app details:
+   - **App name:** `Meridian`
+   - **User support email:** `ikhwanmuzzammil@gmail.com`
+   - **Developer contact information / Email address:** `ikhwanmuzzammil@gmail.com`
+4. Keep **Publishing status** set to **Testing** *(do **not** click "Publish App" — Testing mode is free and skips Google's slow/formal app verification review)*.
+5. Under **Scopes** (or **Data Access → Add or remove scopes**):
+   - Click **Add or remove scopes**.
+   - Search for or manually paste:
+     ```text
+     https://www.googleapis.com/auth/spreadsheets
+     ```
+   - Check the box for `.../auth/spreadsheets`, click **Update**, and click **Save and Continue**.
+6. Under **Test users** (or **Audience → Test users → Add users**):
+   - Click **Add users**.
+   - Enter **`ikhwanmuzzammil@gmail.com`**.
+   - Click **Add**, then **Save and Continue**.
+
+### 3.4 Create the Web Application OAuth Client ID
+
+1. Go to **APIs & Services** → **Credentials** (or **Google Auth Platform → Clients**).
+2. Click **+ Create Credentials** → **OAuth client ID** (or **+ Create Client**).
+3. Set **Application type** to **Web application**.
+4. Set **Name** to **`Meridian Web PWA`**.
+5. Under **Authorized JavaScript origins**, click **+ Add URI** and add the exact origin(s) where you will open Meridian *(origin only — **no trailing slash** and **no `/meridian-budget-pwa/` path**)*:
+   - **`https://iazni-sg.github.io`** *(for GitHub Pages)*
+   - **`http://localhost:5173`** *(optional, if you also want to test live sync locally with `npm run dev`)*
+   - **`https://<your-vercel-project>.vercel.app`** *(only if you also deployed Option B on Vercel)*
+6. Under **Authorized redirect URIs**: **leave completely empty** *(Meridian uses Google Identity Services' in-page token popup flow, which does not use redirect URIs)*.
+7. Click **Create**.
+8. Copy the generated **Client ID** — it looks like `123456789012-abc123def456.apps.googleusercontent.com`.
+
+> **About the 7-Day Testing Mode Token Note:**
+> Because your OAuth app stays in free **Testing** mode (private to `ikhwanmuzzammil@gmail.com`), Google automatically expires Testing-mode authorization every 7 days. Once a week, simply tap **Sign in with Google** inside Meridian again. Your Client ID, Google Sheet URL, and data stay saved — nothing is ever lost.
+
+---
+
+## Step 4: Connect & Create Your Master Sheet in Meridian
+
+1. Open Meridian in your browser: `https://iazni-sg.github.io/meridian-budget-pwa/`.
+   - Even before connecting Google, Meridian already works offline in **Demo Mode** with realistic Singapore starter data.
+2. Tap the **Sheets** tab in the bottom navigation bar.
+3. Under **1. Google Connection & Auth**:
+   - Paste your `*.apps.googleusercontent.com` Client ID into **Google OAuth 2.0 Web Client ID**.
+   - Tap **Save Client ID**.
+   - Tap **Sign in with Google** and pick **`ikhwanmuzzammil@gmail.com`**.
+   - *First-time Testing screen:* If Google shows *"Google hasn’t verified this app"*, tap **Continue** (or **Advanced → Go to Meridian (unsafe)**). That warning only appears because you kept your own private app in Testing mode instead of publishing it publicly.
+4. Under **2. Paste & Switch Google Sheet**, choose one of two options:
+   - **Create a brand-new Master Sheet (recommended):** Under **Start Fresh Sheet**, keep **Singapore Template** (preloads SGD categories, sample transactions, and live `SUMIFS` + `GOOGLEFINANCE` formulas) or choose **Blank Template** (clean headers + live formulas only), enter a title such as `Meridian Personal Finance`, and tap **Create / Reset Sheet**. Meridian creates all 6 tabs and formulas in your Google Drive automatically!
+   - **OR connect an existing sheet:** Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) into **Paste Google Sheet URL or ID** and tap **Connect**.
+5. Optional but recommended: Scroll down to **5. OWASP Security & PIN Lock**, enter a 4–8 digit numeric PIN, choose an auto-lock timeout (`1 min`, `5 min`, `15 min`, or `30 min`), and tap **Enable PIN Lock** to encrypt all cached local data and snapshots with AES-256-GCM.
+
+---
+
+## Step 5: Install on Your iPhone (No Xcode / No 7-Day Expiry!)
+
+1. Open **`https://iazni-sg.github.io/meridian-budget-pwa/`** in **iOS Safari** on your iPhone *(make sure it is Safari itself, not an in-app browser inside Telegram/WhatsApp/GitHub)*.
+2. Tap the **Share** button (`↑` square with an upward arrow) in Safari's bottom toolbar.
+3. Scroll down the share sheet and tap **Add to Home Screen**.
+4. Confirm the app name says **Meridian** and tap **Add** (top-right).
+5. Return to your iPhone Home Screen and tap the **Meridian** icon.
+   - It launches full-screen without Safari's address bar, adapts cleanly to the Dynamic Island and Home Indicator, caches app assets offline, and **never expires after 7 days** like free Xcode developer builds.
+
+---
+
+## Troubleshooting & Quick Tips
+
+- **`origin_mismatch` error during Google sign-in:** Double-check **Authorized JavaScript origins** in Google Cloud Console. It must be `https://iazni-sg.github.io` with **no** trailing slash `/` and **no** `/meridian-budget-pwa/` subpath. Wait 1–2 minutes after saving changes in Google Cloud Console before retrying.
+- **Popups blocked on iPhone:** If tapping **Sign in with Google** does nothing in iOS Safari, open iPhone **Settings → Apps → Safari** (or **Settings → Safari**) and temporarily ensure **Block Pop-ups** is turned off, or tap "Allow" when Safari prompts to open the Google sign-in window.
+- **`#N/A` or `#LOADING...` on stock tickers right after sheet creation:** Google Sheets takes a few seconds to evaluate `GOOGLEFINANCE(...)` formulas on a brand-new sheet. Open your sheet once via **Drive Version History** (or wait 10 seconds) and tap the **Sync / Refresh** button in Meridian's top bar.
+- **Accidentally messed up a tab in Google Sheets?** Open the **Sheets** tab → **3. Sheet Doctor & Recovery** → tap **Run Sheet Doctor** to inspect health and repair in place or clone clean rows into a new sheet. Meridian automatically saves a local snapshot before every repair.

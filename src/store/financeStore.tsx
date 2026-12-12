@@ -1,0 +1,1983 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { decryptJson, encryptJson, isEncryptedEnvelope } from '../security/crypto';
+import {
+  APP_PREFS_KEY,
+  disablePinLock,
+  enablePinLock,
+  loadPinMeta,
+  VAULT_DATA_KEY,
+  verifyPin,
+  wipeLocalVault,
+} from '../security/pinLock';
+import { extractSpreadsheetId, validateClientId } from '../security/validation';
+import { exportAllTabsCsvBundle } from '../services/csvExport';
+import {
+  createBlankTemplateData,
+  createCorruptedDemoRawTabs,
+  createStarterSingaporeData,
+} from '../services/demoData';
+import {
+  getValidToken,
+  isSignedIn as checkGoogleSignedIn,
+  signInWithGoogle,
+  signOutGoogle as revokeGoogleSession,
+} from '../services/googleAuth';
+import {
+  cloneCleanToNewSheet,
+  diagnoseWorkbook,
+  repairSpreadsheetInPlace,
+  salvageCleanData,
+} from '../services/sheetDoctor';
+import {
+  createFreshSpreadsheet,
+  fetchWorkbook,
+  syncAllInputTabs,
+} from '../services/sheetsApi';
+import {
+  REQUIRED_TABS,
+  type RequiredTabName,
+  serializeAppDataToTabRows,
+  TAB_HEADERS,
+} from '../services/sheetsSchema';
+import {
+  createSnapshotRecord,
+  exportWorkbookJson,
+  loadSnapshots,
+  MAX_SNAPSHOTS,
+  parseImportedWorkbookJson,
+  saveSnapshots,
+} from '../services/snapshots';
+import type {
+  AccountItem,
+  AppDataState,
+  BudgetCategory,
+  InvestmentTxn,
+  MonthlySummary,
+  NavTab,
+  NetWorthSummary,
+  PinLockMeta,
+  PortfolioSummary,
+  RecurringItem,
+  SheetHealthReport,
+  SheetRecord,
+  SnapshotRecord,
+  SyncStatus,
+  ToastMessage,
+  Transaction,
+} from '../types/finance';
+import {
+  advanceRecurringDate,
+  computeHoldingsFromLedger,
+  computeMonthlyRecurringTotal,
+  computeMonthlySummary,
+  computeNetWorth,
+  getCurrentYearMonth,
+  getMonthTransactions,
+  shiftYearMonth,
+} from '../utils/calculations';
+
+export type AppMode = 'demo' | 'live';
+
+interface StoredAppPrefs {
+  mode: AppMode;
+  stealthMode: boolean;
+  clientId: string;
+  activeSheet: SheetRecord | null;
+  savedSheets: SheetRecord[];
+  activeMonth: string;
+}
+
+interface DoctorRawTabsContext {
+  rawTabs: Record<string, string[][]>;
+  tabTitles: string[];
+  simulated: boolean;
+}
+
+export interface PinActionResult {
+  ok: boolean;
+  waitSeconds?: number;
+  error?: string;
+}
+
+export interface FinanceContextValue {
+  mode: AppMode;
+  data: AppDataState;
+  activeMonth: string;
+  activeTab: NavTab;
+  stealthMode: boolean;
+  syncStatus: SyncStatus;
+  clientId: string;
+  signedIn: boolean;
+  activeSheet: SheetRecord | null;
+  savedSheets: SheetRecord[];
+  snapshots: SnapshotRecord[];
+  healthReport: SheetHealthReport | null;
+  pinMeta: PinLockMeta;
+  locked: boolean;
+  toasts: ToastMessage[];
+  isSyncing: boolean;
+
+  // Derived summaries
+  monthlySummary: MonthlySummary;
+  monthTransactions: Transaction[];
+  portfolio: PortfolioSummary;
+  netWorth: NetWorthSummary;
+  monthlyRecurringTotalSgd: number;
+
+  // Navigation & UI
+  setActiveTab: (tab: NavTab) => void;
+  setActiveMonth: (yearMonth: string) => void;
+  shiftActiveMonth: (delta: number) => void;
+  dismissToast: (id: string) => void;
+  pushToast: (kind: ToastMessage['kind'], text: string) => void;
+
+  // Transactions CRUD
+  addTransaction: (input: Omit<Transaction, 'id'>) => Transaction;
+  addSplitTransactions: (
+    items: Array<Omit<Transaction, 'id' | 'splitGroupId'>>,
+  ) => Transaction[];
+  updateTransaction: (id: string, patch: Partial<Omit<Transaction, 'id'>>) => void;
+  deleteTransaction: (id: string) => void;
+  duplicateTransaction: (id: string) => Transaction | null;
+
+  // Budget categories CRUD
+  addCategory: (input: Omit<BudgetCategory, 'id'>) => BudgetCategory;
+  updateCategory: (id: string, patch: Partial<Omit<BudgetCategory, 'id'>>) => void;
+  deleteCategory: (id: string) => void;
+
+  // Recurring CRUD & advance
+  addRecurring: (input: Omit<RecurringItem, 'id'>) => RecurringItem;
+  updateRecurring: (id: string, patch: Partial<Omit<RecurringItem, 'id'>>) => void;
+  deleteRecurring: (id: string) => void;
+  logAndAdvanceRecurring: (id: string) => void;
+
+  // Investment transactions CRUD
+  addInvestmentTxn: (input: Omit<InvestmentTxn, 'id'>) => InvestmentTxn;
+  updateInvestmentTxn: (
+    id: string,
+    patch: Partial<Omit<InvestmentTxn, 'id'>>,
+  ) => void;
+  deleteInvestmentTxn: (id: string) => void;
+
+  // Accounts CRUD
+  addAccount: (input: Omit<AccountItem, 'id'>) => AccountItem;
+  updateAccount: (id: string, patch: Partial<Omit<AccountItem, 'id'>>) => void;
+  deleteAccount: (id: string) => void;
+
+  // Google Sheets & Sheet Doctor actions
+  setClientId: (id: string) => boolean;
+  signInGoogle: () => Promise<boolean>;
+  signOutGoogle: () => void;
+  connectSheetByUrl: (urlInput: string) => Promise<boolean>;
+  switchSavedSheet: (spreadsheetId: string) => Promise<boolean>;
+  createFreshSheet: (
+    title: string,
+    template: 'starter' | 'blank',
+  ) => Promise<boolean>;
+  syncNow: () => Promise<boolean>;
+  runSheetDoctor: (
+    simulateCorruption?: boolean,
+  ) => Promise<SheetHealthReport | null>;
+  repairSheetInPlace: () => Promise<boolean>;
+  cloneCleanSheet: (newTitle?: string) => Promise<boolean>;
+
+  // Snapshots & Backup / Export actions
+  saveSnapshot: (
+    label: string,
+    source?: SnapshotRecord['source'],
+  ) => Promise<SnapshotRecord>;
+  restoreSnapshot: (id: string) => void;
+  deleteSnapshot: (id: string) => void;
+  importBackupJson: (text: string) => boolean;
+  exportBackupJson: () => string;
+  exportAllCsv: () => Record<RequiredTabName, string>;
+
+  // Security & PIN Lock actions
+  setupPin: (pin: string, autoLockMinutes?: number) => Promise<PinActionResult>;
+  unlockWithPin: (pin: string) => Promise<PinActionResult>;
+  lockNow: () => void;
+  removePin: (pin: string) => Promise<PinActionResult>;
+  wipeVault: () => void;
+  toggleStealthMode: () => void;
+}
+
+const FinanceContext = createContext<FinanceContextValue | null>(null);
+
+let idCounter = 0;
+function makeId(prefix: string): string {
+  idCounter += 1;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now()}-${idCounter}`;
+}
+
+function getLocalStorageSafe(): Storage | null {
+  try {
+    return typeof globalThis.localStorage !== 'undefined'
+      ? globalThis.localStorage
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidAppDataShape(val: unknown): val is AppDataState {
+  if (!val || typeof val !== 'object') return false;
+  const record = val as Record<string, unknown>;
+  return (
+    Array.isArray(record.transactions) &&
+    Array.isArray(record.budgets) &&
+    Array.isArray(record.recurring) &&
+    Array.isArray(record.investmentTxns) &&
+    Array.isArray(record.accounts)
+  );
+}
+
+function normalizeLoadedAppData(raw: AppDataState): AppDataState {
+  return {
+    transactions: raw.transactions ?? [],
+    budgets: raw.budgets ?? [],
+    recurring: raw.recurring ?? [],
+    investmentTxns: raw.investmentTxns ?? [],
+    holdingsMeta: Array.isArray(raw.holdingsMeta) ? raw.holdingsMeta : [],
+    accounts: raw.accounts ?? [],
+  };
+}
+
+function deriveInitialActiveMonth(data: AppDataState): string {
+  const currentYm = getCurrentYearMonth();
+  if (data.transactions.some((t) => t.date.startsWith(currentYm))) {
+    return currentYm;
+  }
+  if (data.transactions.length > 0) {
+    const latest = data.transactions
+      .map((t) => t.date.slice(0, 7))
+      .filter((ym) => /^\d{4}-\d{2}$/.test(ym))
+      .sort((a, b) => b.localeCompare(a))[0];
+    if (latest) return latest;
+  }
+  return '2026-12';
+}
+
+function loadStoredPrefs(): Partial<StoredAppPrefs> {
+  const storage = getLocalStorageSafe();
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(APP_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as Partial<StoredAppPrefs>;
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredPrefs(prefs: StoredAppPrefs): void {
+  const storage = getLocalStorageSafe();
+  if (!storage) return;
+  try {
+    storage.setItem(APP_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadPlainVaultData(): AppDataState | null {
+  const storage = getLocalStorageSafe();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(VAULT_DATA_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (isEncryptedEnvelope(parsed)) {
+      return null;
+    }
+    if (isValidAppDataShape(parsed)) {
+      return normalizeLoadedAppData(parsed);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildLocalRawTabs(data: AppDataState): {
+  rawTabs: Record<string, string[][]>;
+  tabTitles: string[];
+} {
+  const serialized = serializeAppDataToTabRows(data);
+  const rawTabs: Record<string, string[][]> = {
+    Transactions: [
+      [...TAB_HEADERS.Transactions],
+      ...serialized.Transactions.map((row) => row.map((c) => String(c))),
+    ],
+    Budgets: [
+      [...TAB_HEADERS.Budgets],
+      ...serialized.Budgets.map((row) => [...row.map((c) => String(c)), '0', '0']),
+    ],
+    Recurring: [
+      [...TAB_HEADERS.Recurring],
+      ...serialized.Recurring.map((row) => row.map((c) => String(c))),
+    ],
+    Investment_Txns: [
+      [...TAB_HEADERS.Investment_Txns],
+      ...serialized.Investment_Txns.map((row) => row.map((c) => String(c))),
+    ],
+    Holdings: [
+      [...TAB_HEADERS.Holdings],
+      ...data.holdingsMeta.map((h) => [
+        h.exchangeTicker,
+        h.name,
+        h.currency,
+        String(h.shares),
+        String(h.avgCostNative),
+        String(h.livePriceNative),
+        String(h.dayChangeNative),
+        String(h.dayChangePct),
+        String(h.high52Native),
+        String(h.low52Native),
+        h.peRatio === null ? '' : String(h.peRatio),
+        h.marketCapDisplay,
+        String(h.fxToSgd),
+        String(h.marketValueSgd),
+        String(h.totalGainSgd),
+        String(h.dividendsNative),
+        h.sparkline30d.join(','),
+      ]),
+    ],
+    Accounts: [
+      [...TAB_HEADERS.Accounts],
+      ...serialized.Accounts.map((row) => row.map((c) => String(c))),
+    ],
+  };
+
+  return { rawTabs, tabTitles: [...REQUIRED_TABS] };
+}
+
+function upsertSheetRecord(
+  list: SheetRecord[],
+  record: SheetRecord,
+): SheetRecord[] {
+  const filtered = list.filter((s) => s.spreadsheetId !== record.spreadsheetId);
+  return [record, ...filtered];
+}
+
+function triggerFileDownload(
+  filename: string,
+  content: string,
+  mimeType: string,
+): void {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return;
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const href = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = filename;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => {
+    URL.revokeObjectURL(href);
+  }, 1000);
+}
+
+export function FinanceProvider({ children }: { children: ReactNode }) {
+  const initialPinMeta = useMemo(() => loadPinMeta(), []);
+  const initialPrefs = useMemo(() => loadStoredPrefs(), []);
+
+  const initialData = useMemo(() => {
+    if (initialPinMeta.enabled) {
+      // Keep zero plaintext financial data in memory while vault is locked
+      return createBlankTemplateData();
+    }
+    return loadPlainVaultData() ?? createStarterSingaporeData();
+  }, [initialPinMeta.enabled]);
+
+  const initialMonth = useMemo(() => {
+    if (
+      typeof initialPrefs.activeMonth === 'string' &&
+      /^\d{4}-\d{2}$/.test(initialPrefs.activeMonth)
+    ) {
+      return initialPrefs.activeMonth;
+    }
+    return deriveInitialActiveMonth(initialData);
+  }, [initialPrefs.activeMonth, initialData]);
+
+  const [pinMeta, setPinMeta] = useState<PinLockMeta>(initialPinMeta);
+  const [locked, setLocked] = useState<boolean>(initialPinMeta.enabled);
+  const [data, setData] = useState<AppDataState>(initialData);
+  const [mode, setMode] = useState<AppMode>(
+    initialPrefs.mode === 'live' && checkGoogleSignedIn() ? 'live' : 'demo',
+  );
+  const [activeMonth, setActiveMonthState] = useState<string>(initialMonth);
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [stealthMode, setStealthMode] = useState<boolean>(
+    Boolean(initialPrefs.stealthMode),
+  );
+  const [clientId, setClientIdState] = useState<string>(
+    typeof initialPrefs.clientId === 'string' ? initialPrefs.clientId : '',
+  );
+  const [signedIn, setSignedIn] = useState<boolean>(() => checkGoogleSignedIn());
+  const [activeSheet, setActiveSheet] = useState<SheetRecord | null>(
+    initialPrefs.activeSheet ?? null,
+  );
+  const [savedSheets, setSavedSheets] = useState<SheetRecord[]>(
+    Array.isArray(initialPrefs.savedSheets) ? initialPrefs.savedSheets : [],
+  );
+  const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
+  const [healthReport, setHealthReport] = useState<SheetHealthReport | null>(null);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
+    phase: 'idle',
+    lastSyncedAt: initialPrefs.activeSheet?.lastSyncedAt ?? null,
+    message: initialPinMeta.enabled
+      ? 'Vault locked'
+      : 'Demo Mode active (saved locally)',
+  });
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Active PIN stays strictly in memory while unlocked; never persisted
+  const activePinRef = useRef<string | null>(null);
+  const doctorRawTabsRef = useRef<DoctorRawTabsContext | null>(null);
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (kind: ToastMessage['kind'], text: string) => {
+      const id = makeId('toast');
+      setToasts((prev) => [...prev.slice(-3), { id, kind, text }]);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4200);
+      toastTimersRef.current.set(id, timer);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  // Load unencrypted snapshots on initial mount when PIN lock is disabled
+  useEffect(() => {
+    if (initialPinMeta.enabled) return;
+    let cancelled = false;
+    loadSnapshots()
+      .then((loaded) => {
+        if (!cancelled) {
+          setSnapshots(loaded);
+        }
+      })
+      .catch(() => {
+        // Ignore corrupted snapshots on initial load
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialPinMeta.enabled]);
+
+  // Persist non-sensitive preferences
+  useEffect(() => {
+    saveStoredPrefs({
+      mode,
+      stealthMode,
+      clientId,
+      activeSheet,
+      savedSheets,
+      activeMonth,
+    });
+  }, [mode, stealthMode, clientId, activeSheet, savedSheets, activeMonth]);
+
+  // Persist vault data whenever unlocked data changes (encrypted when PIN lock enabled)
+  const enqueueVaultPersist = useCallback(
+    (
+      nextData: AppDataState,
+      pinEnabled: boolean,
+      pin: string | null,
+    ): Promise<void> => {
+      const nextPromise = persistQueueRef.current
+        .then(async () => {
+          const storage = getLocalStorageSafe();
+          if (!storage) return;
+          if (pinEnabled) {
+            if (!pin) return;
+            const envelope = await encryptJson(nextData, pin);
+            storage.setItem(VAULT_DATA_KEY, JSON.stringify(envelope));
+          } else {
+            storage.setItem(VAULT_DATA_KEY, JSON.stringify(nextData));
+          }
+        })
+        .catch(() => {
+          // Avoid unhandled rejections on storage quota or crypto error
+        });
+      persistQueueRef.current = nextPromise;
+      return nextPromise;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (locked) return;
+    if (pinMeta.enabled && !activePinRef.current) return;
+    enqueueVaultPersist(data, pinMeta.enabled, activePinRef.current);
+  }, [data, locked, pinMeta.enabled, enqueueVaultPersist]);
+
+  const persistSnapshotList = useCallback(
+    async (records: SnapshotRecord[]) => {
+      const pin = pinMeta.enabled ? activePinRef.current : null;
+      if (pinMeta.enabled && !pin) return;
+      await saveSnapshots(records, pin ?? undefined);
+    },
+    [pinMeta.enabled],
+  );
+
+  // Lock helper
+  const lockNow = useCallback(() => {
+    if (!pinMeta.enabled) {
+      pushToast('info', 'Enable PIN lock first to lock the vault.');
+      return;
+    }
+    activePinRef.current = null;
+    setLocked(true);
+    setData(createBlankTemplateData());
+    setSnapshots([]);
+    setSyncStatus((prev) => ({
+      ...prev,
+      message: 'Vault locked',
+    }));
+  }, [pinMeta.enabled, pushToast]);
+
+  // Inactivity auto-lock timer when PIN lock is active and unlocked
+  useEffect(() => {
+    if (!pinMeta.enabled || locked || pinMeta.autoLockMinutes <= 0) {
+      return;
+    }
+    if (typeof window === 'undefined') return;
+
+    const timeoutMs = pinMeta.autoLockMinutes * 60_000;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let lastReset = Date.now();
+
+    const resetTimer = () => {
+      const now = Date.now();
+      if (now - lastReset < 1000 && timerId !== null) return;
+      lastReset = now;
+      if (timerId !== null) clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        lockNow();
+      }, timeoutMs);
+    };
+
+    resetTimer();
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+    ];
+    for (const evt of events) {
+      window.addEventListener(evt, resetTimer, { passive: true });
+    }
+
+    return () => {
+      if (timerId !== null) clearTimeout(timerId);
+      for (const evt of events) {
+        window.removeEventListener(evt, resetTimer);
+      }
+    };
+  }, [pinMeta.enabled, pinMeta.autoLockMinutes, locked, lockNow]);
+
+  // Navigation & month helpers
+  const setActiveMonth = useCallback((yearMonth: string) => {
+    if (/^\d{4}-\d{2}$/.test(yearMonth.trim())) {
+      setActiveMonthState(yearMonth.trim());
+    }
+  }, []);
+
+  const shiftActiveMonth = useCallback((delta: number) => {
+    setActiveMonthState((prev) => shiftYearMonth(prev, delta));
+  }, []);
+
+  const markLocalEdit = useCallback(
+    (msg?: string) => {
+      setSyncStatus((prev) => ({
+        phase: mode === 'live' ? 'idle' : 'synced',
+        lastSyncedAt: prev.lastSyncedAt,
+        message:
+          msg ??
+          (mode === 'live'
+            ? 'Pending edits — tap Sync to push to Google Sheets'
+            : 'Saved locally (Demo Mode)'),
+      }));
+    },
+    [mode],
+  );
+
+  // Transactions CRUD
+  const addTransaction = useCallback(
+    (input: Omit<Transaction, 'id'>): Transaction => {
+      const created: Transaction = {
+        ...input,
+        id: makeId('txn'),
+      };
+      setData((prev) => ({
+        ...prev,
+        transactions: [created, ...prev.transactions],
+      }));
+      markLocalEdit();
+      return created;
+    },
+    [markLocalEdit],
+  );
+
+  const addSplitTransactions = useCallback(
+    (
+      items: Array<Omit<Transaction, 'id' | 'splitGroupId'>>,
+    ): Transaction[] => {
+      const splitGroupId = makeId('split');
+      const created: Transaction[] = items.map((item) => ({
+        ...item,
+        id: makeId('txn'),
+        splitGroupId,
+      }));
+      setData((prev) => ({
+        ...prev,
+        transactions: [...created, ...prev.transactions],
+      }));
+      markLocalEdit();
+      pushToast('success', `Logged ${created.length} split transactions.`);
+      return created;
+    },
+    [markLocalEdit, pushToast],
+  );
+
+  const updateTransaction = useCallback(
+    (id: string, patch: Partial<Omit<Transaction, 'id'>>) => {
+      setData((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((t) =>
+          t.id === id ? { ...t, ...patch } : t,
+        ),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const deleteTransaction = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        transactions: prev.transactions.filter((t) => t.id !== id),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const duplicateTransaction = useCallback(
+    (id: string): Transaction | null => {
+      const source = data.transactions.find((t) => t.id === id);
+      if (!source) return null;
+      const copy: Transaction = {
+        id: makeId('txn'),
+        date: source.date,
+        type: source.type,
+        category: source.category,
+        amountSgd: source.amountSgd,
+        note: source.note,
+      };
+      setData((prev) => ({
+        ...prev,
+        transactions: [copy, ...prev.transactions],
+      }));
+      markLocalEdit();
+      pushToast('success', 'Transaction duplicated.');
+      return copy;
+    },
+    [data.transactions, markLocalEdit, pushToast],
+  );
+
+  // Budget categories CRUD
+  const addCategory = useCallback(
+    (input: Omit<BudgetCategory, 'id'>): BudgetCategory => {
+      const created: BudgetCategory = {
+        ...input,
+        id: makeId('bgt'),
+      };
+      setData((prev) => ({
+        ...prev,
+        budgets: [...prev.budgets, created],
+      }));
+      markLocalEdit();
+      return created;
+    },
+    [markLocalEdit],
+  );
+
+  const updateCategory = useCallback(
+    (id: string, patch: Partial<Omit<BudgetCategory, 'id'>>) => {
+      setData((prev) => ({
+        ...prev,
+        budgets: prev.budgets.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const deleteCategory = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        budgets: prev.budgets.filter((b) => b.id !== id),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  // Recurring CRUD & advance
+  const addRecurring = useCallback(
+    (input: Omit<RecurringItem, 'id'>): RecurringItem => {
+      const created: RecurringItem = {
+        ...input,
+        id: makeId('rec'),
+      };
+      setData((prev) => ({
+        ...prev,
+        recurring: [...prev.recurring, created],
+      }));
+      markLocalEdit();
+      return created;
+    },
+    [markLocalEdit],
+  );
+
+  const updateRecurring = useCallback(
+    (id: string, patch: Partial<Omit<RecurringItem, 'id'>>) => {
+      setData((prev) => ({
+        ...prev,
+        recurring: prev.recurring.map((r) =>
+          r.id === id ? { ...r, ...patch } : r,
+        ),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const deleteRecurring = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        recurring: prev.recurring.filter((r) => r.id !== id),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const logAndAdvanceRecurring = useCallback(
+    (id: string) => {
+      const target = data.recurring.find((r) => r.id === id);
+      if (!target) return;
+
+      const matchingBudget = data.budgets.find(
+        (b) =>
+          b.category.trim().toLowerCase() ===
+          target.category.trim().toLowerCase(),
+      );
+      const txnType: Transaction['type'] =
+        matchingBudget?.bucket === 'Savings' ? 'Savings' : 'Expense';
+      const loggedDate = target.nextDueDate;
+      const nextDueDate = advanceRecurringDate(
+        target.nextDueDate,
+        target.frequency,
+      );
+
+      const loggedTxn: Transaction = {
+        id: makeId('txn'),
+        date: loggedDate,
+        type: txnType,
+        category: target.category,
+        amountSgd: target.amountSgd,
+        note: target.note ? `${target.name} — ${target.note}` : target.name,
+        recurringId: target.id,
+      };
+
+      setData((prev) => ({
+        ...prev,
+        transactions: [loggedTxn, ...prev.transactions],
+        recurring: prev.recurring.map((r) =>
+          r.id === id ? { ...r, nextDueDate } : r,
+        ),
+      }));
+
+      const loggedMonth = loggedDate.slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(loggedMonth) && loggedMonth !== activeMonth) {
+        setActiveMonthState(loggedMonth);
+      }
+
+      markLocalEdit();
+      pushToast(
+        'success',
+        `Logged "${target.name}" and advanced next due date to ${nextDueDate}.`,
+      );
+    },
+    [data.recurring, data.budgets, activeMonth, markLocalEdit, pushToast],
+  );
+
+  // Investment transactions CRUD
+  const addInvestmentTxn = useCallback(
+    (input: Omit<InvestmentTxn, 'id'>): InvestmentTxn => {
+      const created: InvestmentTxn = {
+        ...input,
+        exchangeTicker: input.exchangeTicker.trim().toUpperCase(),
+        id: makeId('inv'),
+      };
+      setData((prev) => ({
+        ...prev,
+        investmentTxns: [created, ...prev.investmentTxns],
+      }));
+      markLocalEdit();
+      return created;
+    },
+    [markLocalEdit],
+  );
+
+  const updateInvestmentTxn = useCallback(
+    (id: string, patch: Partial<Omit<InvestmentTxn, 'id'>>) => {
+      setData((prev) => ({
+        ...prev,
+        investmentTxns: prev.investmentTxns.map((inv) =>
+          inv.id === id
+            ? {
+                ...inv,
+                ...patch,
+                exchangeTicker: (
+                  patch.exchangeTicker ?? inv.exchangeTicker
+                )
+                  .trim()
+                  .toUpperCase(),
+              }
+            : inv,
+        ),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const deleteInvestmentTxn = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        investmentTxns: prev.investmentTxns.filter((inv) => inv.id !== id),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  // Accounts CRUD
+  const addAccount = useCallback(
+    (input: Omit<AccountItem, 'id'>): AccountItem => {
+      const created: AccountItem = {
+        ...input,
+        id: makeId('acc'),
+      };
+      setData((prev) => ({
+        ...prev,
+        accounts: [...prev.accounts, created],
+      }));
+      markLocalEdit();
+      return created;
+    },
+    [markLocalEdit],
+  );
+
+  const updateAccount = useCallback(
+    (id: string, patch: Partial<Omit<AccountItem, 'id'>>) => {
+      setData((prev) => ({
+        ...prev,
+        accounts: prev.accounts.map((a) =>
+          a.id === id ? { ...a, ...patch } : a,
+        ),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const deleteAccount = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        accounts: prev.accounts.filter((a) => a.id !== id),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  // Snapshots
+  const saveSnapshot = useCallback(
+    async (
+      label: string,
+      source: SnapshotRecord['source'] = 'manual',
+    ): Promise<SnapshotRecord> => {
+      const sheetTitle =
+        activeSheet?.title ??
+        (mode === 'demo' ? 'Demo Workbook' : 'Meridian Workbook');
+      const record = createSnapshotRecord(data, label, source, sheetTitle);
+      const next = [record, ...snapshots].slice(0, MAX_SNAPSHOTS);
+      setSnapshots(next);
+      await persistSnapshotList(next);
+      pushToast('success', `Snapshot "${record.label}" saved.`);
+      return record;
+    },
+    [activeSheet?.title, mode, data, snapshots, persistSnapshotList, pushToast],
+  );
+
+  const restoreSnapshot = useCallback(
+    (id: string) => {
+      const snap = snapshots.find((s) => s.id === id);
+      if (!snap) {
+        pushToast('error', 'Snapshot not found.');
+        return;
+      }
+      const cloned: AppDataState =
+        typeof structuredClone === 'function'
+          ? structuredClone(snap.data)
+          : (JSON.parse(JSON.stringify(snap.data)) as AppDataState);
+      setData(normalizeLoadedAppData(cloned));
+      setHealthReport(null);
+      doctorRawTabsRef.current = null;
+      markLocalEdit(`Restored snapshot "${snap.label}"`);
+      pushToast('success', `Restored snapshot "${snap.label}".`);
+    },
+    [snapshots, markLocalEdit, pushToast],
+  );
+
+  const deleteSnapshot = useCallback(
+    (id: string) => {
+      const next = snapshots.filter((s) => s.id !== id);
+      setSnapshots(next);
+      persistSnapshotList(next).catch(() => {});
+      pushToast('info', 'Snapshot deleted.');
+    },
+    [snapshots, persistSnapshotList, pushToast],
+  );
+
+  const importBackupJson = useCallback(
+    (text: string): boolean => {
+      try {
+        const imported = parseImportedWorkbookJson(text);
+        const snap = createSnapshotRecord(
+          imported.data,
+          `Imported: ${imported.sheetTitle}`,
+          'import',
+          imported.sheetTitle,
+        );
+        const nextSnapshots = [snap, ...snapshots].slice(0, MAX_SNAPSHOTS);
+        setSnapshots(nextSnapshots);
+        persistSnapshotList(nextSnapshots).catch(() => {});
+        setData(normalizeLoadedAppData(imported.data));
+        setHealthReport(null);
+        doctorRawTabsRef.current = null;
+        markLocalEdit(`Imported "${imported.sheetTitle}"`);
+        pushToast(
+          'success',
+          `Imported "${imported.sheetTitle}" (${imported.data.transactions.length} transactions).`,
+        );
+        return true;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to import JSON backup.';
+        pushToast('error', message);
+        return false;
+      }
+    },
+    [snapshots, persistSnapshotList, markLocalEdit, pushToast],
+  );
+
+  const exportBackupJson = useCallback((): string => {
+    const title = activeSheet?.title ?? 'Meridian Personal Finance';
+    const json = exportWorkbookJson(data, title);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(
+      `meridian-backup-${dateStamp}.json`,
+      json,
+      'application/json',
+    );
+    pushToast('success', 'JSON workbook backup exported.');
+    return json;
+  }, [activeSheet?.title, data, pushToast]);
+
+  const exportAllCsv = useCallback((): Record<RequiredTabName, string> => {
+    const bundle = exportAllTabsCsvBundle(data);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    for (const tab of REQUIRED_TABS) {
+      triggerFileDownload(
+        `meridian-${tab.toLowerCase()}-${dateStamp}.csv`,
+        bundle[tab],
+        'text/csv;charset=utf-8',
+      );
+    }
+    pushToast('success', 'Exported all 6 worksheet CSV files.');
+    return bundle;
+  }, [data, pushToast]);
+
+  // Google Auth & Sheets management
+  const setClientId = useCallback(
+    (id: string): boolean => {
+      const trimmed = id.trim();
+      if (!trimmed) {
+        setClientIdState('');
+        pushToast('info', 'Google OAuth Client ID cleared.');
+        return true;
+      }
+      if (!validateClientId(trimmed)) {
+        pushToast(
+          'error',
+          'Invalid Google OAuth Client ID (must end with .apps.googleusercontent.com).',
+        );
+        return false;
+      }
+      setClientIdState(trimmed);
+      pushToast('success', 'Google OAuth Client ID saved.');
+      return true;
+    },
+    [pushToast],
+  );
+
+  const loadLiveSheetIntoState = useCallback(
+    async (spreadsheetId: string, token: string): Promise<boolean> => {
+      setIsSyncing(true);
+      setSyncStatus((prev) => ({
+        ...prev,
+        phase: 'syncing',
+        message: 'Fetching workbook from Google Sheets…',
+      }));
+      try {
+        const workbook = await fetchWorkbook(spreadsheetId, token);
+        doctorRawTabsRef.current = {
+          rawTabs: workbook.rawTabs,
+          tabTitles: workbook.tabTitles,
+          simulated: false,
+        };
+        const report = diagnoseWorkbook(workbook.rawTabs, workbook.tabTitles);
+        setHealthReport(report);
+
+        const nowIso = new Date().toISOString();
+        const record: SheetRecord = {
+          spreadsheetId: workbook.spreadsheetId,
+          title: workbook.title,
+          url: workbook.url,
+          lastSyncedAt: nowIso,
+          tabCount: workbook.tabTitles.length,
+        };
+
+        setActiveSheet(record);
+        setSavedSheets((prev) => upsertSheetRecord(prev, record));
+        setData(normalizeLoadedAppData(workbook.data));
+        setMode('live');
+        setSignedIn(true);
+        setSyncStatus({
+          phase: 'synced',
+          lastSyncedAt: nowIso,
+          message: `Synced "${workbook.title}"`,
+        });
+
+        if (report.status !== 'healthy') {
+          pushToast(
+            'warning',
+            `Loaded "${workbook.title}" with ${report.issues.length} Sheet Doctor notice(s).`,
+          );
+        } else {
+          pushToast('success', `Connected to "${workbook.title}".`);
+        }
+        return true;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to load Google Spreadsheet.';
+        setSyncStatus((prev) => ({
+          ...prev,
+          phase: 'error',
+          message: msg,
+        }));
+        pushToast('error', msg);
+        return false;
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [pushToast],
+  );
+
+  const signInGoogle = useCallback(async (): Promise<boolean> => {
+    const trimmed = clientId.trim();
+    if (!validateClientId(trimmed)) {
+      pushToast(
+        'error',
+        'Enter a valid Google OAuth Client ID before signing in.',
+      );
+      return false;
+    }
+    try {
+      const token = await signInWithGoogle(trimmed);
+      setSignedIn(true);
+      if (activeSheet) {
+        await loadLiveSheetIntoState(activeSheet.spreadsheetId, token);
+      } else {
+        pushToast('success', 'Signed in with Google.');
+      }
+      return true;
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Google sign-in failed.';
+      pushToast('error', msg);
+      return false;
+    }
+  }, [clientId, activeSheet, loadLiveSheetIntoState, pushToast]);
+
+  const signOutGoogle = useCallback(() => {
+    revokeGoogleSession();
+    setSignedIn(false);
+    setMode('demo');
+    setSyncStatus((prev) => ({
+      phase: 'idle',
+      lastSyncedAt: prev.lastSyncedAt,
+      message: 'Signed out — running in Demo Mode',
+    }));
+    pushToast('info', 'Signed out of Google. Switched to Demo Mode.');
+  }, [pushToast]);
+
+  const connectSheetByUrl = useCallback(
+    async (urlInput: string): Promise<boolean> => {
+      const id = extractSpreadsheetId(urlInput);
+      if (!id) {
+        pushToast(
+          'error',
+          'Enter a valid https://docs.google.com/spreadsheets/d/... URL or Spreadsheet ID.',
+        );
+        return false;
+      }
+
+      const token = getValidToken();
+      if (token) {
+        return loadLiveSheetIntoState(id, token);
+      }
+
+      const record: SheetRecord = {
+        spreadsheetId: id,
+        title: `Linked Sheet (${id.slice(0, 6)}…)`,
+        url: `https://docs.google.com/spreadsheets/d/${id}/edit`,
+        lastSyncedAt: new Date().toISOString(),
+        tabCount: REQUIRED_TABS.length,
+      };
+      setActiveSheet(record);
+      setSavedSheets((prev) => upsertSheetRecord(prev, record));
+      setSignedIn(false);
+      pushToast(
+        'info',
+        'Spreadsheet link saved. Sign in with Google to sync live sheet cells.',
+      );
+      return true;
+    },
+    [loadLiveSheetIntoState, pushToast],
+  );
+
+  const switchSavedSheet = useCallback(
+    async (spreadsheetId: string): Promise<boolean> => {
+      const target = savedSheets.find((s) => s.spreadsheetId === spreadsheetId);
+      if (!target) {
+        pushToast('error', 'Saved spreadsheet not found.');
+        return false;
+      }
+
+      const token = getValidToken();
+      if (token) {
+        return loadLiveSheetIntoState(target.spreadsheetId, token);
+      }
+
+      setActiveSheet(target);
+      pushToast(
+        'info',
+        `Selected "${target.title}". Sign in with Google to pull live data.`,
+      );
+      return true;
+    },
+    [savedSheets, loadLiveSheetIntoState, pushToast],
+  );
+
+  const createFreshSheet = useCallback(
+    async (
+      title: string,
+      template: 'starter' | 'blank',
+    ): Promise<boolean> => {
+      const nextData =
+        template === 'starter'
+          ? createStarterSingaporeData()
+          : createBlankTemplateData();
+      const cleanTitle = title.trim() || 'Meridian Personal Finance';
+      const token = getValidToken();
+
+      if (token) {
+        setIsSyncing(true);
+        setSyncStatus((prev) => ({
+          ...prev,
+          phase: 'syncing',
+          message: `Creating "${cleanTitle}" in Google Sheets…`,
+        }));
+        try {
+          const sheet = await createFreshSpreadsheet(token, cleanTitle, nextData);
+          doctorRawTabsRef.current = {
+            ...buildLocalRawTabs(nextData),
+            simulated: false,
+          };
+          setActiveSheet(sheet);
+          setSavedSheets((prev) => upsertSheetRecord(prev, sheet));
+          setData(nextData);
+          setActiveMonthState(deriveInitialActiveMonth(nextData));
+          setMode('live');
+          setSignedIn(true);
+          setHealthReport({
+            checkedAt: new Date().toISOString(),
+            score: 100,
+            status: 'healthy',
+            issues: [],
+            totalRowsScanned:
+              nextData.transactions.length +
+              nextData.budgets.length +
+              nextData.recurring.length +
+              nextData.investmentTxns.length +
+              nextData.accounts.length,
+            salvageableRows:
+              nextData.transactions.length +
+              nextData.budgets.length +
+              nextData.recurring.length +
+              nextData.investmentTxns.length +
+              nextData.accounts.length,
+            corruptedRows: 0,
+            missingTabs: [],
+          });
+          setSyncStatus({
+            phase: 'synced',
+            lastSyncedAt: sheet.lastSyncedAt,
+            message: `Created "${sheet.title}"`,
+          });
+          pushToast('success', `Created Google Sheet "${sheet.title}".`);
+          return true;
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Failed to create Google Sheet.';
+          setSyncStatus((prev) => ({
+            ...prev,
+            phase: 'error',
+            message: msg,
+          }));
+          pushToast('error', msg);
+          return false;
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      // Demo Mode template reset
+      doctorRawTabsRef.current = null;
+      setHealthReport(null);
+      setData(nextData);
+      setActiveMonthState(
+        template === 'starter'
+          ? deriveInitialActiveMonth(nextData)
+          : getCurrentYearMonth(),
+      );
+      setMode('demo');
+      setSyncStatus({
+        phase: 'synced',
+        lastSyncedAt: new Date().toISOString(),
+        message: `Loaded ${template === 'starter' ? 'Singapore Starter' : 'Blank'} template`,
+      });
+      pushToast(
+        'success',
+        `Loaded ${template === 'starter' ? 'Singapore Starter' : 'Blank'} template in Demo Mode.`,
+      );
+      return true;
+    },
+    [pushToast],
+  );
+
+  const syncNow = useCallback(async (): Promise<boolean> => {
+    const token = getValidToken();
+    if (mode === 'live' && activeSheet && token) {
+      setIsSyncing(true);
+      setSyncStatus((prev) => ({
+        ...prev,
+        phase: 'syncing',
+        message: `Syncing "${activeSheet.title}"…`,
+      }));
+      try {
+        const res = await syncAllInputTabs(
+          activeSheet.spreadsheetId,
+          token,
+          data,
+        );
+        const updatedSheet: SheetRecord = {
+          ...activeSheet,
+          lastSyncedAt: res.lastSyncedAt,
+        };
+        setActiveSheet(updatedSheet);
+        setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        setSyncStatus({
+          phase: 'synced',
+          lastSyncedAt: res.lastSyncedAt,
+          message: `Synced at ${new Date(res.lastSyncedAt).toLocaleTimeString()}`,
+        });
+        pushToast('success', `Synced "${activeSheet.title}" to Google Sheets.`);
+        return true;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Sync to Google Sheets failed.';
+        setSyncStatus((prev) => ({
+          ...prev,
+          phase: 'error',
+          message: msg,
+        }));
+        pushToast('error', msg);
+        return false;
+      } finally {
+        setIsSyncing(false);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    setSyncStatus({
+      phase: 'synced',
+      lastSyncedAt: nowIso,
+      message: 'Demo Mode saved locally',
+    });
+    pushToast('success', 'Demo Mode changes saved locally.');
+    return true;
+  }, [mode, activeSheet, data, pushToast]);
+
+  const runSheetDoctor = useCallback(
+    async (
+      simulateCorruption = false,
+    ): Promise<SheetHealthReport | null> => {
+      if (simulateCorruption) {
+        const rawTabs = createCorruptedDemoRawTabs();
+        const tabTitles = Object.keys(rawTabs);
+        doctorRawTabsRef.current = {
+          rawTabs,
+          tabTitles,
+          simulated: true,
+        };
+        const report = diagnoseWorkbook(rawTabs, tabTitles);
+        setHealthReport(report);
+        pushToast(
+          'warning',
+          `Sheet Doctor detected ${report.issues.length} issue(s) (Health: ${report.score}/100).`,
+        );
+        return report;
+      }
+
+      const token = getValidToken();
+      if (mode === 'live' && activeSheet && token) {
+        setIsSyncing(true);
+        try {
+          const wb = await fetchWorkbook(activeSheet.spreadsheetId, token);
+          doctorRawTabsRef.current = {
+            rawTabs: wb.rawTabs,
+            tabTitles: wb.tabTitles,
+            simulated: false,
+          };
+          const report = diagnoseWorkbook(wb.rawTabs, wb.tabTitles);
+          setHealthReport(report);
+          pushToast(
+            report.status === 'healthy' ? 'success' : 'warning',
+            `Sheet Doctor check complete: ${report.score}/100 (${report.issues.length} issue(s)).`,
+          );
+          return report;
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Sheet Doctor scan failed.';
+          pushToast('error', msg);
+          return null;
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      const localContext =
+        doctorRawTabsRef.current ?? {
+          ...buildLocalRawTabs(data),
+          simulated: false,
+        };
+      const report = diagnoseWorkbook(
+        localContext.rawTabs,
+        localContext.tabTitles,
+      );
+      setHealthReport(report);
+      pushToast(
+        report.status === 'healthy' ? 'success' : 'warning',
+        `Sheet Doctor check complete: ${report.score}/100.`,
+      );
+      return report;
+    },
+    [mode, activeSheet, data, pushToast],
+  );
+
+  const repairSheetInPlace = useCallback(async (): Promise<boolean> => {
+    const preSnap = createSnapshotRecord(
+      data,
+      'Pre-Repair Backup',
+      'pre-repair',
+      activeSheet?.title ?? 'Demo Workbook',
+    );
+    const nextSnapshots = [preSnap, ...snapshots].slice(0, MAX_SNAPSHOTS);
+    setSnapshots(nextSnapshots);
+    await persistSnapshotList(nextSnapshots);
+
+    const rawContext = doctorRawTabsRef.current;
+    const token = getValidToken();
+
+    if (mode === 'live' && activeSheet && token && !rawContext?.simulated) {
+      setIsSyncing(true);
+      try {
+        const sourceContext = rawContext
+          ? rawContext
+          : await fetchWorkbook(activeSheet.spreadsheetId, token).then((wb) => ({
+              rawTabs: wb.rawTabs,
+              tabTitles: wb.tabTitles,
+              simulated: false,
+            }));
+
+        const repaired = await repairSpreadsheetInPlace(
+          activeSheet.spreadsheetId,
+          token,
+          sourceContext.rawTabs,
+          sourceContext.tabTitles,
+        );
+
+        const cleanData = normalizeLoadedAppData(repaired.cleanData);
+        setData(cleanData);
+        const cleanTabs = buildLocalRawTabs(cleanData);
+        doctorRawTabsRef.current = { ...cleanTabs, simulated: false };
+        const cleanReport = diagnoseWorkbook(
+          cleanTabs.rawTabs,
+          cleanTabs.tabTitles,
+        );
+        setHealthReport(cleanReport);
+
+        const updatedSheet: SheetRecord = {
+          ...activeSheet,
+          lastSyncedAt: repaired.repairedAt,
+          tabCount: REQUIRED_TABS.length,
+        };
+        setActiveSheet(updatedSheet);
+        setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        setSyncStatus({
+          phase: 'synced',
+          lastSyncedAt: repaired.repairedAt,
+          message: 'Repaired workbook in place',
+        });
+        pushToast(
+          'success',
+          'Repaired Google Sheet in place and saved pre-repair snapshot.',
+        );
+        return true;
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Failed to repair sheet.';
+        pushToast('error', msg);
+        return false;
+      } finally {
+        setIsSyncing(false);
+      }
+    }
+
+    // Demo Mode / Simulated corruption repair
+    const salvaged = rawContext
+      ? normalizeLoadedAppData(salvageCleanData(rawContext.rawTabs))
+      : data;
+    setData(salvaged);
+    doctorRawTabsRef.current = null;
+    const cleanTabs = buildLocalRawTabs(salvaged);
+    const cleanReport = diagnoseWorkbook(
+      cleanTabs.rawTabs,
+      cleanTabs.tabTitles,
+    );
+    setHealthReport(cleanReport);
+    markLocalEdit('Repaired corrupted rows into clean Demo workspace');
+    pushToast(
+      'success',
+      `Salvaged clean rows into Demo Mode (Health: ${cleanReport.score}/100) & saved pre-repair snapshot.`,
+    );
+    return true;
+  }, [
+    data,
+    activeSheet,
+    snapshots,
+    persistSnapshotList,
+    mode,
+    markLocalEdit,
+    pushToast,
+  ]);
+
+  const cloneCleanSheet = useCallback(
+    async (newTitle?: string): Promise<boolean> => {
+      const preSnap = createSnapshotRecord(
+        data,
+        'Pre-Clone Backup',
+        'pre-repair',
+        activeSheet?.title ?? 'Demo Workbook',
+      );
+      const nextSnapshots = [preSnap, ...snapshots].slice(0, MAX_SNAPSHOTS);
+      setSnapshots(nextSnapshots);
+      await persistSnapshotList(nextSnapshots);
+
+      const rawContext = doctorRawTabsRef.current;
+      const token = getValidToken();
+      const targetTitle =
+        newTitle?.trim() ||
+        `${activeSheet?.title ?? 'Meridian Workbook'} (Clean Clone)`;
+
+      if (mode === 'live' && token && !rawContext?.simulated) {
+        setIsSyncing(true);
+        try {
+          let sourceRawTabs = rawContext?.rawTabs;
+          if (!sourceRawTabs && activeSheet) {
+            const wb = await fetchWorkbook(activeSheet.spreadsheetId, token);
+            sourceRawTabs = wb.rawTabs;
+          }
+          if (!sourceRawTabs) {
+            sourceRawTabs = buildLocalRawTabs(data).rawTabs;
+          }
+
+          const cloned = await cloneCleanToNewSheet(
+            token,
+            targetTitle,
+            sourceRawTabs,
+          );
+          const cleanData = normalizeLoadedAppData(cloned.cleanData);
+          setData(cleanData);
+          setActiveSheet(cloned.sheet);
+          setSavedSheets((prev) => upsertSheetRecord(prev, cloned.sheet));
+          const cleanTabs = buildLocalRawTabs(cleanData);
+          doctorRawTabsRef.current = { ...cleanTabs, simulated: false };
+          setHealthReport(
+            diagnoseWorkbook(cleanTabs.rawTabs, cleanTabs.tabTitles),
+          );
+          setSyncStatus({
+            phase: 'synced',
+            lastSyncedAt: cloned.sheet.lastSyncedAt,
+            message: `Cloned "${cloned.sheet.title}"`,
+          });
+          pushToast(
+            'success',
+            `Cloned clean Google Sheet "${cloned.sheet.title}".`,
+          );
+          return true;
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : 'Failed to clone sheet.';
+          pushToast('error', msg);
+          return false;
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      // Demo Mode clone
+      const salvaged = rawContext
+        ? normalizeLoadedAppData(salvageCleanData(rawContext.rawTabs))
+        : data;
+      setData(salvaged);
+      doctorRawTabsRef.current = null;
+      const cleanTabs = buildLocalRawTabs(salvaged);
+      const cleanReport = diagnoseWorkbook(
+        cleanTabs.rawTabs,
+        cleanTabs.tabTitles,
+      );
+      setHealthReport(cleanReport);
+      markLocalEdit(`Cloned clean workspace "${targetTitle}"`);
+      pushToast(
+        'success',
+        `Cloned salvaged data into clean workspace (Health: ${cleanReport.score}/100).`,
+      );
+      return true;
+    },
+    [
+      data,
+      activeSheet,
+      snapshots,
+      persistSnapshotList,
+      mode,
+      markLocalEdit,
+      pushToast,
+    ],
+  );
+
+  // Security & PIN Lock
+  const setupPin = useCallback(
+    async (pin: string, autoLockMinutes = 5): Promise<PinActionResult> => {
+      try {
+        const nextMeta = await enablePinLock(pin, autoLockMinutes);
+        activePinRef.current = pin;
+        await enqueueVaultPersist(data, true, pin);
+        await saveSnapshots(snapshots, pin);
+        setPinMeta(nextMeta);
+        setLocked(false);
+        pushToast('success', 'AES-256-GCM PIN lock enabled.');
+        return { ok: true };
+      } catch (err) {
+        const error =
+          err instanceof Error ? err.message : 'Failed to enable PIN lock.';
+        pushToast('error', error);
+        return { ok: false, error };
+      }
+    },
+    [data, snapshots, enqueueVaultPersist, pushToast],
+  );
+
+  const unlockWithPin = useCallback(
+    async (pin: string): Promise<PinActionResult> => {
+      const result = await verifyPin(pin);
+      setPinMeta(result.meta);
+      if (!result.ok) {
+        const error =
+          result.waitSeconds > 0
+            ? `Too many failed attempts. Wait ${result.waitSeconds}s before trying again.`
+            : 'Incorrect PIN.';
+        return { ok: false, waitSeconds: result.waitSeconds, error };
+      }
+
+      activePinRef.current = pin;
+      const storage = getLocalStorageSafe();
+      let restoredData: AppDataState | null = null;
+
+      if (storage) {
+        const rawVault = storage.getItem(VAULT_DATA_KEY);
+        if (rawVault) {
+          try {
+            const parsed = JSON.parse(rawVault) as unknown;
+            if (isEncryptedEnvelope(parsed)) {
+              const decrypted = await decryptJson<AppDataState>(parsed, pin);
+              if (isValidAppDataShape(decrypted)) {
+                restoredData = normalizeLoadedAppData(decrypted);
+              }
+            } else if (isValidAppDataShape(parsed)) {
+              restoredData = normalizeLoadedAppData(parsed);
+            }
+          } catch {
+            // Fall back to starter data if vault was absent or corrupted
+          }
+        }
+      }
+
+      const finalData = restoredData ?? createStarterSingaporeData();
+      setData(finalData);
+      await enqueueVaultPersist(finalData, true, pin);
+
+      try {
+        const loadedSnaps = await loadSnapshots(pin);
+        setSnapshots(loadedSnaps);
+      } catch {
+        setSnapshots([]);
+      }
+
+      setLocked(false);
+      setSyncStatus((prev) => ({
+        ...prev,
+        message: mode === 'live' ? 'Vault unlocked (Live Mode)' : 'Vault unlocked',
+      }));
+      return { ok: true, waitSeconds: 0 };
+    },
+    [enqueueVaultPersist, mode],
+  );
+
+  const removePin = useCallback(
+    async (pin: string): Promise<PinActionResult> => {
+      if (!pinMeta.enabled) {
+        return { ok: true };
+      }
+      const res = await verifyPin(pin);
+      setPinMeta(res.meta);
+      if (!res.ok) {
+        const error =
+          res.waitSeconds > 0
+            ? `Too many failed attempts. Wait ${res.waitSeconds}s.`
+            : 'Incorrect PIN.';
+        return { ok: false, waitSeconds: res.waitSeconds, error };
+      }
+
+      disablePinLock();
+      const disabledMeta = loadPinMeta();
+      activePinRef.current = null;
+      await enqueueVaultPersist(data, false, null);
+      await saveSnapshots(snapshots);
+      setPinMeta(disabledMeta);
+      setLocked(false);
+      pushToast('info', 'PIN lock disabled.');
+      return { ok: true };
+    },
+    [pinMeta.enabled, data, snapshots, enqueueVaultPersist, pushToast],
+  );
+
+  const wipeVault = useCallback(() => {
+    wipeLocalVault();
+    revokeGoogleSession();
+    const storage = getLocalStorageSafe();
+    if (storage) {
+      storage.removeItem(APP_PREFS_KEY);
+    }
+
+    activePinRef.current = null;
+    doctorRawTabsRef.current = null;
+    const starter = createStarterSingaporeData();
+    const freshMeta = loadPinMeta();
+
+    setPinMeta(freshMeta);
+    setLocked(false);
+    setSignedIn(false);
+    setMode('demo');
+    setActiveSheet(null);
+    setSavedSheets([]);
+    setHealthReport(null);
+    setSnapshots([]);
+    setData(starter);
+    setActiveMonthState(deriveInitialActiveMonth(starter));
+    setSyncStatus({
+      phase: 'idle',
+      lastSyncedAt: null,
+      message: 'Vault wiped — fresh Demo Mode',
+    });
+    pushToast('warning', 'Local vault wiped. Reset to Demo Mode.');
+  }, [pushToast]);
+
+  const toggleStealthMode = useCallback(() => {
+    setStealthMode((prev) => !prev);
+  }, []);
+
+  // Derived calculations
+  const monthTransactions = useMemo(
+    () => getMonthTransactions(data.transactions, activeMonth),
+    [data.transactions, activeMonth],
+  );
+
+  const monthlySummary = useMemo(
+    () => computeMonthlySummary(data.transactions, data.budgets, activeMonth),
+    [data.transactions, data.budgets, activeMonth],
+  );
+
+  const portfolio = useMemo(
+    () => computeHoldingsFromLedger(data.investmentTxns, data.holdingsMeta),
+    [data.investmentTxns, data.holdingsMeta],
+  );
+
+  const netWorth = useMemo(
+    () => computeNetWorth(data.accounts, portfolio.totalValueSgd),
+    [data.accounts, portfolio.totalValueSgd],
+  );
+
+  const monthlyRecurringTotalSgd = useMemo(
+    () => computeMonthlyRecurringTotal(data.recurring),
+    [data.recurring],
+  );
+
+  const value = useMemo<FinanceContextValue>(
+    () => ({
+      mode,
+      data,
+      activeMonth,
+      activeTab,
+      stealthMode,
+      syncStatus,
+      clientId,
+      signedIn,
+      activeSheet,
+      savedSheets,
+      snapshots,
+      healthReport,
+      pinMeta,
+      locked,
+      toasts,
+      isSyncing,
+      monthlySummary,
+      monthTransactions,
+      portfolio,
+      netWorth,
+      monthlyRecurringTotalSgd,
+      setActiveTab,
+      setActiveMonth,
+      shiftActiveMonth,
+      dismissToast,
+      pushToast,
+      addTransaction,
+      addSplitTransactions,
+      updateTransaction,
+      deleteTransaction,
+      duplicateTransaction,
+      addCategory,
+      updateCategory,
+      deleteCategory,
+      addRecurring,
+      updateRecurring,
+      deleteRecurring,
+      logAndAdvanceRecurring,
+      addInvestmentTxn,
+      updateInvestmentTxn,
+      deleteInvestmentTxn,
+      addAccount,
+      updateAccount,
+      deleteAccount,
+      setClientId,
+      signInGoogle,
+      signOutGoogle,
+      connectSheetByUrl,
+      switchSavedSheet,
+      createFreshSheet,
+      syncNow,
+      runSheetDoctor,
+      repairSheetInPlace,
+      cloneCleanSheet,
+      saveSnapshot,
+      restoreSnapshot,
+      deleteSnapshot,
+      importBackupJson,
+      exportBackupJson,
+      exportAllCsv,
+      setupPin,
+      unlockWithPin,
+      lockNow,
+      removePin,
+      wipeVault,
+      toggleStealthMode,
+    }),
+    [
+      mode,
+      data,
+      activeMonth,
+      activeTab,
+      stealthMode,
+      syncStatus,
+      clientId,
+      signedIn,
+      activeSheet,
+      savedSheets,
+      snapshots,
+      healthReport,
+      pinMeta,
+      locked,
+      toasts,
+      isSyncing,
+      monthlySummary,
+      monthTransactions,
+      portfolio,
+      netWorth,
+      monthlyRecurringTotalSgd,
+      setActiveMonth,
+      shiftActiveMonth,
+      dismissToast,
+      pushToast,
+      addTransaction,
+      addSplitTransactions,
+      updateTransaction,
+      deleteTransaction,
+      duplicateTransaction,
+      addCategory,
+      updateCategory,
+      deleteCategory,
+      addRecurring,
+      updateRecurring,
+      deleteRecurring,
+      logAndAdvanceRecurring,
+      addInvestmentTxn,
+      updateInvestmentTxn,
+      deleteInvestmentTxn,
+      addAccount,
+      updateAccount,
+      deleteAccount,
+      setClientId,
+      signInGoogle,
+      signOutGoogle,
+      connectSheetByUrl,
+      switchSavedSheet,
+      createFreshSheet,
+      syncNow,
+      runSheetDoctor,
+      repairSheetInPlace,
+      cloneCleanSheet,
+      saveSnapshot,
+      restoreSnapshot,
+      deleteSnapshot,
+      importBackupJson,
+      exportBackupJson,
+      exportAllCsv,
+      setupPin,
+      unlockWithPin,
+      lockNow,
+      removePin,
+      wipeVault,
+      toggleStealthMode,
+    ],
+  );
+
+  return (
+    <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>
+  );
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function useFinance(): FinanceContextValue {
+  const ctx = useContext(FinanceContext);
+  if (!ctx) {
+    throw new Error('useFinance must be used within a FinanceProvider.');
+  }
+  return ctx;
+}

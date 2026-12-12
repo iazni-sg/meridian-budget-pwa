@@ -1,0 +1,636 @@
+import { sanitizeForSheetCell, unsanitizeDisplay } from '../security/sanitize';
+import { validateExchangeTicker, validateISODate } from '../security/validation';
+import type {
+  AccountItem,
+  AccountKind,
+  AppDataState,
+  BudgetBucket,
+  BudgetCategory,
+  CurrencyCode,
+  Holding,
+  InvestmentAction,
+  InvestmentTxn,
+  RecurringFrequency,
+  RecurringItem,
+  Transaction,
+  TransactionType,
+} from '../types/finance';
+
+export const REQUIRED_TABS = [
+  'Transactions',
+  'Budgets',
+  'Recurring',
+  'Investment_Txns',
+  'Holdings',
+  'Accounts',
+] as const;
+
+export type RequiredTabName = (typeof REQUIRED_TABS)[number];
+
+export const EDITABLE_TABS = [
+  'Transactions',
+  'Budgets',
+  'Recurring',
+  'Investment_Txns',
+  'Accounts',
+] as const;
+
+export type EditableTabName = (typeof EDITABLE_TABS)[number];
+
+export const TAB_HEADERS: Record<RequiredTabName, string[]> = {
+  Transactions: [
+    'ID',
+    'Date',
+    'Type',
+    'Category',
+    'Amount_SGD',
+    'Note',
+    'RecurringID',
+    'SplitGroupID',
+  ],
+  Budgets: [
+    'ID',
+    'Category',
+    'Bucket',
+    'MonthlyLimit_SGD',
+    'SpentThisMonth_SGD',
+    'Remaining_SGD',
+  ],
+  Recurring: [
+    'ID',
+    'Name',
+    'Category',
+    'Amount_SGD',
+    'Frequency',
+    'NextDueDate',
+    'Active',
+    'Note',
+  ],
+  Investment_Txns: [
+    'ID',
+    'Date',
+    'Action',
+    'ExchangeTicker',
+    'Shares',
+    'PricePerShare',
+    'Fee',
+    'Currency',
+    'Note',
+  ],
+  Holdings: [
+    'ExchangeTicker',
+    'Name',
+    'Currency',
+    'Shares',
+    'AvgCost',
+    'LivePrice',
+    'DayChange',
+    'DayChangePct',
+    'High52',
+    'Low52',
+    'PE',
+    'MarketCap',
+    'FX_to_SGD',
+    'MarketValue_SGD',
+    'TotalGain_SGD',
+    'Dividends_Native',
+    'Sparkline30D',
+  ],
+  Accounts: [
+    'ID',
+    'Name',
+    'Kind',
+    'Balance_SGD',
+    'Institution',
+    'UpdatedAt',
+    'Note',
+  ],
+};
+
+export const INPUT_COLUMN_RANGES: Record<EditableTabName, string> = {
+  Transactions: 'A2:H',
+  Budgets: 'A2:D',
+  Recurring: 'A2:H',
+  Investment_Txns: 'A2:I',
+  Accounts: 'A2:G',
+};
+
+export const TAB_FULL_RANGES: Record<RequiredTabName, string> = {
+  Transactions: 'A1:H',
+  Budgets: 'A1:F',
+  Recurring: 'A1:H',
+  Investment_Txns: 'A1:I',
+  Holdings: 'A1:Q',
+  Accounts: 'A1:G',
+};
+
+const FORMULA_ERROR_TOKENS = [
+  '#N/A',
+  '#LOADING...',
+  '#REF!',
+  '#ERROR!',
+  '#NAME?',
+  '#VALUE!',
+  '#DIV/0!',
+  '#NUM!',
+  '#NULL!',
+  '#CALC!',
+  '#SPILL!',
+  '#GETTING_DATA',
+] as const;
+
+export function isFormulaErrorCell(value: unknown): boolean {
+  const upper = String(value ?? '').trim().toUpperCase();
+  if (!upper.startsWith('#')) return false;
+  return FORMULA_ERROR_TOKENS.some(
+    (token) => upper === token || upper.startsWith(`${token} `),
+  );
+}
+
+export function buildBudgetFormulaRow(
+  rowNum: number,
+  b: BudgetCategory,
+): (string | number)[] {
+  return [
+    b.id,
+    sanitizeForSheetCell(b.category),
+    b.bucket,
+    b.monthlyLimitSgd,
+    `=SUMIFS(Transactions!$E$2:$E, Transactions!$D$2:$D, B${rowNum}, Transactions!$C$2:$C, "<>Income", Transactions!$B$2:$B, ">="&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd"), Transactions!$B$2:$B, "<="&TEXT(EOMONTH(TODAY(),0),"yyyy-mm-dd"))`,
+    `=D${rowNum}-E${rowNum}`,
+  ];
+}
+
+export function buildHoldingsFormulaRows(maxRows = 40): (string | number)[][] {
+  const rows: (string | number)[][] = [];
+  for (let i = 0; i < maxRows; i++) {
+    const r = i + 2;
+    rows.push([
+      i === 0
+        ? '=IFERROR(UNIQUE(FILTER(Investment_Txns!D2:D, Investment_Txns!D2:D<>"")), "")'
+        : '',
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"name"),A${r}))`,
+      `=IF(A${r}="","",IFERROR(INDEX(FILTER(Investment_Txns!$H$2:$H, Investment_Txns!$D$2:$D=A${r}),1),"USD"))`,
+      `=IF(A${r}="","",SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"BUY")-SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"SELL"))`,
+      `=IF(A${r}="","",IFERROR((SUMPRODUCT((Investment_Txns!$D$2:$D=A${r})*(Investment_Txns!$C$2:$C="BUY"),Investment_Txns!$E$2:$E,Investment_Txns!$F$2:$F)+SUMIFS(Investment_Txns!$G$2:$G,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"BUY"))/SUMIFS(Investment_Txns!$E$2:$E,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"BUY"),0))`,
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"price"),0))`,
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"change"),0))`,
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"changepct"),0))`,
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"high52"),0))`,
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"low52"),0))`,
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"pe"),""))`,
+      `=IF(A${r}="","",IFERROR(GOOGLEFINANCE(A${r},"marketcap"),""))`,
+      `=IF(A${r}="","",IF(C${r}="SGD",1,IFERROR(GOOGLEFINANCE("CURRENCY:"&C${r}&"SGD"),"")))`,
+      `=IF(A${r}="","",IFERROR(D${r}*F${r}*M${r},0))`,
+      `=IF(A${r}="","",IFERROR((F${r}-E${r})*D${r}*M${r},0))`,
+      `=IF(A${r}="","",SUMIFS(Investment_Txns!$F$2:$F,Investment_Txns!$D$2:$D,A${r},Investment_Txns!$C$2:$C,"DIVIDEND"))`,
+      `=IF(A${r}="","",IFERROR(JOIN(",",QUERY(GOOGLEFINANCE(A${r},"price",TODAY()-30,TODAY()),"select Col2 offset 1",0)),""))`,
+    ]);
+  }
+  return rows;
+}
+
+function getCell(row: string[], index: number): string {
+  return String(row[index] ?? '').trim();
+}
+
+function isBlankRow(row: string[]): boolean {
+  return row.every((cell) => String(cell ?? '').trim() === '');
+}
+
+export function parseNumberCell(value: unknown): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : Number.NaN;
+  }
+  const raw = String(value ?? '').trim();
+  if (!raw || isFormulaErrorCell(raw)) return Number.NaN;
+  const cleaned = raw.replace(/^(S\$|US\$|\$|SGD\s*|USD\s*)/i, '').replace(/,/g, '').trim();
+  if (!cleaned) return Number.NaN;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+function safeHoldingNumber(value: unknown, fallback = 0): number {
+  const num = parseNumberCell(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+export function normalizeTransactionType(value: string): TransactionType | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'expense') return 'Expense';
+  if (normalized === 'income') return 'Income';
+  if (normalized === 'savings') return 'Savings';
+  return null;
+}
+
+export function normalizeBudgetBucket(value: string): BudgetBucket | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'needs') return 'Needs';
+  if (normalized === 'wants') return 'Wants';
+  if (normalized === 'savings') return 'Savings';
+  return null;
+}
+
+export function normalizeRecurringFrequency(value: string): RecurringFrequency | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'weekly') return 'Weekly';
+  if (normalized === 'biweekly') return 'Biweekly';
+  if (normalized === 'monthly') return 'Monthly';
+  if (normalized === 'quarterly') return 'Quarterly';
+  if (normalized === 'yearly') return 'Yearly';
+  return null;
+}
+
+export function normalizeInvestmentAction(value: string): InvestmentAction | null {
+  const normalized = value.trim().toUpperCase();
+  if (normalized === 'BUY') return 'BUY';
+  if (normalized === 'SELL') return 'SELL';
+  if (normalized === 'DIVIDEND') return 'DIVIDEND';
+  return null;
+}
+
+export function normalizeCurrencyCode(value: string): CurrencyCode | null {
+  const normalized = value.trim().toUpperCase();
+  if (normalized === 'SGD') return 'SGD';
+  if (normalized === 'USD') return 'USD';
+  return null;
+}
+
+export function normalizeAccountKind(value: string): AccountKind | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'cash') return 'Cash';
+  if (normalized === 'savings') return 'Savings';
+  if (normalized === 'debt') return 'Debt';
+  if (normalized === 'creditcard' || normalized === 'credit card' || normalized === 'credit_card') {
+    return 'CreditCard';
+  }
+  return null;
+}
+
+function parseBooleanCell(value: string, defaultValue = true): boolean {
+  const normalized = value.trim().toUpperCase();
+  if (!normalized) return defaultValue;
+  if (normalized === 'FALSE' || normalized === '0' || normalized === 'NO') return false;
+  if (normalized === 'TRUE' || normalized === '1' || normalized === 'YES') return true;
+  return defaultValue;
+}
+
+export function parseWorkbookRawTabs(
+  rawTabs: Record<string, string[][]>,
+): AppDataState {
+  const transactions: Transaction[] = [];
+  const budgets: BudgetCategory[] = [];
+  const recurring: RecurringItem[] = [];
+  const investmentTxns: InvestmentTxn[] = [];
+  const holdingsMeta: Holding[] = [];
+  const accounts: AccountItem[] = [];
+
+  // 1. Transactions
+  const txnRows = rawTabs.Transactions ?? [];
+  for (let i = 1; i < txnRows.length; i++) {
+    const row = txnRows[i];
+    if (!row || isBlankRow(row)) continue;
+    const id = getCell(row, 0);
+    const date = getCell(row, 1);
+    const type = normalizeTransactionType(getCell(row, 2));
+    const category = unsanitizeDisplay(getCell(row, 3));
+    const amountSgd = parseNumberCell(getCell(row, 4));
+    const note = unsanitizeDisplay(getCell(row, 5));
+    const recurringId = getCell(row, 6);
+    const splitGroupId = getCell(row, 7);
+
+    if (
+      !id ||
+      isFormulaErrorCell(id) ||
+      !validateISODate(date) ||
+      !type ||
+      !category ||
+      isFormulaErrorCell(category) ||
+      !Number.isFinite(amountSgd) ||
+      amountSgd < 0
+    ) {
+      continue;
+    }
+
+    const txn: Transaction = {
+      id,
+      date,
+      type,
+      category,
+      amountSgd,
+      note: isFormulaErrorCell(note) ? '' : note,
+    };
+    if (recurringId && !isFormulaErrorCell(recurringId)) {
+      txn.recurringId = recurringId;
+    }
+    if (splitGroupId && !isFormulaErrorCell(splitGroupId)) {
+      txn.splitGroupId = splitGroupId;
+    }
+    transactions.push(txn);
+  }
+
+  // 2. Budgets
+  const budgetRows = rawTabs.Budgets ?? [];
+  for (let i = 1; i < budgetRows.length; i++) {
+    const row = budgetRows[i];
+    if (!row || isBlankRow(row)) continue;
+    const id = getCell(row, 0);
+    const category = unsanitizeDisplay(getCell(row, 1));
+    const bucket = normalizeBudgetBucket(getCell(row, 2));
+    const monthlyLimitSgd = parseNumberCell(getCell(row, 3));
+
+    if (
+      !id ||
+      isFormulaErrorCell(id) ||
+      !category ||
+      isFormulaErrorCell(category) ||
+      !bucket ||
+      !Number.isFinite(monthlyLimitSgd) ||
+      monthlyLimitSgd < 0
+    ) {
+      continue;
+    }
+
+    budgets.push({
+      id,
+      category,
+      bucket,
+      monthlyLimitSgd,
+    });
+  }
+
+  // 3. Recurring
+  const recurringRows = rawTabs.Recurring ?? [];
+  for (let i = 1; i < recurringRows.length; i++) {
+    const row = recurringRows[i];
+    if (!row || isBlankRow(row)) continue;
+    const id = getCell(row, 0);
+    const name = unsanitizeDisplay(getCell(row, 1));
+    const category = unsanitizeDisplay(getCell(row, 2));
+    const amountSgd = parseNumberCell(getCell(row, 3));
+    const frequency = normalizeRecurringFrequency(getCell(row, 4));
+    const nextDueDate = getCell(row, 5);
+    const active = parseBooleanCell(getCell(row, 6), true);
+    const note = unsanitizeDisplay(getCell(row, 7));
+
+    if (
+      !id ||
+      isFormulaErrorCell(id) ||
+      !name ||
+      isFormulaErrorCell(name) ||
+      !category ||
+      isFormulaErrorCell(category) ||
+      !Number.isFinite(amountSgd) ||
+      amountSgd < 0 ||
+      !frequency ||
+      !validateISODate(nextDueDate)
+    ) {
+      continue;
+    }
+
+    const item: RecurringItem = {
+      id,
+      name,
+      category,
+      amountSgd,
+      frequency,
+      nextDueDate,
+      active,
+    };
+    if (note && !isFormulaErrorCell(note)) {
+      item.note = note;
+    }
+    recurring.push(item);
+  }
+
+  // 4. Investment_Txns
+  const invRows = rawTabs.Investment_Txns ?? [];
+  for (let i = 1; i < invRows.length; i++) {
+    const row = invRows[i];
+    if (!row || isBlankRow(row)) continue;
+    const id = getCell(row, 0);
+    const date = getCell(row, 1);
+    const action = normalizeInvestmentAction(getCell(row, 2));
+    const tickerValidation = validateExchangeTicker(getCell(row, 3));
+    const shares = parseNumberCell(getCell(row, 4));
+    const pricePerShare = parseNumberCell(getCell(row, 5));
+    const feeRaw = getCell(row, 6);
+    const fee = feeRaw === '' ? 0 : parseNumberCell(feeRaw);
+    const currency = normalizeCurrencyCode(getCell(row, 7)) ?? 'USD';
+    const note = unsanitizeDisplay(getCell(row, 8));
+
+    if (
+      !id ||
+      isFormulaErrorCell(id) ||
+      !validateISODate(date) ||
+      !action ||
+      !tickerValidation.valid ||
+      !Number.isFinite(shares) ||
+      shares <= 0 ||
+      !Number.isFinite(pricePerShare) ||
+      pricePerShare < 0 ||
+      !Number.isFinite(fee) ||
+      fee < 0
+    ) {
+      continue;
+    }
+
+    investmentTxns.push({
+      id,
+      date,
+      action,
+      exchangeTicker: tickerValidation.normalized,
+      shares,
+      pricePerShare,
+      fee,
+      currency,
+      note: isFormulaErrorCell(note) ? '' : note,
+    });
+  }
+
+  // 5. Holdings (formula-driven; gracefully ignore blank rows and #N/A / #LOADING... / #REF!)
+  const holdingRows = rawTabs.Holdings ?? [];
+  for (let i = 1; i < holdingRows.length; i++) {
+    const row = holdingRows[i];
+    if (!row || isBlankRow(row)) continue;
+    const rawTicker = getCell(row, 0);
+    if (!rawTicker || isFormulaErrorCell(rawTicker)) continue;
+    const tickerValidation = validateExchangeTicker(rawTicker);
+    if (!tickerValidation.valid) continue;
+
+    const rawName = unsanitizeDisplay(getCell(row, 1));
+    const name = !rawName || isFormulaErrorCell(rawName) ? tickerValidation.normalized : rawName;
+    const rawCurrency = getCell(row, 2);
+    const currency: CurrencyCode =
+      (!isFormulaErrorCell(rawCurrency) && normalizeCurrencyCode(rawCurrency)) || 'USD';
+
+    const shares = safeHoldingNumber(row[3], 0);
+    const avgCostNative = safeHoldingNumber(row[4], 0);
+    const livePriceNative = safeHoldingNumber(row[5], 0);
+    const dayChangeNative = safeHoldingNumber(row[6], 0);
+    const dayChangePct = safeHoldingNumber(row[7], 0);
+    const high52Native = safeHoldingNumber(row[8], 0);
+    const low52Native = safeHoldingNumber(row[9], 0);
+    const peParsed = parseNumberCell(row[10]);
+    const peRatio = Number.isFinite(peParsed) ? peParsed : null;
+    const rawMarketCap = getCell(row, 11);
+    const marketCapDisplay =
+      !rawMarketCap || isFormulaErrorCell(rawMarketCap) ? '—' : rawMarketCap;
+    const fxParsed = parseNumberCell(row[12]);
+    const fxToSgd = Number.isFinite(fxParsed) && fxParsed > 0
+      ? fxParsed
+      : currency === 'SGD'
+        ? 1
+        : 0;
+    const rawMarketValue = parseNumberCell(row[13]);
+    const marketValueSgd = Number.isFinite(rawMarketValue)
+      ? rawMarketValue
+      : shares * livePriceNative * fxToSgd;
+    const costBasisSgd = shares * avgCostNative * fxToSgd;
+    const rawTotalGain = parseNumberCell(row[14]);
+    const totalGainSgd = Number.isFinite(rawTotalGain)
+      ? rawTotalGain
+      : marketValueSgd - costBasisSgd;
+    const totalGainPct = costBasisSgd > 0 ? (totalGainSgd / costBasisSgd) * 100 : 0;
+    const dayChangeSgd = shares * dayChangeNative * fxToSgd;
+    const dividendsNative = safeHoldingNumber(row[15], 0);
+    const dividendsSgd = dividendsNative * fxToSgd;
+
+    const rawSpark = getCell(row, 16);
+    const sparkline30d =
+      !rawSpark || isFormulaErrorCell(rawSpark)
+        ? []
+        : rawSpark
+            .split(',')
+            .map((part) => Number(part.trim()))
+            .filter((n) => Number.isFinite(n));
+
+    holdingsMeta.push({
+      exchangeTicker: tickerValidation.normalized,
+      name,
+      currency,
+      shares,
+      avgCostNative,
+      livePriceNative,
+      dayChangeNative,
+      dayChangePct,
+      high52Native,
+      low52Native,
+      peRatio,
+      marketCapDisplay,
+      fxToSgd,
+      marketValueSgd,
+      costBasisSgd,
+      totalGainSgd,
+      totalGainPct,
+      dayChangeSgd,
+      dividendsNative,
+      dividendsSgd,
+      sparkline30d,
+      fromLiveFormula: true,
+    });
+  }
+
+  // 6. Accounts
+  const accountRows = rawTabs.Accounts ?? [];
+  for (let i = 1; i < accountRows.length; i++) {
+    const row = accountRows[i];
+    if (!row || isBlankRow(row)) continue;
+    const id = getCell(row, 0);
+    const name = unsanitizeDisplay(getCell(row, 1));
+    const kind = normalizeAccountKind(getCell(row, 2));
+    const balanceSgd = parseNumberCell(getCell(row, 3));
+    const institution = unsanitizeDisplay(getCell(row, 4));
+    const updatedAt = getCell(row, 5);
+    const note = unsanitizeDisplay(getCell(row, 6));
+
+    if (
+      !id ||
+      isFormulaErrorCell(id) ||
+      !name ||
+      isFormulaErrorCell(name) ||
+      !kind ||
+      !Number.isFinite(balanceSgd) ||
+      !institution ||
+      isFormulaErrorCell(institution) ||
+      !validateISODate(updatedAt)
+    ) {
+      continue;
+    }
+
+    const account: AccountItem = {
+      id,
+      name,
+      kind,
+      balanceSgd,
+      institution,
+      updatedAt,
+    };
+    if (note && !isFormulaErrorCell(note)) {
+      account.note = note;
+    }
+    accounts.push(account);
+  }
+
+  return {
+    transactions,
+    budgets,
+    recurring,
+    investmentTxns,
+    holdingsMeta,
+    accounts,
+  };
+}
+
+export function serializeAppDataToTabRows(
+  data: AppDataState,
+): Record<EditableTabName, (string | number | boolean)[][]> {
+  return {
+    Transactions: data.transactions.map((t) => [
+      t.id,
+      t.date,
+      t.type,
+      sanitizeForSheetCell(t.category),
+      t.amountSgd,
+      sanitizeForSheetCell(t.note),
+      t.recurringId ?? '',
+      t.splitGroupId ?? '',
+    ]),
+    Budgets: data.budgets.map((b) => [
+      b.id,
+      sanitizeForSheetCell(b.category),
+      b.bucket,
+      b.monthlyLimitSgd,
+    ]),
+    Recurring: data.recurring.map((r) => [
+      r.id,
+      sanitizeForSheetCell(r.name),
+      sanitizeForSheetCell(r.category),
+      r.amountSgd,
+      r.frequency,
+      r.nextDueDate,
+      r.active,
+      sanitizeForSheetCell(r.note ?? ''),
+    ]),
+    Investment_Txns: data.investmentTxns.map((inv) => [
+      inv.id,
+      inv.date,
+      inv.action,
+      inv.exchangeTicker,
+      inv.shares,
+      inv.pricePerShare,
+      inv.fee,
+      inv.currency,
+      sanitizeForSheetCell(inv.note),
+    ]),
+    Accounts: data.accounts.map((a) => [
+      a.id,
+      sanitizeForSheetCell(a.name),
+      a.kind,
+      a.balanceSgd,
+      sanitizeForSheetCell(a.institution),
+      a.updatedAt,
+      sanitizeForSheetCell(a.note ?? ''),
+    ]),
+  };
+}

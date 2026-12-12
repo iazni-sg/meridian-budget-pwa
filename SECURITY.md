@@ -1,0 +1,112 @@
+# Meridian Security Architecture & OWASP Controls
+
+Meridian is engineered with a zero-backend, local-first security model so that your financial ledger, bank balances, and Google Sheets credentials remain strictly under your control. Every control documented below is implemented and verified directly in the repository source code.
+
+---
+
+## 1. Transport, Framing & Content Security Policy (CSP)
+
+### HTML Meta CSP (`index.html`)
+
+[`index.html`](./index.html) enforces a strict Content Security Policy restricting scripts, styles, fonts, frames, and outbound network connections to an explicit allowlist:
+
+```text
+default-src 'self';
+script-src 'self' https://accounts.google.com/gsi/client;
+style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+font-src 'self' https://fonts.gstatic.com;
+img-src 'self' data: blob:;
+connect-src 'self' https://sheets.googleapis.com https://accounts.google.com https://oauth2.googleapis.com;
+frame-src https://accounts.google.com;
+object-src 'none';
+base-uri 'self';
+```
+
+### HTTP Security Headers (`vercel.json`)
+
+When hosted on Vercel (or any header-compatible static host using [`vercel.json`](./vercel.json)), every route `/(.*)` additionally serves full HTTP security headers:
+
+| Header | Value | Protection |
+| --- | --- | --- |
+| `Content-Security-Policy` | Same strict policy plus `form-action 'self'; frame-ancestors 'none';` | Prevents script injection, arbitrary `fetch`/`XHR` exfiltration, form hijacking, and framing |
+| `X-Content-Type-Options` | `nosniff` | Prevents MIME-type sniffing attacks |
+| `X-Frame-Options` | `DENY` | Clickjacking defense |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Prevents leaking full paths or query strings cross-origin |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=()` | Disables unused sensitive device APIs |
+
+---
+
+## 2. OAuth Least Privilege & Memory-Only Token Storage
+
+Implemented in [`src/services/googleAuth.ts`](./src/services/googleAuth.ts) and [`vite.config.ts`](./vite.config.ts):
+
+- **Minimal OAuth Scope:** Meridian requests only `https://www.googleapis.com/auth/spreadsheets` (`SHEETS_SCOPE`). It never requests broad Drive-wide scopes (`drive`), Gmail, contacts, or profile read permissions.
+- **Strictly In-Memory Tokens:** `accessToken` and `expiresAt` live only in module-scoped JavaScript variables in memory. They are **never** written to `localStorage`, `sessionStorage`, `IndexedDB`, or cookies.
+- **Expiry Skew & Revocation:** `getValidToken()` invalidates tokens 30 seconds before expiration (`EXPIRY_SKEW_MS = 30_000`). Signing out or wiping the local vault clears memory immediately and calls Google Identity Services `oauth2.revoke(...)`.
+- **Service Worker `NetworkOnly` Exclusion:** [`vite.config.ts`](./vite.config.ts) explicitly configures Workbox runtime caching with `handler: 'NetworkOnly'` for:
+  - `^https:\/\/sheets\.googleapis\.com\/.*`
+  - `^https:\/\/accounts\.google\.com\/.*`
+  - `^https:\/\/oauth2\.googleapis\.com\/.*`
+  This guarantees authenticated Google Sheets payloads and OAuth responses are never persisted in Cache Storage.
+
+---
+
+## 3. Spreadsheet & CSV Formula Injection Defense
+
+Implemented in [`src/security/sanitize.ts`](./src/security/sanitize.ts) and enforced across [`src/services/sheetsSchema.ts`](./src/services/sheetsSchema.ts) and [`src/services/csvExport.ts`](./src/services/csvExport.ts):
+
+- **Control Character Stripping (`stripControlChars`):** Scans strings via `charCodeAt` (avoiding regex control-char pitfalls) and strips dangerous ASCII control bytes (`0x00–0x08`, `0x0B`, `0x0C`, `0x0E–0x1F`, `0x7F`) prior to evaluating formula triggers.
+- **OWASP Spreadsheet Formula Guard (`sanitizeForSheetCell`):** Neutralizes values starting with `=`, `+`, `-`, `@`, `\t`, or `\r` — including payloads preceded by leading spaces, newlines, or Unicode non-breaking spaces (`\u00A0`) — by prefixing with a single apostrophe (`'`). Already-quoted values remain idempotent.
+- **Safe UI Round-Tripping (`unsanitizeDisplay`):** Removes only a single leading `'` when it immediately precedes a formula trigger (`^'[=+\-@\t\r]`) for clean display in the app without mutating genuine apostrophes (e.g., `'hello` stays `'hello`).
+- **RFC 4180 CSV Quoting (`sanitizeCsvField`):** Applies `sanitizeForSheetCell` to every string field (while preserving signed numeric literals passed as numbers), escapes embedded double quotes (`"` → `""`), and wraps fields containing `,`, `"`, `\n`, or `\r` in double quotes.
+
+---
+
+## 4. Input & URL Allowlisting
+
+Implemented in [`src/security/validation.ts`](./src/security/validation.ts):
+
+- **Spreadsheet URL Allowlist (`extractSpreadsheetId`):** Accepts either a valid raw spreadsheet ID (`^[a-zA-Z0-9-_]{20,120}$`) or an exact HTTPS URL matching:
+  - Protocol: `https:` only (rejects `http:`, `javascript:`, `data:`, `file:`)
+  - Hostname: `docs.google.com` only (rejects spoofed subdomains/hosts)
+  - Port & Userinfo: empty (`parsed.port === ''`, `parsed.username === ''`, `parsed.password === ''`)
+  - Path: `/spreadsheets/d/<id>`
+- **Strict Exchange-Qualified Tickers (`validateExchangeTicker`):** Enforces `EXCHANGE:TICKER` syntax (`^[A-Z0-9.-]{1,10}:[A-Z0-9.-]{1,15}$`), preventing bare tickers or injection strings from entering `GOOGLEFINANCE(...)` formulas.
+- **Calendar-Accurate ISO Dates (`validateISODate`):** Validates `YYYY-MM-DD` format and round-trips through UTC `Date` to reject impossible dates (`2026-02-30`, `2026-02-29` in non-leap years).
+- **Finite Number & Client ID Validation:** `validatePositiveNumber`, `validateNonNegativeNumber`, and `validateClientId` (`*.apps.googleusercontent.com`) guard all financial inputs and OAuth configuration.
+
+---
+
+## 5. Local Vault Encryption & Brute-Force Protection
+
+Implemented in [`src/security/crypto.ts`](./src/security/crypto.ts), [`src/security/pinLock.ts`](./src/security/pinLock.ts), [`src/services/snapshots.ts`](./src/services/snapshots.ts), and [`src/store/financeStore.tsx`](./src/store/financeStore.tsx):
+
+- **Key Derivation (PBKDF2-HMAC-SHA256):**
+  - `PBKDF2_ITERATIONS = 210_000` (OWASP-recommended minimum work factor for PBKDF2-SHA256).
+  - Non-extractable 256-bit `AES-GCM` `CryptoKey` derived via `window.crypto.subtle.deriveKey(..., false, ['encrypt', 'decrypt'])`.
+  - `MAX_PBKDF2_ITERATIONS = 5_000_000` guard on decryption prevents CPU DoS from tampered envelopes.
+- **Authenticated Encryption (`AES-256-GCM`):**
+  - Fresh cryptographically random **16-byte salt** (`SALT_BYTES = 16`) and **12-byte IV** (`IV_BYTES = 12`) per `encryptJson` call via `crypto.getRandomValues`.
+  - Stored in a versioned envelope (`{ v: 1, alg: 'AES-GCM', iter, salt, iv, ct }`) across both `meridian_vault_data_v1` (all app data) and `meridian_snapshots_v1` (up to 15 local snapshots).
+  - While locked, in-memory React state holds only an empty template (`createBlankTemplateData()`) so unauthenticated inspection reveals zero financial records.
+- **Zero Plaintext PIN Storage:**
+  - Enforces 4–8 numeric digits (`^\d{4,8}$`).
+  - `enablePinLock` persists only an encrypted verifier envelope (`VERIFIER_MAGIC = 'MERIDIAN_VAULT_OK'`) in `meridian_pin_meta_v1`; the PIN itself is never written to storage and is cleared from `activePinRef` on lock.
+  - `setupPin` and `removePin` await full `localStorage` encryption/decryption persistence before flipping UI state (`QA-001` fix).
+- **Brute-Force Lockout, Auto-Lock & Emergency Wipe:**
+  - After **5 consecutive failed PIN attempts** (`LOCKOUT_THRESHOLD = 5`), `verifyPin` enforces exponential backoff cooldowns:
+    $$\text{waitSeconds} = \min\left(30 \times 2^{(\text{failedAttempts} - 5)},\ 900\right)$$
+    starting at 30s and capping at 900s (15 minutes).
+  - Configurable inactivity auto-lock timer (`1`, `5`, `15`, or `30` minutes; default `5` min) listening to `pointerdown`, `keydown`, and `touchstart`.
+  - Manual **Lock App Now** button in both the Top Bar and Sheets Vault, plus two-tap **Wipe Local Vault** / **Emergency Wipe Local Cache** (`wipeLocalVault()`) that deletes `meridian_pin_meta_v1`, `meridian_vault_data_v1`, `meridian_snapshots_v1`, `meridian_prefs_v1`, and revokes any active OAuth token.
+
+---
+
+## 6. Dependency Audit Summary
+
+| Check | Result | Scope & Details |
+| --- | --- | --- |
+| `npm audit --omit=dev` | **0 vulnerabilities** | Audited all **7** runtime production dependencies (`react`, `react-dom`, `lucide-react`, etc.). |
+| `npm audit --audit-level=high` | **0 high / 0 critical** | Full dependency tree (**503** packages): `0` info, `0` low, `4` moderate, `0` high, `0` critical. |
+
+> **Note on dev-toolchain moderate advisories:** The 4 moderate advisories (`glob`, `minimatch`, `vite-plugin-pwa`, `workbox-build`) exist strictly in build-time CLI/Workbox tooling and are **never** bundled into the static browser output (`dist/`).

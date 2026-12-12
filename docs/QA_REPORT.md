@@ -1,0 +1,59 @@
+# Meridian Automated QA & Verification Report
+
+**Project:** `meridian-budget-pwa`  
+**Release Status:** **PASS — 0 Unresolved Critical or High Defects**  
+**Viewports Tested:** Mobile `390×844` (iPhone 15 Pro, `deviceScaleFactor: 3`) & Desktop `1280×800` / `1280×712`
+
+---
+
+## 1. Verification Matrix
+
+| Check / Command | Status | Details & Metrics |
+| --- | --- | --- |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS** | `0` errors across all TypeScript files |
+| `npx tsc -b` | **PASS** | `0` project-reference build errors (`tsconfig.app.json` + `tsconfig.node.json`) |
+| `npm run lint` (`oxlint`) | **PASS** | `0` warnings, `0` errors across **39 files** (`116` rules) |
+| `npm test` (`vitest run`) | **PASS** | **3 test files, 60/60 tests passed** (`security.test.ts`: 25, `sheets.test.ts`: 21, `calculations.test.ts`: 14) |
+| `npm audit --omit=dev` | **PASS** | **0 runtime vulnerabilities** across `7` production dependencies |
+| `npm audit --audit-level=high` | **PASS** | **0 high / 0 critical** vulnerabilities (`503` total packages; `4` moderate build-time-only transitive `glob` / `minimatch` advisories inside `vite-plugin-pwa` / `workbox-build`, never bundled into `dist/`) |
+| `npm run build` (`vite build` + `vite-plugin-pwa`) | **PASS** | Produced `dist/manifest.webmanifest`, `dist/sw.js`, and **14 precache entries** |
+| `python3 e2e/run_qa.py` (Playwright Chrome) | **PASS** | **10/10 E2E scenarios passed**, `0` console errors, `0` uncaught page errors, `0` horizontal overflow |
+| Browser Subagent Visual Mobile Audit (`390×844` & `1280×712`) | **PASS** | Initial visual audit surfaced 4 mobile layout polish items + 1 cosmetic Card 5 header item; re-verified after fixes with clean layout |
+
+---
+
+## 2. Playwright E2E Test Suite Coverage (`e2e/run_qa.py`)
+
+Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
+
+1. **Initial Load & Singapore Starter Layout (`390×844`):** Verified *Budget Overview*, starter categories (*HDB / Rent*, *Motorcycle Servicing & Repair*, *Holiday Trips*), zero horizontal overflow, and zero truncation in `.cashflow-cell-value`.
+2. **Stealth Mode Privacy Blur:** Verified `#btn-stealth-toggle` toggles `.app-shell.stealth-active` and applies CSS `blur(...)` filter to `.stealth-value` elements.
+3. **Custom Category Creation:** Created `Gym Membership` (`Wants`, `S$120`) and verified persistence in the Overview category cap list.
+4. **Quick-Add, Search Padding, Filters, Duplicate, Split & Month Picker:** Logged `S$45.50` `Groceries` expense, verified `#input-activity-search` `paddingLeft >= 38px`, filtered by `Savings` / `All`, duplicated a row, logged a `S$100` `60/40` split transaction, and navigated between November and December 2026.
+5. **Recurring Bills & 1-Tap Log & Advance:** Added `QA Fiber Plan` (`S$39.90`, Monthly, `2026-12-12`) and verified **Log & Advance** advanced `NextDueDate` cleanly to `2027-01-12`.
+6. **Yahoo Finance Investments & Ticker Detail Modal:** Verified `>= 4` SVG sparklines, tapped `NASDAQ:NVDA` to inspect `52-Week Range`, `P/E Ratio`, and `Market Cap`, and logged a `NASDAQ:AAPL` `BUY` trade (`3` shares @ `$225`).
+7. **Net Worth Accounts CRUD:** Added `QA UOB Stash` (`Savings`, `S$5,000`) and verified hero Net Worth increased by exact `S$5,000.00`.
+8. **Sheets Vault, URL Guard, Sheet Doctor Clone, Snapshots & Exports:** Verified rejection of `javascript:alert(1)`, linking of a valid `https://docs.google.com/spreadsheets/d/...` URL, manual snapshot save (`QA Golden State`), **Simulate Corruption Test** + **Clone Clean Data** (`100/100` score), blank template reset + snapshot restore, JSON file download, and CSV bundle export.
+9. **AES-256-GCM PIN Lock & Zero Plaintext Leak:** Enabled PIN `2468`, verified `localStorage['meridian_vault_data_v1']` contains `"alg":"AES-GCM"` with zero plaintext leak (`HDB / Rent`, `NVDA`, `UOB` absent), locked the vault, verified wrong PIN `0000` rejection, and unlocked with `2468`.
+10. **PWA Manifest & Desktop Layout (`1280×800`):** Verified HTTP `200` on `/manifest.webmanifest` (`display: "standalone"`, `theme_color: "#0B0E11"`) and all manifest icons, plus zero horizontal overflow on desktop.
+
+---
+
+## 3. Defect Triage & Resolution Log
+
+| ID | Severity | Component | Description | Fix Applied | Status |
+| --- | --- | --- | --- | --- | --- |
+| `QA-001` | **HIGH** *(Security-UX)* | `src/store/financeStore.tsx` (`setupPin`, `removePin`) | `setupPin` updated React `pinMeta` state before `enqueueVaultPersist` and `saveSnapshots` finished AES-GCM encryption, creating a brief race window where the UI displayed `AES-256-GCM Vault Active` before `localStorage` encryption completed. | Awaited `enqueueVaultPersist(...)` and `saveSnapshots(...)` completion before calling `setPinMeta(...)` in both `setupPin` and `removePin`. | **FIXED** |
+| `QA-002` | **MEDIUM** *(Mobile UI)* | `src/styles/budget.css` (Overview Cashflow strip) | On `390×844`, the 3-column Cashflow figures inside `.cashflow-cell-value` truncated with ellipses. | Applied fluid sizing (`clamp(0.75rem, 3.2vw, 0.9375rem)`), tightened `.cashflow-grid` gap (`6px`) and `.cashflow-cell` horizontal padding (`7px`), and verified via automated scrollWidth assertions. | **FIXED** |
+| `QA-003` | **MEDIUM** *(Mobile UI)* | `src/styles/budget.css` (Activity Search input) | The magnifying glass icon overlapped the search placeholder text inside `#input-activity-search`. | Added explicit left padding rule `.search-input-wrap .field-input.search-input-field { padding-left: 40px; }` and verified `paddingLeft >= 38px` in E2E. | **FIXED** |
+| `QA-004` | **MEDIUM** *(Mobile UI)* | `src/styles/global.css`, `src/styles/wealth.css` (Recurring & Sheets Vault) | Recurring action buttons and Sheets Vault status pills wrapped awkwardly on narrow screens; the `Singapore Template` `<select>` truncated; and the JSON file input used the browser's unstyled light-gray button. | Enforced `white-space: nowrap` on `.btn` / `.pill`, stacked `.vault-card .form-row-2` to 1 column below `420px`, and styled `.file-input-control::file-selector-button` for dark mode. | **FIXED** |
+| `QA-005` | **LOW** *(Build / TS)* | `src/test/setup.ts`, `tsconfig.app.json` | `npx tsc -b` failed with `TS2591` because importing `node:crypto` was incompatible with browser-pure `tsconfig.app.json`. | Removed the `node:crypto` import and relied on Node 22's built-in Web Crypto API (`globalThis.crypto`) in Vitest `jsdom`. | **FIXED** |
+| `QA-006` | **LOW** *(UX / PWA)* | `src/components/TickerDetailModal.tsx`, `src/components/SheetsVaultTab.tsx`, `vite.config.ts` | Offline ticker badge read ambiguously, Card 5 status pill (`PIN Lock Off`) wrapped on narrow mobile headers, and PWA SW needed immediate activation on update. | Clarified badge label to `Demo / Local Quote`, shortened Card 5 header pill to `PIN Lock Off` with wrapping header flex rules, and enabled `clientsClaim: true` + `skipWaiting: true` in `vite.config.ts`. | **FIXED** |
+
+---
+
+## 4. Final Sign-Off
+
+- **Unresolved Critical Defects:** `0`
+- **Unresolved High Defects:** `0`
+- **Deployment Readiness:** All static typechecks, lint checks, unit tests, security audits, production PWA builds, Playwright E2E scenarios, and mobile visual checks pass cleanly.
