@@ -545,6 +545,7 @@ export function createStarterSingaporeData(): AppDataState {
         dividendsNative: 0,
         dividendsSgd: 0,
         sparkline30d: [],
+        fromLiveFormula: false,
       },
       {
         exchangeTicker: 'NASDAQ:NVDA',
@@ -568,6 +569,7 @@ export function createStarterSingaporeData(): AppDataState {
         dividendsNative: 0,
         dividendsSgd: 0,
         sparkline30d: [],
+        fromLiveFormula: false,
       },
       {
         exchangeTicker: 'SGX:D05',
@@ -591,6 +593,7 @@ export function createStarterSingaporeData(): AppDataState {
         dividendsNative: 0,
         dividendsSgd: 0,
         sparkline30d: [],
+        fromLiveFormula: false,
       },
       {
         exchangeTicker: 'SGX:ES3',
@@ -614,6 +617,7 @@ export function createStarterSingaporeData(): AppDataState {
         dividendsNative: 0,
         dividendsSgd: 0,
         sparkline30d: [],
+        fromLiveFormula: false,
       },
     ]),
   };

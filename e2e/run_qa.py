@@ -437,6 +437,77 @@ def main() -> int:
         page.locator("#input-pin-unlock").fill("246810")
         page.locator("#pin-lock-screen").wait_for(state="hidden")
 
+        # Verify auto-trigger Face ID on cold launch with calm NotAllowedError fallback
+        page.evaluate(
+            """() => {
+                const meta = JSON.parse(localStorage.getItem('meridian_pin_meta_v1') || '{}');
+                meta.passkey = {
+                    enabled: true,
+                    credentialId: 'AQID',
+                    prfSalt: 'AAAA',
+                    wrappedPin: meta.verifier,
+                    autoPrompt: true,
+                    createdAt: '2026-12-12T00:00:00Z'
+                };
+                localStorage.setItem('meridian_pin_meta_v1', JSON.stringify(meta));
+                localStorage.setItem('__qa_stub_faceid', '1');
+            }"""
+        )
+        page.add_init_script(
+            """(() => {
+                if (localStorage.getItem('__qa_stub_faceid') !== '1') return;
+                window.__autoFaceIdCalls = 0;
+                if (typeof window.PublicKeyCredential === 'undefined') {
+                    window.PublicKeyCredential = function() {};
+                }
+                const origGet = navigator.credentials && navigator.credentials.get
+                    ? navigator.credentials.get.bind(navigator.credentials)
+                    : null;
+                try {
+                    Object.defineProperty(navigator, 'credentials', {
+                        configurable: true,
+                        value: {
+                            create: () => Promise.resolve(null),
+                            get: () => {
+                                window.__autoFaceIdCalls += 1;
+                                return Promise.reject(new DOMException('Blocked without gesture', 'NotAllowedError'));
+                            }
+                        }
+                    });
+                } catch (e) {
+                    if (origGet) {
+                        navigator.credentials.get = () => {
+                            window.__autoFaceIdCalls += 1;
+                            return Promise.reject(new DOMException('Blocked without gesture', 'NotAllowedError'));
+                        };
+                    }
+                }
+            })();"""
+        )
+        page.reload(wait_until="networkidle")
+        page.locator("#pin-lock-screen").wait_for(state="visible")
+        page.locator("#pin-biometric-hint").wait_for(state="visible")
+        assert page.evaluate("() => window.__autoFaceIdCalls === 1"), (
+            f"Expected 1 auto Face ID launch call, got {page.evaluate('() => window.__autoFaceIdCalls')}"
+        )
+        assert page.locator(".pin-error-banner").count() == 0, (
+            "Silent Face ID dismissal should not show red error banner!"
+        )
+        page.locator("#input-pin-unlock").fill("246810")
+        page.locator("#pin-lock-screen").wait_for(state="hidden")
+
+        # Verify Sheets Vault auto-prompt Face ID toggle and restore clean PIN state
+        page.locator("#nav-sheets").click()
+        auto_toggle = page.locator("#toggle-passkey-auto-prompt")
+        auto_toggle.wait_for(state="visible")
+        assert auto_toggle.is_checked()
+        auto_toggle.uncheck()
+        assert page.evaluate(
+            "() => JSON.parse(localStorage.getItem('meridian_pin_meta_v1') || '{}').passkey?.autoPrompt === false"
+        )
+        page.locator("#btn-remove-passkey").click()
+        page.evaluate("() => localStorage.removeItem('__qa_stub_faceid')")
+
         # Scenario 10: PWA Manifest + iPad & MacBook Responsive Fullscreen Resize Checks
         print("10/12 Verifying PWA Manifest & iPad (820x1180) + MacBook (1440x900) Fullscreen Resize...")
         with urllib.request.urlopen(f"{BASE_URL}/manifest.webmanifest") as resp:

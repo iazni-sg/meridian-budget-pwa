@@ -46,6 +46,7 @@ function isValidPasskeyConfig(val: unknown): val is PasskeyConfig {
     typeof r.prfSalt === 'string' &&
     r.prfSalt.length > 0 &&
     isEncryptedEnvelope(r.wrappedPin) &&
+    (r.autoPrompt === undefined || typeof r.autoPrompt === 'boolean') &&
     typeof r.createdAt === 'string'
   );
 }
@@ -230,6 +231,20 @@ export function setPasskeyOnPinMeta(passkey: PasskeyConfig | null): PinLockMeta 
   const nextMeta: PinLockMeta = {
     ...meta,
     passkey,
+  };
+  savePinMeta(nextMeta);
+  return nextMeta;
+}
+
+export function setPasskeyAutoPromptOnPinMeta(autoPrompt: boolean): PinLockMeta {
+  const meta = loadPinMeta();
+  if (!meta.passkey) return meta;
+  const nextMeta: PinLockMeta = {
+    ...meta,
+    passkey: {
+      ...meta.passkey,
+      autoPrompt,
+    },
   };
   savePinMeta(nextMeta);
   return nextMeta;

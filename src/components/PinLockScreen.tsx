@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Delete,
   ScanFace,
@@ -14,17 +14,25 @@ import '../styles/wealth.css';
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 function PinLockContent() {
-  const { pinMeta, unlockWithPin, unlockWithPasskey, wipeVault } = useFinance();
+  const { pinMeta, lockReason, unlockWithPin, unlockWithPasskey, wipeVault } =
+    useFinance();
 
   const isFixedSixPin = pinMeta.pinLength === FIXED_PIN_LENGTH;
   const maxPinLen = isFixedSixPin ? FIXED_PIN_LENGTH : 8;
   const passkeyEnabled = Boolean(pinMeta.passkey?.enabled);
+  const autoPromptEnabled =
+    passkeyEnabled && pinMeta.passkey?.autoPrompt !== false;
 
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [autoPrompting, setAutoPrompting] = useState(false);
+  const [biometricHint, setBiometricHint] = useState<string | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const autoAttemptedRef = useRef(false);
+  const abortCtrlRef = useRef<AbortController | null>(null);
 
   const cooldownSeconds =
     pinMeta.lockedUntil !== null
@@ -47,8 +55,112 @@ function PinLockContent() {
     return () => clearTimeout(timer);
   }, [confirmWipe]);
 
+  const abortPendingAutoPrompt = useCallback(() => {
+    if (abortCtrlRef.current) {
+      abortCtrlRef.current.abort();
+      abortCtrlRef.current = null;
+    }
+    setAutoPrompting(false);
+  }, []);
+
+  const triggerAutoPasskey = useCallback(() => {
+    if (
+      !autoPromptEnabled ||
+      cooldownSeconds > 0 ||
+      autoAttemptedRef.current ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    ) {
+      return;
+    }
+    autoAttemptedRef.current = true;
+    const ctrl = new AbortController();
+    abortCtrlRef.current = ctrl;
+    setAutoPrompting(true);
+    setBiometricHint(null);
+
+    void unlockWithPasskey({ silent: true, signal: ctrl.signal })
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        if (!res.ok) {
+          if (res.dismissed) {
+            setBiometricHint(
+              'Tap "Unlock with Face ID" or enter your 6-digit PIN.',
+            );
+          } else {
+            setNowMs(Date.now());
+            setErrorMsg(
+              res.error ?? 'Biometric unlock failed. Enter your PIN.',
+            );
+          }
+        }
+      })
+      .finally(() => {
+        if (abortCtrlRef.current === ctrl) {
+          abortCtrlRef.current = null;
+        }
+        setAutoPrompting(false);
+      });
+  }, [autoPromptEnabled, cooldownSeconds, unlockWithPasskey]);
+
+  useEffect(() => {
+    if (
+      !autoPromptEnabled ||
+      lockReason === 'manual' ||
+      cooldownSeconds > 0 ||
+      autoAttemptedRef.current
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      triggerAutoPasskey();
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      abortCtrlRef.current?.abort();
+      abortCtrlRef.current = null;
+    };
+  }, [autoPromptEnabled, lockReason, cooldownSeconds, triggerAutoPasskey]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (resumeTimer !== null) {
+          clearTimeout(resumeTimer);
+          resumeTimer = null;
+        }
+        autoAttemptedRef.current = false;
+        abortPendingAutoPrompt();
+        return;
+      }
+      if (
+        document.visibilityState === 'visible' &&
+        autoPromptEnabled &&
+        cooldownSeconds === 0 &&
+        !autoAttemptedRef.current
+      ) {
+        resumeTimer = setTimeout(() => {
+          triggerAutoPasskey();
+        }, 150);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      if (resumeTimer !== null) clearTimeout(resumeTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [
+    autoPromptEnabled,
+    cooldownSeconds,
+    abortPendingAutoPrompt,
+    triggerAutoPasskey,
+  ]);
+
   const submitPin = async (candidatePin: string) => {
     if (submitting || cooldownSeconds > 0) return;
+    abortPendingAutoPrompt();
+    setBiometricHint(null);
 
     const minDigits = isFixedSixPin ? FIXED_PIN_LENGTH : 4;
     const re = isFixedSixPin ? /^\d{6}$/ : /^\d{4,8}$/;
@@ -77,6 +189,8 @@ function PinLockContent() {
 
   const handlePasskeyUnlock = async () => {
     if (submitting || cooldownSeconds > 0) return;
+    abortPendingAutoPrompt();
+    setBiometricHint(null);
     setSubmitting(true);
     setErrorMsg(null);
     try {
@@ -92,6 +206,8 @@ function PinLockContent() {
 
   const handlePinChange = (nextRaw: string) => {
     if (submitting || cooldownSeconds > 0) return;
+    abortPendingAutoPrompt();
+    setBiometricHint(null);
     const cleaned = nextRaw.replace(/\D/g, '').slice(0, maxPinLen);
     setErrorMsg(null);
     setPin(cleaned);
@@ -161,21 +277,35 @@ function PinLockContent() {
         </div>
 
         {passkeyEnabled ? (
-          <button
-            type="button"
-            id="btn-unlock-passkey"
-            className="btn btn-primary passkey-unlock-btn"
-            disabled={submitting || cooldownSeconds > 0}
-            aria-label="Unlock vault with Face ID or Passkey"
-            onClick={() => {
-              void handlePasskeyUnlock();
-            }}
-          >
-            <ScanFace size={18} aria-hidden="true" />
-            <span>
-              {submitting ? 'Verifying…' : 'Unlock with Face ID / Passkey'}
-            </span>
-          </button>
+          <>
+            <button
+              type="button"
+              id="btn-unlock-passkey"
+              className="btn btn-primary passkey-unlock-btn"
+              disabled={submitting || cooldownSeconds > 0}
+              aria-label="Unlock vault with Face ID or Passkey"
+              onClick={() => {
+                void handlePasskeyUnlock();
+              }}
+            >
+              <ScanFace size={18} aria-hidden="true" />
+              <span>
+                {submitting || autoPrompting
+                  ? 'Checking Face ID…'
+                  : 'Unlock with Face ID / Passkey'}
+              </span>
+            </button>
+            {biometricHint ? (
+              <p
+                id="pin-biometric-hint"
+                className="pin-lock-sub"
+                role="status"
+                style={{ margin: '-4px 0 4px' }}
+              >
+                {biometricHint}
+              </p>
+            ) : null}
+          </>
         ) : null}
 
         <div

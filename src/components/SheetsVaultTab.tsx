@@ -90,6 +90,7 @@ export function SheetsVaultTab() {
     setupPin,
     setupPasskey,
     removePasskey,
+    setPasskeyAutoPrompt,
     lockNow,
     removePin,
     wipeVault,
@@ -1020,15 +1021,44 @@ export function SheetsVaultTab() {
                       : 'This browser session does not advertise a platform authenticator. You can still unlock instantly on the 6th digit of your PIN.'}
                 </p>
                 {pinMeta.passkey?.enabled ? (
-                  <button
-                    type="button"
-                    id="btn-remove-passkey"
-                    className="btn btn-secondary btn-compact btn-full"
-                    aria-label="Remove Face ID or Passkey unlock"
-                    onClick={removePasskey}
-                  >
-                    <span>Remove Passkey Unlock</span>
-                  </button>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <label
+                      htmlFor="toggle-passkey-auto-prompt"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                        fontSize: '0.8125rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        id="toggle-passkey-auto-prompt"
+                        type="checkbox"
+                        checked={pinMeta.passkey.autoPrompt !== false}
+                        onChange={(e) => setPasskeyAutoPrompt(e.target.checked)}
+                        style={{ marginTop: 2 }}
+                      />
+                      <span>
+                        Auto-prompt Face ID on app launch &amp; resume
+                        <span
+                          className="field-hint"
+                          style={{ display: 'block', margin: '2px 0 0' }}
+                        >
+                          iOS home-screen PWAs may still require a quick tap if WebKit requires a gesture.
+                        </span>
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      id="btn-remove-passkey"
+                      className="btn btn-secondary btn-compact btn-full"
+                      aria-label="Remove Face ID or Passkey unlock"
+                      onClick={removePasskey}
+                    >
+                      <span>Remove Passkey Unlock</span>
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"

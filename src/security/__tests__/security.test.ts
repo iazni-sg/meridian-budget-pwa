@@ -6,6 +6,10 @@ import {
   isEncryptedEnvelope,
 } from '../crypto';
 import {
+  isPasskeySilentDismissError,
+  unlockWithPasskeyConfig,
+} from '../passkey';
+import {
   APP_PREFS_KEY,
   PIN_META_KEY,
   SNAPSHOTS_KEY,
@@ -14,6 +18,8 @@ import {
   enablePinLock,
   loadPinMeta,
   savePinMeta,
+  setPasskeyAutoPromptOnPinMeta,
+  setPasskeyOnPinMeta,
   verifyPin,
   wipeLocalVault,
 } from '../pinLock';
@@ -467,5 +473,97 @@ describe('pinLock', () => {
     expect(localStorage.getItem(VAULT_DATA_KEY)).toBeNull();
     expect(localStorage.getItem(SNAPSHOTS_KEY)).toBeNull();
     expect(localStorage.getItem(APP_PREFS_KEY)).toBe('{"theme":"obsidian"}');
+  });
+
+  it('persists passkey autoPrompt toggle cleanly through loadPinMeta', async () => {
+    await enablePinLock('135790');
+    const wrappedPin = await encryptJson({ pin: '135790' }, '135790');
+    setPasskeyOnPinMeta({
+      enabled: true,
+      credentialId: 'AQID',
+      prfSalt: 'AAAA',
+      wrappedPin,
+      autoPrompt: true,
+      createdAt: '2026-12-12T00:00:00Z',
+    });
+    expect(loadPinMeta().passkey?.autoPrompt).toBe(true);
+
+    const disabledMeta = setPasskeyAutoPromptOnPinMeta(false);
+    expect(disabledMeta.passkey?.autoPrompt).toBe(false);
+    expect(loadPinMeta().passkey?.autoPrompt).toBe(false);
+
+    setPasskeyAutoPromptOnPinMeta(true);
+    expect(loadPinMeta().passkey?.autoPrompt).toBe(true);
+  });
+
+  it('classifies WebAuthn silent dismissals separately from payload errors and forwards AbortSignal', async () => {
+    expect(
+      isPasskeySilentDismissError(new DOMException('Not allowed', 'NotAllowedError')),
+    ).toBe(true);
+    expect(
+      isPasskeySilentDismissError(new DOMException('Aborted', 'AbortError')),
+    ).toBe(true);
+    expect(isPasskeySilentDismissError(new Error('Biometric unlock cancelled.'))).toBe(
+      true,
+    );
+    expect(
+      isPasskeySilentDismissError(new Error('Decrypted passkey payload is invalid.')),
+    ).toBe(false);
+
+    const wrappedPin = await encryptJson({ pin: '246810' }, '246810');
+    const ctrl = new AbortController();
+    const origSecure = window.isSecureContext;
+    const origPKC = window.PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    let capturedSignal: AbortSignal | undefined;
+
+    Object.defineProperty(window, 'isSecureContext', {
+      configurable: true,
+      value: true,
+    });
+    Object.defineProperty(window, 'PublicKeyCredential', {
+      configurable: true,
+      value: function MockPublicKeyCredential() {},
+    });
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: {
+        create: vi.fn(),
+        get: vi.fn(async (opts?: CredentialRequestOptions) => {
+          capturedSignal = opts?.signal;
+          throw new DOMException('Aborted', 'AbortError');
+        }),
+      },
+    });
+
+    try {
+      await expect(
+        unlockWithPasskeyConfig(
+          {
+            enabled: true,
+            credentialId: 'AQID',
+            prfSalt: 'AAAA',
+            wrappedPin,
+            autoPrompt: true,
+            createdAt: '2026-12-12T00:00:00Z',
+          },
+          { signal: ctrl.signal },
+        ),
+      ).rejects.toThrow();
+      expect(capturedSignal).toBe(ctrl.signal);
+    } finally {
+      Object.defineProperty(window, 'isSecureContext', {
+        configurable: true,
+        value: origSecure,
+      });
+      Object.defineProperty(window, 'PublicKeyCredential', {
+        configurable: true,
+        value: origPKC,
+      });
+      Object.defineProperty(navigator, 'credentials', {
+        configurable: true,
+        value: origCreds,
+      });
+    }
   });
 });

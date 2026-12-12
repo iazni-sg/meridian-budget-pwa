@@ -11,6 +11,7 @@ import {
 import { decryptJson, encryptJson, isEncryptedEnvelope } from '../security/crypto';
 import {
   enrollPasskeyForPin,
+  isPasskeySilentDismissError,
   unlockWithPasskeyConfig,
 } from '../security/passkey';
 import {
@@ -19,6 +20,7 @@ import {
   enablePinLock,
   FIXED_PIN_LENGTH,
   loadPinMeta,
+  setPasskeyAutoPromptOnPinMeta,
   setPasskeyOnPinMeta,
   VAULT_DATA_KEY,
   verifyPin,
@@ -113,6 +115,7 @@ import type {
   ToastMessage,
   Transaction,
   UserLayoutConfig,
+  VaultLockReason,
 } from '../types/finance';
 import {
   advanceRecurringDate,
@@ -153,6 +156,7 @@ export interface PinActionResult {
   ok: boolean;
   waitSeconds?: number;
   error?: string;
+  dismissed?: boolean;
 }
 
 export interface FinanceContextValue {
@@ -181,6 +185,7 @@ export interface FinanceContextValue {
   healthReport: SheetHealthReport | null;
   pinMeta: PinLockMeta;
   locked: boolean;
+  lockReason: VaultLockReason;
   toasts: ToastMessage[];
   isSyncing: boolean;
 
@@ -289,9 +294,13 @@ export interface FinanceContextValue {
   setupPin: (pin: string, autoLockMinutes?: number) => Promise<PinActionResult>;
   migrateToSixDigitPin: (newSixPin: string) => Promise<PinActionResult>;
   unlockWithPin: (pin: string) => Promise<PinActionResult>;
-  unlockWithPasskey: () => Promise<PinActionResult>;
+  unlockWithPasskey: (options?: {
+    silent?: boolean;
+    signal?: AbortSignal;
+  }) => Promise<PinActionResult>;
   setupPasskey: () => Promise<PinActionResult>;
   removePasskey: () => void;
+  setPasskeyAutoPrompt: (enabled: boolean) => void;
   lockNow: () => void;
   removePin: (pin: string) => Promise<PinActionResult>;
   wipeVault: () => void;
@@ -516,6 +525,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const [pinMeta, setPinMeta] = useState<PinLockMeta>(initialPinMeta);
   const [locked, setLocked] = useState<boolean>(initialPinMeta.enabled);
+  const [lockReason, setLockReason] = useState<VaultLockReason>('startup');
   const [data, setData] = useState<AppDataState>(initialData);
   const [mode, setMode] = useState<AppMode>(
     initialPrefs.mode === 'live' && checkGoogleSignedIn() ? 'live' : 'demo',
@@ -779,20 +789,28 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
 
   // Lock helper
+  const lockVaultWithReason = useCallback(
+    (reason: VaultLockReason) => {
+      if (!pinMeta.enabled) {
+        pushToast('info', 'Enable PIN lock first to lock the vault.');
+        return;
+      }
+      activePinRef.current = null;
+      setLockReason(reason);
+      setLocked(true);
+      setData(createBlankTemplateData());
+      setSnapshots([]);
+      setSyncStatus((prev) => ({
+        ...prev,
+        message: 'Vault locked',
+      }));
+    },
+    [pinMeta.enabled, pushToast],
+  );
+
   const lockNow = useCallback(() => {
-    if (!pinMeta.enabled) {
-      pushToast('info', 'Enable PIN lock first to lock the vault.');
-      return;
-    }
-    activePinRef.current = null;
-    setLocked(true);
-    setData(createBlankTemplateData());
-    setSnapshots([]);
-    setSyncStatus((prev) => ({
-      ...prev,
-      message: 'Vault locked',
-    }));
-  }, [pinMeta.enabled, pushToast]);
+    lockVaultWithReason('manual');
+  }, [lockVaultWithReason]);
 
   // Inactivity auto-lock timer when PIN lock is active and unlocked
   useEffect(() => {
@@ -811,7 +829,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       lastReset = now;
       if (timerId !== null) clearTimeout(timerId);
       timerId = setTimeout(() => {
-        lockNow();
+        lockVaultWithReason('inactivity');
       }, timeoutMs);
     };
 
@@ -831,7 +849,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         window.removeEventListener(evt, resetTimer);
       }
     };
-  }, [pinMeta.enabled, pinMeta.autoLockMinutes, locked, lockNow]);
+  }, [pinMeta.enabled, pinMeta.autoLockMinutes, locked, lockVaultWithReason]);
 
   // Navigation & month helpers
   const setActiveMonth = useCallback((yearMonth: string) => {
@@ -1686,7 +1704,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         data.holdingsMeta.map((h) => h.exchangeTicker),
         data.priceHistory,
       );
-      pushToast('success', 'Price_History tab updated.');
+      pushToast(
+        'success',
+        'Price_History GOOGLEFINANCE formulas synced. Tap Refresh in a few seconds once Google Sheets finishes evaluating quotes.',
+      );
       return true;
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Price history sync failed.');
@@ -2778,21 +2799,32 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [enqueueVaultPersist, mode],
   );
 
-  const unlockWithPasskey = useCallback(async (): Promise<PinActionResult> => {
-    if (!pinMeta.passkey?.enabled) {
-      return { ok: false, error: 'Face ID / Passkey is not set up on this vault.' };
-    }
-    try {
-      const recoveredPin = await unlockWithPasskeyConfig(pinMeta.passkey);
-      return await unlockWithPin(recoveredPin);
-    } catch (err) {
-      const error =
-        err instanceof Error
-          ? err.message
-          : 'Biometric unlock failed. Enter your PIN.';
-      return { ok: false, error };
-    }
-  }, [pinMeta.passkey, unlockWithPin]);
+  const unlockWithPasskey = useCallback(
+    async (options?: {
+      silent?: boolean;
+      signal?: AbortSignal;
+    }): Promise<PinActionResult> => {
+      if (!pinMeta.passkey?.enabled) {
+        return { ok: false, error: 'Face ID / Passkey is not set up on this vault.' };
+      }
+      try {
+        const recoveredPin = await unlockWithPasskeyConfig(pinMeta.passkey, {
+          signal: options?.signal,
+        });
+        return await unlockWithPin(recoveredPin);
+      } catch (err) {
+        if (options?.silent && isPasskeySilentDismissError(err)) {
+          return { ok: false, dismissed: true };
+        }
+        const error =
+          err instanceof Error
+            ? err.message
+            : 'Biometric unlock failed. Enter your PIN.';
+        return { ok: false, error };
+      }
+    },
+    [pinMeta.passkey, unlockWithPin],
+  );
 
   const setupPasskey = useCallback(async (): Promise<PinActionResult> => {
     if (locked || !pinMeta.enabled || !activePinRef.current) {
@@ -2819,6 +2851,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setPinMeta(nextMeta);
     pushToast('info', 'Removed Face ID / Passkey unlock.');
   }, [pushToast]);
+
+  const setPasskeyAutoPrompt = useCallback(
+    (enabled: boolean) => {
+      const nextMeta = setPasskeyAutoPromptOnPinMeta(enabled);
+      setPinMeta(nextMeta);
+      pushToast(
+        'info',
+        enabled
+          ? 'Auto-prompt Face ID on launch enabled.'
+          : 'Auto-prompt Face ID on launch disabled.',
+      );
+    },
+    [pushToast],
+  );
 
   const removePin = useCallback(
     async (pin: string): Promise<PinActionResult> => {
@@ -3096,6 +3142,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       healthReport,
       pinMeta,
       locked,
+      lockReason,
       toasts,
       isSyncing,
       monthlySummary,
@@ -3168,6 +3215,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       unlockWithPasskey,
       setupPasskey,
       removePasskey,
+      setPasskeyAutoPrompt,
       lockNow,
       removePin,
       wipeVault,
@@ -3199,6 +3247,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       healthReport,
       pinMeta,
       locked,
+      lockReason,
       toasts,
       isSyncing,
       monthlySummary,
@@ -3271,6 +3320,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       unlockWithPasskey,
       setupPasskey,
       removePasskey,
+      setPasskeyAutoPrompt,
       lockNow,
       removePin,
       wipeVault,

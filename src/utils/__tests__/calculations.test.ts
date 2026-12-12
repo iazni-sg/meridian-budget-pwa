@@ -10,6 +10,7 @@ import type {
 import {
   advanceRecurringDate,
   computeHoldingsFromLedger,
+  computeMonthlyRecurringSummary,
   computeMonthlyRecurringTotal,
   computeMonthlySummary,
   computeNetWorth,
@@ -232,6 +233,21 @@ describe('recurring date advancement and monthly normalization', () => {
 
     const expected = 2400 + (30 * 52) / 12 + (200 * 26) / 12 + 900 / 3 + 120 / 12;
     expect(computeMonthlyRecurringTotal(items)).toBeCloseTo(expected, 5);
+  });
+
+  it('computes monthly income, bills, savings, and netMonthlyRecurringSgd', () => {
+    const items: RecurringItem[] = [
+      { id: 'inc1', name: 'Salary', category: 'Salary', amountSgd: 6500, frequency: 'Monthly', nextDueDate: '2026-12-25', active: true, type: 'Income' },
+      { id: 'exp1', name: 'Rent', category: 'Housing', amountSgd: 2000, frequency: 'Monthly', nextDueDate: '2026-12-01', active: true, type: 'Expense' },
+      { id: 'sav1', name: 'ETF DCA', category: 'Investing', amountSgd: 800, frequency: 'Monthly', nextDueDate: '2026-12-10', active: true, type: 'Savings' },
+      { id: 'inc-off', name: 'Paused Bonus', category: 'Bonus', amountSgd: 1000, frequency: 'Monthly', nextDueDate: '2026-12-31', active: false, type: 'Income' },
+    ];
+
+    const summary = computeMonthlyRecurringSummary(items);
+    expect(summary.incomeMonthlySgd).toBeCloseTo(6500, 5);
+    expect(summary.savingsMonthlySgd).toBeCloseTo(800, 5);
+    expect(summary.billsMonthlySgd).toBeCloseTo(2800, 5);
+    expect(summary.netMonthlyRecurringSgd).toBeCloseTo(6500 - 2800, 5);
   });
 });
 

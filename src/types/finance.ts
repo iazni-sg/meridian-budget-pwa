@@ -244,9 +244,12 @@ export interface PasskeyConfig {
   credentialId: string; // base64url
   prfSalt: string; // base64
   wrappedPin: EncryptedEnvelope;
+  autoPrompt?: boolean;
   label?: string;
   createdAt: string;
 }
+
+export type VaultLockReason = 'startup' | 'inactivity' | 'manual';
 
 export interface PinLockMeta {
   enabled: boolean;

@@ -588,6 +588,7 @@ export interface RecurringMonthlySummary {
   billsMonthlySgd: number;
   incomeMonthlySgd: number;
   savingsMonthlySgd: number;
+  netMonthlyRecurringSgd: number;
 }
 
 function toMonthlyEquivalent(item: RecurringItem): number {
@@ -627,7 +628,13 @@ export function computeMonthlyRecurringSummary(
     }
   }
 
-  return { billsMonthlySgd, incomeMonthlySgd, savingsMonthlySgd };
+  const netMonthlyRecurringSgd = incomeMonthlySgd - billsMonthlySgd;
+  return {
+    billsMonthlySgd,
+    incomeMonthlySgd,
+    savingsMonthlySgd,
+    netMonthlyRecurringSgd,
+  };
 }
 
 export function computeMonthlyRecurringTotal(recurring: RecurringItem[]): number {

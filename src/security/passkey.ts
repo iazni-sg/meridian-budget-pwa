@@ -268,9 +268,30 @@ export async function enrollPasskeyForPin(
     credentialId,
     prfSalt: bytesToBase64(prfSalt),
     wrappedPin,
+    autoPrompt: true,
     label,
     createdAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Returns true when WebAuthn rejection represents a silent dismiss / lack of user gesture
+ * on auto-prompt so the UI can show a calm fallback hint rather than an error alert.
+ */
+export function isPasskeySilentDismissError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const maybe = err as { name?: unknown; message?: unknown };
+  const name = typeof maybe.name === 'string' ? maybe.name : '';
+  if (
+    name === 'NotAllowedError' ||
+    name === 'AbortError' ||
+    name === 'NotSupportedError' ||
+    name === 'SecurityError'
+  ) {
+    return true;
+  }
+  const msg = typeof maybe.message === 'string' ? maybe.message : '';
+  return /cancel|not allowed|aborted/i.test(msg);
 }
 
 /**
@@ -279,6 +300,7 @@ export async function enrollPasskeyForPin(
  */
 export async function unlockWithPasskeyConfig(
   config: PasskeyConfig,
+  options?: { signal?: AbortSignal },
 ): Promise<string> {
   if (!isPasskeySupportedInBrowser()) {
     throw new Error('Passkey unlock is unavailable in this browser context.');
@@ -307,6 +329,7 @@ export async function unlockWithPasskeyConfig(
         },
       },
     } as PublicKeyCredentialRequestOptions,
+    ...(options?.signal ? { signal: options.signal } : {}),
   })) as PublicKeyCredential | null;
 
   if (!asserted) {
