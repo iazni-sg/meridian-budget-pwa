@@ -59,6 +59,7 @@ export function OverviewTab({
     monthlySummary,
     shiftActiveMonth,
     needsGoogleReconnect,
+    bridgeConnected,
     legacyPinNeedsUpgrade,
     activeSheet,
     isSyncing,
@@ -218,7 +219,7 @@ export function OverviewTab({
         </div>
       </div>
 
-      {needsGoogleReconnect ? (
+      {needsGoogleReconnect && !bridgeConnected ? (
         <div
           id="banner-google-reconnect"
           className="reconnect-banner"

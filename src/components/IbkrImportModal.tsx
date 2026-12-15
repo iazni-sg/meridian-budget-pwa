@@ -104,6 +104,7 @@ function IbkrImportContent({
     data,
     mode: appMode,
     signedIn,
+    bridgeConnected,
     activeSheet,
     autoSyncOnImport,
     importIbkrStatement,
@@ -876,7 +877,7 @@ function IbkrImportContent({
                   disabled={isApplying}
                 />
                 <span>
-                  {appMode === 'live' && activeSheet && signedIn
+                  {appMode === 'live' && activeSheet && (signedIn || bridgeConnected)
                     ? `Automatically sync portfolio & Import_Log to Google Sheet "${activeSheet.title}"`
                     : 'Auto-sync to Google Sheets when connected (currently saved locally in Demo Mode)'}
                 </span>

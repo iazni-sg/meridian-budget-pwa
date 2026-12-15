@@ -198,6 +198,24 @@ If you save bank or IBKR statements in a dedicated Google Drive folder on your p
 
 ---
 
+## Step 9 (Recommended for iPhone PWA): Seamless Zero-Tap Auto-Sync via Private Apps Script Bridge
+
+Standard Google Cloud OAuth in free **Testing** mode expires your consent every 7 days and expires short-lived tokens after 1 hour — and iPhone Home-Screen PWAs isolate Safari cookies, often showing a "Tap Sync with Google" banner on fresh opens. To sync **automatically with zero button taps** right after PIN or Face ID unlock (`$0/month`, staying 100% private in your own Google account):
+
+1. Open your Meridian Google Sheet → **Extensions → Apps Script**.
+2. In Meridian (**Sheets** tab → **1. Google Connection & Auth → Seamless Zero-Tap Sync**), tap **Copy Apps Script Code** (or copy [`scripts/meridian-apps-script-bridge.gs`](./scripts/meridian-apps-script-bridge.gs)), replace the starter code inside `Code.gs`, and save (**Ctrl/Cmd+S**).
+3. Tap **Generate Secret** in Meridian, tap **Copy Secret**, and in Apps Script open **Project Settings** (gear icon) → **Script properties → Add script property**:
+   - **Property:** `MERIDIAN_BRIDGE_SECRET` → **Value:** `<paste your 256-bit generated secret>`
+   - *(Optional read-only Drive folder lock)* **Property:** `MERIDIAN_ALLOWED_FOLDER_ID` → **Value:** `<your Google Drive statement folder ID>`
+4. Click **Deploy → New deployment → Type: Web app**:
+   - **Execute as:** `Me`
+   - **Who has access:** `Anyone` *(requests without your 256-bit `MERIDIAN_BRIDGE_SECRET` are rejected using constant-time comparison)*
+   - Approve the Google consent prompt for your own account and copy the `https://script.google.com/macros/s/.../exec` Web App URL.
+5. Paste the Web App URL and secret into Meridian's **Seamless Zero-Tap Sync** section and tap **Test & Enable Seamless Sync**.
+6. Keep a **6-digit PIN / Face ID** enabled in Card 5 (**OWASP Security & PIN Lock**). Meridian encrypts your bridge URL and 256-bit secret with **AES-256-GCM** using your PIN/Face ID vault (`meridian_bridge_vault_v1`) so every future unlock syncs **Google Sheets** and your linked **Drive Statement Folder** automatically without popups or expiry. *(If PIN lock is disabled, bridge credentials live strictly in RAM for the open tab only.)*
+
+---
+
 ## Troubleshooting & Quick Tips
 
 - **`origin_mismatch` error during Google sign-in:** Double-check **Authorized JavaScript origins** in Google Cloud Console. It must be `https://iazni-sg.github.io` with **no** trailing slash `/` and **no** `/meridian-budget-pwa/` subpath. Wait 1–2 minutes after saving changes in Google Cloud Console before retrying.

@@ -29,8 +29,28 @@ import {
 import {
   extractDriveFolderId,
   extractSpreadsheetId,
+  validateAppsScriptBridgeUrl,
+  validateBridgeSecret,
   validateClientId,
 } from '../security/validation';
+import {
+  clearStoredBridgeConfig,
+  clearStoredOAuthCache,
+  loadEncryptedBridgeConfig,
+  loadEncryptedOAuthCache,
+  saveEncryptedBridgeConfig,
+  saveEncryptedOAuthCache,
+} from '../security/vaultSecrets';
+import {
+  downloadDriveFileViaBridge,
+  ensureSchemaV2ViaBridge,
+  fetchWorkbookViaBridge,
+  listDriveStatementFilesViaBridge,
+  pingAppsScriptBridge,
+  repairWorkbookViaBridge,
+  syncWorkbookViaBridge,
+  verifyDriveFolderViaBridge,
+} from '../services/appsScriptBridge';
 import { exportAllTabsCsvBundle } from '../services/csvExport';
 import {
   createBlankTemplateData,
@@ -52,8 +72,10 @@ import {
 } from '../services/driveStatements';
 import {
   authorizeGoogleDriveReadOnly,
+  getTokenSessionSnapshot,
   getValidToken,
   hasDriveReadScope,
+  hydrateTokenSession,
   isSignedIn as checkGoogleSignedIn,
   signInWithGoogle,
   signOutGoogle as revokeGoogleSession,
@@ -74,6 +96,7 @@ import {
   syncOptionalNetWorthLogTab,
   syncOptionalPriceHistoryTab,
   syncOptionalSettingsTab,
+  type FetchedWorkbook,
 } from '../services/sheetsApi';
 import {
   detectStarterDemoItems,
@@ -101,6 +124,10 @@ import {
   type WorkbookTabName,
 } from '../services/sheetsSchema';
 import {
+  isDuplicateOfExisting,
+  normalizeMerchantStem,
+} from '../services/recurringDetector';
+import {
   createSnapshotRecord,
   exportWorkbookJson,
   loadSnapshots,
@@ -111,6 +138,7 @@ import {
 import type {
   AccountItem,
   AppDataState,
+  AppsScriptBridgeConfig,
   BankImportApplyInput,
   BankImportApplyResult,
   BudgetCategory,
@@ -127,9 +155,11 @@ import type {
   MonthlySummary,
   NavTab,
   NetWorthSummary,
+  ParsedBankRow,
   PinLockMeta,
   PortfolioSummary,
   RecurringItem,
+  RecurringReconciliationProposal,
   SheetHealthReport,
   SheetRecord,
   SnapshotRecord,
@@ -203,6 +233,9 @@ export interface FinanceContextValue {
   legacyPinNeedsUpgrade: boolean;
   clientId: string;
   signedIn: boolean;
+  bridgeConfig: AppsScriptBridgeConfig | null;
+  bridgeConnected: boolean;
+  bridgePersistedInVault: boolean;
   hasDriveScope: boolean;
   driveFolder: DriveStatementFolderConfig | null;
   driveScanItems: DriveScanItem[];
@@ -312,6 +345,8 @@ export interface FinanceContextValue {
   setClientId: (id: string) => boolean;
   signInGoogle: () => Promise<boolean>;
   signOutGoogle: () => void;
+  configureAppsScriptBridge: (webAppUrl: string, secret: string) => Promise<boolean>;
+  disconnectAppsScriptBridge: () => void;
   connectSheetByUrl: (urlInput: string) => Promise<boolean>;
   switchSavedSheet: (spreadsheetId: string) => Promise<boolean>;
   createFreshSheet: (
@@ -648,6 +683,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [dismissedLegacyUpgrade, setDismissedLegacyUpgrade] = useState<boolean>(false);
   const [dirtyTick, setDirtyTick] = useState<number>(0);
   const [signedIn, setSignedIn] = useState<boolean>(() => checkGoogleSignedIn());
+  const [bridgeConfig, setBridgeConfig] = useState<AppsScriptBridgeConfig | null>(
+    null,
+  );
   const [hasDriveScope, setHasDriveScope] = useState<boolean>(() =>
     hasDriveReadScope(),
   );
@@ -681,6 +719,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // Active PIN stays strictly in memory while unlocked; never persisted
   const activePinRef = useRef<string | null>(null);
+  const bridgeConfigRef = useRef<AppsScriptBridgeConfig | null>(null);
+  const bridgeAutoSyncAttemptedRef = useRef<boolean>(false);
+  const oauthCacheRestoredRef = useRef<boolean>(false);
   const doctorRawTabsRef = useRef<DoctorRawTabsContext | null>(null);
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   const dirtyCounterRef = useRef<number>(0);
@@ -690,6 +731,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const syncInFlightRef = useRef<boolean>(false);
   const silentReconnectAttemptedRef = useRef<boolean>(false);
   const performBackgroundPushRef = useRef<() => void>(() => {});
+  const setBridgeConfigSync = useCallback((cfg: AppsScriptBridgeConfig | null) => {
+    bridgeConfigRef.current = cfg;
+    setBridgeConfig(cfg);
+  }, []);
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
   );
@@ -860,6 +905,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return;
       }
       activePinRef.current = null;
+      setBridgeConfigSync(null);
+      bridgeAutoSyncAttemptedRef.current = false;
+      oauthCacheRestoredRef.current = false;
       setLockReason(reason);
       setLocked(true);
       setData(createBlankTemplateData());
@@ -869,7 +917,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         message: 'Vault locked',
       }));
     },
-    [pinMeta.enabled, pushToast],
+    [pinMeta.enabled, pushToast, setBridgeConfigSync],
   );
 
   const lockNow = useCallback(() => {
@@ -1311,25 +1359,36 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
       let syncedToSheets = false;
       const shouldAutoSync = input.autoSyncToSheets ?? autoSyncOnImport;
+      const bridge = bridgeConfigRef.current;
       const token = getValidToken();
-      if (shouldAutoSync && mode === 'live' && activeSheet && token) {
+      if (shouldAutoSync && mode === 'live' && (bridge || (activeSheet && token))) {
         setIsSyncing(true);
         try {
-          const syncRes = await syncAllInputTabs(
-            activeSheet.spreadsheetId,
-            token,
-            nextData,
-          );
+          const syncRes = bridge
+            ? await syncWorkbookViaBridge(bridge, nextData, {
+                includePriceHistory: true,
+              })
+            : await syncAllInputTabs(
+                activeSheet!.spreadsheetId,
+                token!,
+                nextData,
+              );
           syncedToSheets = true;
           dirtyCounterRef.current = 0;
           lastPullMsRef.current = Date.now();
-          const updatedSheet: SheetRecord = {
-            ...activeSheet,
-            lastSyncedAt: syncRes.lastSyncedAt,
-            tabCount: ALL_WORKBOOK_TABS.length,
-          };
-          setActiveSheet(updatedSheet);
-          setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+          if (activeSheet || syncRes.spreadsheetId) {
+            const updatedSheet: SheetRecord = {
+              spreadsheetId: activeSheet?.spreadsheetId ?? syncRes.spreadsheetId,
+              title: activeSheet?.title ?? 'Meridian Workbook',
+              url:
+                activeSheet?.url ??
+                `https://docs.google.com/spreadsheets/d/${syncRes.spreadsheetId}/edit`,
+              lastSyncedAt: syncRes.lastSyncedAt,
+              tabCount: ALL_WORKBOOK_TABS.length,
+            };
+            setActiveSheet(updatedSheet);
+            setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+          }
           setSyncStatus({
             phase: 'synced',
             lastSyncedAt: syncRes.lastSyncedAt,
@@ -1404,9 +1463,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setSnapshots(nextSnapshots);
       await persistSnapshotList(nextSnapshots);
 
+      const reconciliationByRowId = new Map<
+        string,
+        RecurringReconciliationProposal
+      >();
+      for (const prop of input.recurringReconciliations ?? []) {
+        if (!prop.include) continue;
+        reconciliationByRowId.set(prop.matchedRowTempId, prop);
+      }
+
+      const nextExistingTxns = data.transactions.slice();
       const existingRefs = new Set<string>();
       const existingContentKeys = new Set<string>();
-      for (const t of data.transactions) {
+      for (const t of nextExistingTxns) {
         if (t.externalRef && t.externalRef.trim()) {
           existingRefs.add(t.externalRef.trim().toLowerCase());
         }
@@ -1418,10 +1487,52 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
       const addedTxns: Transaction[] = [];
       let skippedInCommit = 0;
+      let mergedOverlapCount = 0;
+      const mergedTxnIds = new Set<string>();
+      const appliedReconciliations: Array<{
+        proposal: RecurringReconciliationProposal;
+        row: ParsedBankRow;
+      }> = [];
 
       for (const row of input.rowsToAdd) {
         if (!row.included) continue;
         const refKey = row.externalRef.trim().toLowerCase();
+        const reconciliation = reconciliationByRowId.get(row.tempId);
+
+        if (
+          reconciliation?.overlappingTxnId &&
+          !mergedTxnIds.has(reconciliation.overlappingTxnId)
+        ) {
+          const targetIdx = nextExistingTxns.findIndex(
+            (t) => t.id === reconciliation.overlappingTxnId,
+          );
+          if (targetIdx >= 0) {
+            const existingTxn = nextExistingTxns[targetIdx];
+            const nextNote = row.foreignCurrencyNote
+              ? `${row.description} (${row.foreignCurrencyNote})`
+              : row.description;
+            nextExistingTxns[targetIdx] = {
+              ...existingTxn,
+              date: row.date,
+              type: row.type,
+              category: row.category,
+              ...(row.subcategory ? { subcategory: row.subcategory } : {}),
+              amountSgd: Number(row.amountSgd.toFixed(2)),
+              note: nextNote,
+              account: row.accountName,
+              importSource: row.importSource,
+              externalRef: row.externalRef,
+              entryStatus: row.entryStatus,
+              recurringId: reconciliation.recurringId,
+            };
+            mergedTxnIds.add(existingTxn.id);
+            mergedOverlapCount += 1;
+            if (refKey) existingRefs.add(refKey);
+            appliedReconciliations.push({ proposal: reconciliation, row });
+            continue;
+          }
+        }
+
         const normDesc = row.description
           .toLowerCase()
           .replace(/[^a-z0-9]/g, '')
@@ -1448,11 +1559,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           note: row.foreignCurrencyNote
             ? `${row.description} (${row.foreignCurrencyNote})`
             : row.description,
+          ...(reconciliation ? { recurringId: reconciliation.recurringId } : {}),
           account: row.accountName,
           importSource: row.importSource,
           externalRef: row.externalRef,
           entryStatus: row.entryStatus,
         });
+
+        if (reconciliation) {
+          appliedReconciliations.push({ proposal: reconciliation, row });
+        }
       }
 
       const transferCount = addedTxns.filter(
@@ -1465,8 +1581,102 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       );
       const skippedCount = Math.max(
         skippedInCommit,
-        totalStatementRows - addedTxns.length,
+        totalStatementRows - (addedTxns.length + mergedOverlapCount),
       );
+
+      let nextRecurring = data.recurring.slice();
+      let advancedRecurringCount = 0;
+
+      if (appliedReconciliations.length > 0) {
+        const bySchedule = new Map<
+          string,
+          Array<{ proposal: RecurringReconciliationProposal; row: ParsedBankRow }>
+        >();
+        for (const entry of appliedReconciliations) {
+          const arr = bySchedule.get(entry.proposal.recurringId);
+          if (arr) {
+            arr.push(entry);
+          } else {
+            bySchedule.set(entry.proposal.recurringId, [entry]);
+          }
+        }
+
+        nextRecurring = nextRecurring.map((item) => {
+          const entries = bySchedule.get(item.id);
+          if (!entries || entries.length === 0) return item;
+
+          entries.sort((a, b) => a.row.date.localeCompare(b.row.date));
+          let bestNextDue = item.nextDueDate;
+          let nextAmount = item.amountSgd;
+          let amountChanged = false;
+
+          for (const { proposal, row } of entries) {
+            if (
+              /^\d{4}-\d{2}-\d{2}$/.test(proposal.proposedNextDueDate) &&
+              (!/^\d{4}-\d{2}-\d{2}$/.test(bestNextDue) ||
+                proposal.proposedNextDueDate > bestNextDue)
+            ) {
+              bestNextDue = proposal.proposedNextDueDate;
+            }
+            if (proposal.updateScheduleAmount && row.amountSgd > 0) {
+              nextAmount = Number(row.amountSgd.toFixed(2));
+              amountChanged = true;
+            }
+          }
+
+          if (bestNextDue !== item.nextDueDate || amountChanged) {
+            advancedRecurringCount += 1;
+          }
+          return {
+            ...item,
+            nextDueDate: bestNextDue,
+            amountSgd: nextAmount,
+          };
+        });
+      }
+
+      let addedRecurringCount = 0;
+      for (const newSched of input.newRecurringSchedules ?? []) {
+        if (!newSched.include) continue;
+        const cleanName = newSched.name.trim();
+        if (
+          !cleanName ||
+          !Number.isFinite(newSched.amountSgd) ||
+          newSched.amountSgd <= 0
+        ) {
+          continue;
+        }
+        const stem = normalizeMerchantStem(cleanName);
+        if (
+          isDuplicateOfExisting(
+            {
+              name: cleanName,
+              stem,
+              category: newSched.category,
+              type: newSched.type,
+              amountSgd: newSched.amountSgd,
+            },
+            nextRecurring,
+          )
+        ) {
+          continue;
+        }
+        nextRecurring = [
+          ...nextRecurring,
+          {
+            id: makeId('rec'),
+            name: cleanName,
+            category: newSched.category,
+            type: newSched.type ?? 'Expense',
+            amountSgd: Number(newSched.amountSgd.toFixed(2)),
+            frequency: newSched.frequency,
+            nextDueDate: newSched.nextDueDate,
+            active: true,
+            note: 'Auto-detected from imported bank statement',
+          },
+        ];
+        addedRecurringCount += 1;
+      }
 
       let nextAccounts = data.accounts.slice();
       let editedAccountsCount = 0;
@@ -1517,19 +1727,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         institution: institutions || 'Bank Import',
         statementPeriod: periods || new Date().toISOString().slice(0, 7),
         addedCount: addedTxns.length,
-        editedCount: editedAccountsCount,
+        editedCount:
+          editedAccountsCount + mergedOverlapCount + advancedRecurringCount,
         removedCount: 0,
         snapshotId: snapRecord.id,
       };
 
-      const mergedTransactions = [...addedTxns, ...data.transactions].sort((a, b) =>
-        b.date.localeCompare(a.date),
+      const mergedTransactions = [...addedTxns, ...nextExistingTxns].sort(
+        (a, b) => b.date.localeCompare(a.date),
       );
 
       const nextData: AppDataState = withDailyCheckpoint({
         ...data,
         transactions: mergedTransactions,
         accounts: nextAccounts,
+        recurring: nextRecurring,
         importLogs: [logEntry, ...data.importLogs].slice(0, 100),
       });
 
@@ -1538,25 +1750,49 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setHealthReport(null);
       doctorRawTabsRef.current = null;
       markLocalEdit(
-        `Bank import: +${addedTxns.length} rows (${transferCount} transfers excluded)`,
+        `Bank import: +${addedTxns.length} rows (${mergedOverlapCount} overlaps merged, ${transferCount} transfers excluded)`,
       );
 
       let syncedToSheets = false;
       const shouldAutoSync = input.autoSyncToSheets ?? autoSyncOnImport;
+      const bridge = bridgeConfigRef.current;
       const token = getValidToken();
-      if (shouldAutoSync && mode === 'live' && activeSheet && token) {
+      if (
+        shouldAutoSync &&
+        mode === 'live' &&
+        (bridge || (activeSheet && token))
+      ) {
         setIsSyncing(true);
         try {
-          const syncRes = await syncAllInputTabs(
-            activeSheet.spreadsheetId,
-            token,
-            nextData,
-          );
+          const syncRes = bridge
+            ? await syncWorkbookViaBridge(bridge, nextData, {
+                settings: {
+                  layout_config: serializeLayoutConfig(userLayoutConfig),
+                  theme_mode: themeMode,
+                  density_mode: densityMode,
+                  drive_statement_folder: serializeDriveFolderConfig(driveFolder),
+                },
+                includePriceHistory: true,
+              })
+            : await syncAllInputTabs(
+                activeSheet!.spreadsheetId,
+                token!,
+                nextData,
+              );
           syncedToSheets = true;
           dirtyCounterRef.current = 0;
           lastPullMsRef.current = Date.now();
+          const resolvedId = activeSheet?.spreadsheetId ?? syncRes.spreadsheetId;
           const updatedSheet: SheetRecord = {
-            ...activeSheet,
+            spreadsheetId: resolvedId,
+            title:
+              activeSheet?.title ??
+              bridge?.spreadsheetTitle ??
+              'Meridian Workbook',
+            url:
+              activeSheet?.url ??
+              bridge?.spreadsheetUrl ??
+              `https://docs.google.com/spreadsheets/d/${resolvedId}/edit`,
             lastSyncedAt: syncRes.lastSyncedAt,
             tabCount: ALL_WORKBOOK_TABS.length,
           };
@@ -1580,6 +1816,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
 
       const msgParts = [`+${addedTxns.length} added`];
+      if (mergedOverlapCount > 0) {
+        msgParts.push(`${mergedOverlapCount} overlap(s) merged`);
+      }
+      if (advancedRecurringCount > 0) {
+        msgParts.push(`${advancedRecurringCount} recurring synced`);
+      }
+      if (addedRecurringCount > 0) {
+        msgParts.push(`+${addedRecurringCount} new recurring`);
+      }
       if (editedAccountsCount > 0) {
         msgParts.push(`${editedAccountsCount} account(s) updated`);
       }
@@ -1596,6 +1841,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         editedAccountsCount,
         skippedCount,
         transferCount,
+        mergedOverlapCount,
+        advancedRecurringCount,
+        addedRecurringCount,
         snapshotId: snapRecord.id,
         syncedToSheets,
       };
@@ -1606,6 +1854,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       mode,
       data,
       snapshots,
+      userLayoutConfig,
+      themeMode,
+      densityMode,
+      driveFolder,
       persistSnapshotList,
       withDailyCheckpoint,
       maybePromptTemplateCleanup,
@@ -1633,8 +1885,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         mode === 'demo' ? 'Demo Statements Folder' : `Drive Folder (${folderId.slice(0, 6)}…)`;
       let folderUrl = buildDriveFolderUrl(folderId);
 
+      const bridge = bridgeConfigRef.current;
       const token = getValidToken();
-      if (mode === 'live' && token && hasDriveReadScope()) {
+      if (mode === 'live' && bridge) {
+        try {
+          const verified = await verifyDriveFolderViaBridge(bridge, folderId);
+          folderName = verified.folderName;
+          folderUrl = verified.folderUrl;
+        } catch (err) {
+          pushToast(
+            'error',
+            err instanceof Error
+              ? err.message
+              : 'Unable to verify Google Drive folder via bridge.',
+          );
+          return false;
+        }
+      } else if (mode === 'live' && token && hasDriveReadScope()) {
         try {
           const verified = await verifyDriveFolder(folderId, token);
           folderName = verified.folderName;
@@ -1710,6 +1977,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setSignedIn(true);
       setHasDriveScope(true);
       setNeedsGoogleReconnect(false);
+      if (pinMeta.enabled && activePinRef.current) {
+        await saveEncryptedOAuthCache(
+          getTokenSessionSnapshot(),
+          activePinRef.current,
+        );
+      }
       if (driveFolder) {
         try {
           const verified = await verifyDriveFolder(driveFolder.folderId, token);
@@ -1737,7 +2010,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       );
       return false;
     }
-  }, [clientId, driveFolder, pushToast]);
+  }, [clientId, driveFolder, pinMeta.enabled, pushToast]);
 
   const scanDriveFolder = useCallback(
     async (options?: { silent?: boolean }): Promise<DriveScanItem[]> => {
@@ -1785,23 +2058,45 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           return items;
         }
 
-        let token = getValidToken();
-        if (!token || !hasDriveReadScope()) {
-          if (options?.silent) {
-            return [];
-          }
-          const ok = await authorizeDriveReadOnlyAction();
-          if (!ok) return [];
-          token = getValidToken();
-          if (!token) return [];
-        }
+        const bridge = bridgeConfigRef.current;
+        let verified: { folderId: string; folderName: string; folderUrl: string };
+        let files: DriveStatementFile[];
 
-        const verified = await verifyDriveFolder(driveFolder.folderId, token);
-        const files = await listDriveStatementFiles(verified.folderId, token, {
-          includeSubfolders: driveFolder.includeSubfolders,
-          maxDepth: 2,
-          maxFiles: 100,
-        });
+        if (bridge) {
+          const listed = await listDriveStatementFilesViaBridge(
+            bridge,
+            driveFolder.folderId,
+            {
+              includeSubfolders: driveFolder.includeSubfolders,
+              maxDepth: 2,
+              maxFiles: 100,
+            },
+          );
+          verified = {
+            folderId: listed.folderId,
+            folderName: listed.folderName,
+            folderUrl: listed.folderUrl,
+          };
+          files = listed.files;
+        } else {
+          let token = getValidToken();
+          if (!token || !hasDriveReadScope()) {
+            if (options?.silent) {
+              return [];
+            }
+            const ok = await authorizeDriveReadOnlyAction();
+            if (!ok) return [];
+            token = getValidToken();
+            if (!token) return [];
+          }
+
+          verified = await verifyDriveFolder(driveFolder.folderId, token);
+          files = await listDriveStatementFiles(verified.folderId, token, {
+            includeSubfolders: driveFolder.includeSubfolders,
+            maxDepth: 2,
+            maxFiles: 100,
+          });
+        }
 
         const items: DriveScanItem[] = files.map((file) => ({
           file,
@@ -1897,8 +2192,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const ibkrDriveFiles: DriveStatementFile[] = [];
       const demoBundle = createDemoDriveScanBundle();
 
+      const bridge = bridgeConfigRef.current;
       let token: string | null = null;
-      const needsLiveToken = items.some((item) => !item.isDemo);
+      const needsLiveToken = !bridge && items.some((item) => !item.isDemo);
       if (needsLiveToken) {
         token = getValidToken();
         if (!token || !hasDriveReadScope()) {
@@ -1918,6 +2214,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const match = demoBundle.find((d) => d.file.id === item.file.id);
           if (!match) continue;
           browserFile = match.buildBrowserFile();
+        } else if (bridge) {
+          if (!driveFolder?.folderId) {
+            throw new Error('Link a Google Drive statement folder first.');
+          }
+          browserFile = await downloadDriveFileViaBridge(
+            bridge,
+            driveFolder.folderId,
+            item.file,
+          );
         } else {
           if (!token) {
             throw new Error('Google Drive session expired. Please sign in again.');
@@ -1942,7 +2247,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
       return { bankFiles, bankDriveFiles, ibkrFiles, ibkrDriveFiles };
     },
-    [authorizeDriveReadOnlyAction],
+    [authorizeDriveReadOnlyAction, driveFolder],
   );
 
   const dismissDriveBanner = useCallback(() => {
@@ -2091,18 +2396,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [activeSheet?.title, data, pushToast]);
 
   const syncPriceHistoryToSheet = useCallback(async (): Promise<boolean> => {
+    const bridge = bridgeConfigRef.current;
     const token = getValidToken();
-    if (mode !== 'live' || !activeSheet || !token) {
+    if (mode !== 'live' || (!bridge && (!activeSheet || !token))) {
       pushToast('info', 'Connect a Google Sheet (not Demo Mode) to sync price history.');
       return false;
     }
     try {
-      await syncOptionalPriceHistoryTab(
-        activeSheet.spreadsheetId,
-        token,
-        data.holdingsMeta.map((h) => h.exchangeTicker),
-        data.priceHistory,
-      );
+      if (bridge) {
+        await syncWorkbookViaBridge(bridge, data, { includePriceHistory: true });
+      } else {
+        await syncOptionalPriceHistoryTab(
+          activeSheet!.spreadsheetId,
+          token!,
+          data.holdingsMeta.map((h) => h.exchangeTicker),
+          data.priceHistory,
+        );
+      }
       pushToast(
         'success',
         'Price_History GOOGLEFINANCE formulas synced. Tap Refresh in a few seconds once Google Sheets finishes evaluating quotes.',
@@ -2112,7 +2422,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       pushToast('error', err instanceof Error ? err.message : 'Price history sync failed.');
       return false;
     }
-  }, [mode, activeSheet, data.holdingsMeta, data.priceHistory, pushToast]);
+  }, [mode, activeSheet, data, pushToast]);
 
   const backfillPriceHistoryWithApi = useCallback(
     async (
@@ -2231,52 +2541,52 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const loadLiveSheetIntoState = useCallback(
-    async (spreadsheetId: string, token: string): Promise<boolean> => {
-      setIsSyncing(true);
-      setSyncStatus((prev) => ({
-        ...prev,
-        phase: 'syncing',
-        message: 'Fetching workbook from Google Sheets…',
-      }));
-      try {
-        const workbook = await fetchWorkbook(spreadsheetId, token);
-        doctorRawTabsRef.current = {
-          rawTabs: workbook.rawTabs,
-          tabTitles: workbook.tabTitles,
-          simulated: false,
-        };
-        const report = diagnoseWorkbook(workbook.rawTabs, workbook.tabTitles);
-        setHealthReport(report);
+  const applyFetchedWorkbook = useCallback(
+    (
+      workbook: FetchedWorkbook,
+      options?: { viaBridge?: boolean; silent?: boolean },
+    ) => {
+      doctorRawTabsRef.current = {
+        rawTabs: workbook.rawTabs,
+        tabTitles: workbook.tabTitles,
+        simulated: false,
+      };
+      const report = diagnoseWorkbook(workbook.rawTabs, workbook.tabTitles);
+      setHealthReport(report);
 
-        const nowIso = new Date().toISOString();
-        const record: SheetRecord = {
-          spreadsheetId: workbook.spreadsheetId,
-          title: workbook.title,
-          url: workbook.url,
-          lastSyncedAt: nowIso,
-          tabCount: workbook.tabTitles.length,
-        };
+      const nowIso = new Date().toISOString();
+      const record: SheetRecord = {
+        spreadsheetId: workbook.spreadsheetId,
+        title: workbook.title,
+        url: workbook.url,
+        lastSyncedAt: nowIso,
+        tabCount: workbook.tabTitles.length,
+      };
 
-        setActiveSheet(record);
-        setSavedSheets((prev) => upsertSheetRecord(prev, record));
-        const loadedNormalized = withDailyCheckpoint(
-          normalizeLoadedAppData(workbook.data),
-        );
-        setData(loadedNormalized);
-        setActiveMonthState(deriveInitialActiveMonth(loadedNormalized));
-        applyRemoteSettings(workbook.data.settings);
-        dirtyCounterRef.current = 0;
-        lastPullMsRef.current = Date.now();
-        setMode('live');
+      setActiveSheet(record);
+      setSavedSheets((prev) => upsertSheetRecord(prev, record));
+      const loadedNormalized = withDailyCheckpoint(
+        normalizeLoadedAppData(workbook.data),
+      );
+      setData(loadedNormalized);
+      setActiveMonthState(deriveInitialActiveMonth(loadedNormalized));
+      applyRemoteSettings(workbook.data.settings);
+      dirtyCounterRef.current = 0;
+      lastPullMsRef.current = Date.now();
+      setMode('live');
+      if (!options?.viaBridge) {
         setSignedIn(true);
-        setNeedsGoogleReconnect(false);
-        setSyncStatus({
-          phase: 'synced',
-          lastSyncedAt: nowIso,
-          message: `Synced "${workbook.title}"`,
-        });
+      }
+      setNeedsGoogleReconnect(false);
+      setSyncStatus({
+        phase: 'synced',
+        lastSyncedAt: nowIso,
+        message: options?.viaBridge
+          ? `Auto-synced "${workbook.title}" via Seamless Bridge`
+          : `Synced "${workbook.title}"`,
+      });
 
+      if (!options?.silent) {
         if (report.status !== 'healthy') {
           pushToast(
             'warning',
@@ -2285,6 +2595,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         } else {
           pushToast('success', `Connected to "${workbook.title}".`);
         }
+      }
+    },
+    [applyRemoteSettings, pushToast, withDailyCheckpoint],
+  );
+
+  const loadLiveSheetIntoState = useCallback(
+    async (
+      spreadsheetId: string,
+      token: string,
+      options?: { silent?: boolean },
+    ): Promise<boolean> => {
+      setIsSyncing(true);
+      setSyncStatus((prev) => ({
+        ...prev,
+        phase: 'syncing',
+        message: 'Fetching workbook from Google Sheets…',
+      }));
+      try {
+        const workbook = await fetchWorkbook(spreadsheetId, token);
+        applyFetchedWorkbook(workbook, { silent: options?.silent });
         return true;
       } catch (err) {
         const msg =
@@ -2296,14 +2626,117 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           phase: 'error',
           message: msg,
         }));
+        if (!options?.silent) {
+          pushToast('error', msg);
+        }
+        return false;
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [applyFetchedWorkbook, pushToast],
+  );
+
+  const configureAppsScriptBridge = useCallback(
+    async (webAppUrl: string, secret: string): Promise<boolean> => {
+      const cleanUrl = validateAppsScriptBridgeUrl(webAppUrl);
+      if (!cleanUrl) {
+        pushToast(
+          'error',
+          'Enter a valid https://script.google.com/macros/s/.../exec Web App URL.',
+        );
+        return false;
+      }
+      const cleanSecret = secret.trim();
+      if (!validateBridgeSecret(cleanSecret)) {
+        pushToast(
+          'error',
+          'Bridge secret must be 32–256 non-whitespace characters (tap Generate Secret).',
+        );
+        return false;
+      }
+
+      setIsSyncing(true);
+      setSyncStatus((prev) => ({
+        ...prev,
+        phase: 'syncing',
+        message: 'Testing Apps Script Sync Bridge…',
+      }));
+      try {
+        const ping = await pingAppsScriptBridge(cleanUrl, cleanSecret);
+        const nextCfg: AppsScriptBridgeConfig = {
+          webAppUrl: cleanUrl,
+          secret: cleanSecret,
+          spreadsheetId: ping.spreadsheetId,
+          spreadsheetTitle: ping.title,
+          spreadsheetUrl: ping.url,
+          lastVerifiedAt: new Date().toISOString(),
+          driveReady: Boolean(ping.driveReady),
+          allowedFolderLocked: Boolean(ping.allowedFolderLocked),
+        };
+
+        if (pinMeta.enabled && activePinRef.current) {
+          await saveEncryptedBridgeConfig(nextCfg, activePinRef.current);
+        }
+
+        setBridgeConfigSync(nextCfg);
+        bridgeAutoSyncAttemptedRef.current = true;
+        setNeedsGoogleReconnect(false);
+
+        const workbook = await fetchWorkbookViaBridge(nextCfg);
+        applyFetchedWorkbook(workbook, { viaBridge: true, silent: true });
+
+        pushToast(
+          'success',
+          pinMeta.enabled && activePinRef.current
+            ? `Seamless Bridge enabled for "${workbook.title}" (AES-256-GCM encrypted).`
+            : `Seamless Bridge connected for "${workbook.title}" (session only — enable 6-digit PIN Lock to persist across reloads).`,
+        );
+        return true;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Unable to verify Google Apps Script Sync Bridge.';
+        setSyncStatus((prev) => ({
+          ...prev,
+          phase: 'error',
+          message: msg,
+        }));
         pushToast('error', msg);
         return false;
       } finally {
         setIsSyncing(false);
       }
     },
-    [applyRemoteSettings, pushToast, withDailyCheckpoint],
+    [
+      applyFetchedWorkbook,
+      pinMeta.enabled,
+      pushToast,
+      setBridgeConfigSync,
+    ],
   );
+
+  const disconnectAppsScriptBridge = useCallback(() => {
+    clearStoredBridgeConfig();
+    setBridgeConfigSync(null);
+    bridgeAutoSyncAttemptedRef.current = false;
+    const hasOAuth = getValidToken() !== null;
+    if (!hasOAuth) {
+      setMode('demo');
+      setSyncStatus((prev) => ({
+        phase: 'idle',
+        lastSyncedAt: prev.lastSyncedAt,
+        message: 'Bridge disconnected — running in Demo Mode',
+      }));
+    } else {
+      setSyncStatus((prev) => ({
+        ...prev,
+        message: 'Bridge disconnected — using active Google OAuth session',
+      }));
+    }
+    pushToast('info', 'Disconnected Google Apps Script Sync Bridge.');
+  }, [pushToast, setBridgeConfigSync]);
 
   const signInGoogle = useCallback(async (): Promise<boolean> => {
     const trimmed = clientId.trim();
@@ -2319,6 +2752,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setSignedIn(true);
       setHasDriveScope(hasDriveReadScope());
       setNeedsGoogleReconnect(false);
+      if (pinMeta.enabled && activePinRef.current) {
+        await saveEncryptedOAuthCache(
+          getTokenSessionSnapshot(),
+          activePinRef.current,
+        );
+      }
       if (activeSheet) {
         await loadLiveSheetIntoState(activeSheet.spreadsheetId, token);
       } else {
@@ -2331,19 +2770,31 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       pushToast('error', msg);
       return false;
     }
-  }, [clientId, activeSheet, loadLiveSheetIntoState, pushToast]);
+  }, [
+    clientId,
+    activeSheet,
+    loadLiveSheetIntoState,
+    pinMeta.enabled,
+    pushToast,
+  ]);
 
   const signOutGoogle = useCallback(() => {
     revokeGoogleSession();
+    clearStoredOAuthCache();
+    oauthCacheRestoredRef.current = false;
     setSignedIn(false);
     setHasDriveScope(false);
-    setMode('demo');
-    setSyncStatus((prev) => ({
-      phase: 'idle',
-      lastSyncedAt: prev.lastSyncedAt,
-      message: 'Signed out — running in Demo Mode',
-    }));
-    pushToast('info', 'Signed out of Google. Switched to Demo Mode.');
+    if (!bridgeConfigRef.current) {
+      setMode('demo');
+      setSyncStatus((prev) => ({
+        phase: 'idle',
+        lastSyncedAt: prev.lastSyncedAt,
+        message: 'Signed out — running in Demo Mode',
+      }));
+      pushToast('info', 'Signed out of Google. Switched to Demo Mode.');
+    } else {
+      pushToast('info', 'Signed out of OAuth; Seamless Bridge remains active.');
+    }
   }, [pushToast]);
 
   const connectSheetByUrl = useCallback(
@@ -2503,6 +2954,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [pushToast],
   );
 
+  const latestDataRef = useRef<AppDataState>(data);
+  useEffect(() => {
+    latestDataRef.current = data;
+  }, [data]);
+
   const buildSettingsPayload = useCallback((): Record<string, string> => {
     return {
       layout_config: serializeLayoutConfig(userLayoutConfig),
@@ -2512,59 +2968,82 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     };
   }, [userLayoutConfig, themeMode, densityMode, driveFolder]);
 
+  const latestSettingsRef = useRef<() => Record<string, string>>(buildSettingsPayload);
+  useEffect(() => {
+    latestSettingsRef.current = buildSettingsPayload;
+  }, [buildSettingsPayload]);
+
   const syncNow = useCallback(async (): Promise<boolean> => {
+    const bridge = bridgeConfigRef.current;
     const token = getValidToken();
-    if (mode === 'live' && activeSheet && token) {
+    if (mode === 'live' && (bridge || (activeSheet && token))) {
       setIsSyncing(true);
       setSyncStatus((prev) => ({
         ...prev,
         phase: 'syncing',
-        message: `Syncing "${activeSheet.title}"…`,
+        message: `Syncing "${activeSheet?.title ?? bridge?.spreadsheetTitle ?? 'Meridian Workbook'}"…`,
       }));
       try {
-        const res = await syncAllInputTabs(
-          activeSheet.spreadsheetId,
-          token,
-          data,
-        );
-        try {
-          await syncOptionalSettingsTab(
-            activeSheet.spreadsheetId,
-            token,
-            buildSettingsPayload(),
-          );
-          if (data.netWorthLog && data.netWorthLog.length > 0) {
-            await syncOptionalNetWorthLogTab(
-              activeSheet.spreadsheetId,
-              token,
-              data.netWorthLog,
+        const res = bridge
+          ? await syncWorkbookViaBridge(bridge, data, {
+              settings: buildSettingsPayload(),
+              includePriceHistory: true,
+            })
+          : await syncAllInputTabs(
+              activeSheet!.spreadsheetId,
+              token!,
+              data,
             );
-          }
-          if (data.holdingsMeta.length > 0) {
-            await syncOptionalPriceHistoryTab(
-              activeSheet.spreadsheetId,
-              token,
-              data.holdingsMeta.map((h) => h.exchangeTicker),
-              data.priceHistory,
+        if (!bridge) {
+          try {
+            await syncOptionalSettingsTab(
+              activeSheet!.spreadsheetId,
+              token!,
+              buildSettingsPayload(),
             );
+            if (data.netWorthLog && data.netWorthLog.length > 0) {
+              await syncOptionalNetWorthLogTab(
+                activeSheet!.spreadsheetId,
+                token!,
+                data.netWorthLog,
+              );
+            }
+            if (data.holdingsMeta.length > 0) {
+              await syncOptionalPriceHistoryTab(
+                activeSheet!.spreadsheetId,
+                token!,
+                data.holdingsMeta.map((h) => h.exchangeTicker),
+                data.priceHistory,
+              );
+            }
+          } catch {
+            // Optional v3 Settings / NetWorth_Log sync should not block core ledger sync
           }
-        } catch {
-          // Optional v3 Settings / NetWorth_Log sync should not block core ledger sync
         }
         dirtyCounterRef.current = 0;
         lastPullMsRef.current = Date.now();
-        const updatedSheet: SheetRecord = {
-          ...activeSheet,
-          lastSyncedAt: res.lastSyncedAt,
-        };
-        setActiveSheet(updatedSheet);
-        setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        const resolvedId = activeSheet?.spreadsheetId ?? res.spreadsheetId;
+        const resolvedTitle =
+          activeSheet?.title ?? bridge?.spreadsheetTitle ?? 'Meridian Workbook';
+        if (resolvedId) {
+          const updatedSheet: SheetRecord = {
+            spreadsheetId: resolvedId,
+            title: resolvedTitle,
+            url:
+              activeSheet?.url ??
+              `https://docs.google.com/spreadsheets/d/${resolvedId}/edit`,
+            lastSyncedAt: res.lastSyncedAt,
+            tabCount: activeSheet?.tabCount ?? ALL_WORKBOOK_TABS.length,
+          };
+          setActiveSheet(updatedSheet);
+          setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        }
         setSyncStatus({
           phase: 'synced',
           lastSyncedAt: res.lastSyncedAt,
           message: `Synced at ${new Date(res.lastSyncedAt).toLocaleTimeString()}`,
         });
-        pushToast('success', `Synced "${activeSheet.title}" to Google Sheets.`);
+        pushToast('success', `Synced "${resolvedTitle}" to Google Sheets.`);
         return true;
       } catch (err) {
         const msg =
@@ -2595,29 +3074,39 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [mode, activeSheet, data, buildSettingsPayload, pushToast]);
 
   const performBackgroundPush = useCallback(async (): Promise<void> => {
+    const bridge = bridgeConfigRef.current;
     if (
       locked ||
       mode !== 'live' ||
-      !activeSheet ||
+      (!bridge && !activeSheet) ||
       dirtyCounterRef.current <= 0 ||
       syncInFlightRef.current
     ) {
       return;
     }
 
-    let token = getValidToken();
-    if (!token && clientId.trim()) {
-      token = await trySilentGoogleSignIn(clientId, 3500);
-      if (token) {
-        setSignedIn(true);
-        setNeedsGoogleReconnect(false);
+    let token: string | null = null;
+    if (!bridge) {
+      token = getValidToken();
+      if (!token && clientId.trim()) {
+        token = await trySilentGoogleSignIn(clientId, 3500);
+        if (token) {
+          setSignedIn(true);
+          setNeedsGoogleReconnect(false);
+          if (pinMeta.enabled && activePinRef.current) {
+            void saveEncryptedOAuthCache(
+              getTokenSessionSnapshot(),
+              activePinRef.current,
+            );
+          }
+        }
       }
-    }
 
-    if (!token) {
-      setSignedIn(false);
-      setNeedsGoogleReconnect(true);
-      return;
+      if (!token) {
+        setSignedIn(false);
+        setNeedsGoogleReconnect(true);
+        return;
+      }
     }
 
     syncInFlightRef.current = true;
@@ -2628,44 +3117,60 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       message: 'Auto-syncing changes…',
     }));
     try {
-      const res = await syncAllInputTabs(
-        activeSheet.spreadsheetId,
-        token,
-        data,
-      );
-      try {
-        await syncOptionalSettingsTab(
-          activeSheet.spreadsheetId,
-          token,
-          buildSettingsPayload(),
-        );
-        if (data.netWorthLog && data.netWorthLog.length > 0) {
-          await syncOptionalNetWorthLogTab(
+      const res = bridge
+        ? await syncWorkbookViaBridge(bridge, data, {
+            settings: buildSettingsPayload(),
+            includePriceHistory: true,
+          })
+        : await syncAllInputTabs(
+            activeSheet!.spreadsheetId,
+            token!,
+            data,
+          );
+      if (!bridge && activeSheet && token) {
+        try {
+          await syncOptionalSettingsTab(
             activeSheet.spreadsheetId,
             token,
-            data.netWorthLog,
+            buildSettingsPayload(),
           );
+          if (data.netWorthLog && data.netWorthLog.length > 0) {
+            await syncOptionalNetWorthLogTab(
+              activeSheet.spreadsheetId,
+              token,
+              data.netWorthLog,
+            );
+          }
+          if (data.holdingsMeta.length > 0) {
+            await syncOptionalPriceHistoryTab(
+              activeSheet.spreadsheetId,
+              token,
+              data.holdingsMeta.map((h) => h.exchangeTicker),
+              data.priceHistory,
+            );
+          }
+        } catch {
+          // Non-fatal optional v3 Settings / NetWorth_Log write failure
         }
-        if (data.holdingsMeta.length > 0) {
-          await syncOptionalPriceHistoryTab(
-            activeSheet.spreadsheetId,
-            token,
-            data.holdingsMeta.map((h) => h.exchangeTicker),
-            data.priceHistory,
-          );
-        }
-      } catch {
-        // Non-fatal optional v3 Settings / NetWorth_Log write failure
       }
       if (dirtyCounterRef.current <= snapshotDirtyCount) {
         dirtyCounterRef.current = 0;
       }
-      const updatedSheet: SheetRecord = {
-        ...activeSheet,
-        lastSyncedAt: res.lastSyncedAt,
-      };
-      setActiveSheet(updatedSheet);
-      setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+      const resolvedId = activeSheet?.spreadsheetId ?? res.spreadsheetId;
+      if (resolvedId) {
+        const updatedSheet: SheetRecord = {
+          spreadsheetId: resolvedId,
+          title:
+            activeSheet?.title ?? bridge?.spreadsheetTitle ?? 'Meridian Workbook',
+          url:
+            activeSheet?.url ??
+            `https://docs.google.com/spreadsheets/d/${resolvedId}/edit`,
+          lastSyncedAt: res.lastSyncedAt,
+          tabCount: activeSheet?.tabCount ?? ALL_WORKBOOK_TABS.length,
+        };
+        setActiveSheet(updatedSheet);
+        setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+      }
       setSyncStatus({
         phase: 'synced',
         lastSyncedAt: res.lastSyncedAt,
@@ -2682,7 +3187,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     } finally {
       syncInFlightRef.current = false;
     }
-  }, [locked, mode, activeSheet, clientId, data, buildSettingsPayload]);
+  }, [
+    locked,
+    mode,
+    activeSheet,
+    clientId,
+    pinMeta.enabled,
+    data,
+    buildSettingsPayload,
+  ]);
 
   useEffect(() => {
     performBackgroundPushRef.current = () => {
@@ -2692,14 +3205,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   // Debounced auto-push 3s after edits while in live connected mode
   useEffect(() => {
-    if (dirtyTick === 0 || locked || mode !== 'live' || !activeSheet) {
+    if (
+      dirtyTick === 0 ||
+      locked ||
+      mode !== 'live' ||
+      (!activeSheet && !bridgeConfig)
+    ) {
       return;
     }
     const timer = setTimeout(() => {
       void performBackgroundPush();
     }, 3000);
     return () => clearTimeout(timer);
-  }, [dirtyTick, locked, mode, activeSheet, performBackgroundPush]);
+  }, [dirtyTick, locked, mode, activeSheet, bridgeConfig, performBackgroundPush]);
 
   // Flush dirty edits on background/pagehide & throttled silent pull on resume (every 5 min)
   useEffect(() => {
@@ -2712,17 +3230,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         void performBackgroundPush();
         return;
       }
+      const bridge = bridgeConfigRef.current;
       if (
         document.visibilityState === 'visible' &&
         !locked &&
         mode === 'live' &&
-        activeSheet &&
+        (bridge || activeSheet) &&
         dirtyCounterRef.current === 0 &&
         !syncInFlightRef.current &&
         Date.now() - lastPullMsRef.current > 5 * 60_000
       ) {
+        if (bridge) {
+          lastPullMsRef.current = Date.now();
+          void fetchWorkbookViaBridge(bridge)
+            .then((wb) => {
+              if (dirtyCounterRef.current === 0) {
+                doctorRawTabsRef.current = {
+                  rawTabs: wb.rawTabs,
+                  tabTitles: wb.tabTitles,
+                  simulated: false,
+                };
+                setHealthReport(diagnoseWorkbook(wb.rawTabs, wb.tabTitles));
+                setData(normalizeLoadedAppData(wb.data));
+                applyRemoteSettings(wb.data.settings);
+                setSyncStatus({
+                  phase: 'synced',
+                  lastSyncedAt: new Date().toISOString(),
+                  message: `Synced "${wb.title}" via Seamless Bridge`,
+                });
+              }
+            })
+            .catch(() => {
+              // Silent background pull error should not interrupt active work
+            });
+          return;
+        }
         const token = getValidToken();
-        if (token) {
+        if (token && activeSheet) {
           lastPullMsRef.current = Date.now();
           void fetchWorkbook(activeSheet.spreadsheetId, token)
             .then((wb) => {
@@ -2766,39 +3310,123 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     applyRemoteSettings,
   ]);
 
-  // Silent Google reconnect once unlocked if Client ID + linked Sheet exist
+  // Seamless zero-tap auto-sync once unlocked (Bridge first, else encrypted OAuth cache or GIS silent prompt)
   useEffect(() => {
-    if (locked || signedIn || !clientId.trim() || !activeSheet) {
+    if (locked) {
       return;
     }
-    if (silentReconnectAttemptedRef.current) {
-      return;
-    }
-    silentReconnectAttemptedRef.current = true;
-    let cancelled = false;
-    void trySilentGoogleSignIn(clientId, 4000).then((token) => {
-      if (cancelled) return;
-      if (token) {
-        setSignedIn(true);
-        setHasDriveScope(hasDriveReadScope());
-        setNeedsGoogleReconnect(false);
-        void loadLiveSheetIntoState(activeSheet.spreadsheetId, token);
-      } else {
-        setNeedsGoogleReconnect(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [locked, signedIn, clientId, activeSheet, loadLiveSheetIntoState]);
 
-  // Semi-automated foreground Drive folder watch when app unlocks/resumes (live + Drive scope + autoScanOnOpen)
+    if (bridgeConfig && !bridgeAutoSyncAttemptedRef.current) {
+      bridgeAutoSyncAttemptedRef.current = true;
+      let cancelled = false;
+      void (async () => {
+        setIsSyncing(true);
+        setSyncStatus((prev) => ({
+          ...prev,
+          phase: 'syncing',
+          message: 'Auto-syncing with Seamless Bridge…',
+        }));
+        try {
+          if (dirtyCounterRef.current > 0) {
+            await syncWorkbookViaBridge(bridgeConfig, latestDataRef.current, {
+              settings: latestSettingsRef.current(),
+              includePriceHistory: true,
+            });
+            dirtyCounterRef.current = 0;
+          }
+          const wb = await fetchWorkbookViaBridge(bridgeConfig);
+          if (!cancelled) {
+            applyFetchedWorkbook(wb, { viaBridge: true, silent: true });
+          }
+        } catch {
+          if (!cancelled) {
+            setNeedsGoogleReconnect(false);
+            setSyncStatus((prev) => ({
+              ...prev,
+              phase: 'error',
+              message: 'Offline — changes saved locally for Bridge auto-sync',
+            }));
+          }
+        } finally {
+          if (!cancelled) {
+            setIsSyncing(false);
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (oauthCacheRestoredRef.current && signedIn && activeSheet) {
+      oauthCacheRestoredRef.current = false;
+      const tok = getValidToken();
+      if (tok) {
+        let cancelled = false;
+        const timer = setTimeout(() => {
+          if (!cancelled) {
+            void loadLiveSheetIntoState(activeSheet.spreadsheetId, tok, {
+              silent: true,
+            });
+          }
+        }, 0);
+        return () => {
+          cancelled = true;
+          clearTimeout(timer);
+        };
+      }
+      return;
+    }
+
+    if (
+      !bridgeConfig &&
+      !signedIn &&
+      clientId.trim() &&
+      activeSheet &&
+      !silentReconnectAttemptedRef.current
+    ) {
+      silentReconnectAttemptedRef.current = true;
+      let cancelled = false;
+      void trySilentGoogleSignIn(clientId, 4000).then((token) => {
+        if (cancelled) return;
+        if (token) {
+          setSignedIn(true);
+          setHasDriveScope(hasDriveReadScope());
+          setNeedsGoogleReconnect(false);
+          if (pinMeta.enabled && activePinRef.current) {
+            void saveEncryptedOAuthCache(
+              getTokenSessionSnapshot(),
+              activePinRef.current,
+            );
+          }
+          void loadLiveSheetIntoState(activeSheet.spreadsheetId, token, {
+            silent: true,
+          });
+        } else {
+          setNeedsGoogleReconnect(true);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [
+    locked,
+    bridgeConfig,
+    signedIn,
+    clientId,
+    activeSheet,
+    pinMeta.enabled,
+    applyFetchedWorkbook,
+    loadLiveSheetIntoState,
+  ]);
+
+  // Semi-automated foreground Drive folder watch when app unlocks/resumes (live + Bridge or Drive OAuth + autoScanOnOpen)
   useEffect(() => {
     if (
       locked ||
       mode !== 'live' ||
-      !signedIn ||
-      !hasDriveScope ||
+      (!bridgeConfig && (!signedIn || !hasDriveScope)) ||
       !driveFolder?.folderId ||
       !driveFolder.autoScanOnOpen
     ) {
@@ -2840,6 +3468,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [
     locked,
     mode,
+    bridgeConfig,
     signedIn,
     hasDriveScope,
     driveFolder?.folderId,
@@ -2848,23 +3477,28 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   ]);
 
   const upgradeSheetSchemaV2 = useCallback(async (): Promise<boolean> => {
+    const bridge = bridgeConfigRef.current;
     const token = getValidToken();
-    if (mode === 'live' && activeSheet && token) {
+    if (mode === 'live' && (bridge || (activeSheet && token))) {
       setIsSyncing(true);
       try {
-        const res = await ensureSchemaV2(
-          activeSheet.spreadsheetId,
-          token,
-          data.budgets,
-        );
+        const res = bridge
+          ? await ensureSchemaV2ViaBridge(bridge, data.budgets)
+          : await ensureSchemaV2(
+              activeSheet!.spreadsheetId,
+              token!,
+              data.budgets,
+            );
         const nowIso = new Date().toISOString();
-        const updatedSheet: SheetRecord = {
-          ...activeSheet,
-          lastSyncedAt: nowIso,
-          tabCount: ALL_WORKBOOK_TABS.length,
-        };
-        setActiveSheet(updatedSheet);
-        setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        if (activeSheet) {
+          const updatedSheet: SheetRecord = {
+            ...activeSheet,
+            lastSyncedAt: nowIso,
+            tabCount: ALL_WORKBOOK_TABS.length,
+          };
+          setActiveSheet(updatedSheet);
+          setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        }
         doctorRawTabsRef.current = null;
         setHealthReport(null);
         setSyncStatus({
@@ -2916,11 +3550,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return report;
       }
 
+      const bridge = bridgeConfigRef.current;
       const token = getValidToken();
-      if (mode === 'live' && activeSheet && token) {
+      if (mode === 'live' && (bridge || (activeSheet && token))) {
         setIsSyncing(true);
         try {
-          const wb = await fetchWorkbook(activeSheet.spreadsheetId, token);
+          const wb = bridge
+            ? await fetchWorkbookViaBridge(bridge)
+            : await fetchWorkbook(activeSheet!.spreadsheetId, token!);
           doctorRawTabsRef.current = {
             rawTabs: wb.rawTabs,
             tabTitles: wb.tabTitles,
@@ -2976,27 +3613,50 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     await persistSnapshotList(nextSnapshots);
 
     const rawContext = doctorRawTabsRef.current;
+    const bridge = bridgeConfigRef.current;
     const token = getValidToken();
 
-    if (mode === 'live' && activeSheet && token && !rawContext?.simulated) {
+    if (mode === 'live' && (bridge || (activeSheet && token)) && !rawContext?.simulated) {
       setIsSyncing(true);
       try {
         const sourceContext = rawContext
           ? rawContext
-          : await fetchWorkbook(activeSheet.spreadsheetId, token).then((wb) => ({
+          : await (bridge
+              ? fetchWorkbookViaBridge(bridge)
+              : fetchWorkbook(activeSheet!.spreadsheetId, token!)
+            ).then((wb) => ({
               rawTabs: wb.rawTabs,
               tabTitles: wb.tabTitles,
               simulated: false,
             }));
 
-        const repaired = await repairSpreadsheetInPlace(
-          activeSheet.spreadsheetId,
-          token,
-          sourceContext.rawTabs,
-          sourceContext.tabTitles,
-        );
+        let cleanData: AppDataState;
+        let repairedAt: string;
+        if (bridge) {
+          const diag = diagnoseWorkbook(
+            sourceContext.rawTabs,
+            sourceContext.tabTitles,
+          );
+          cleanData = normalizeLoadedAppData(
+            salvageCleanData(sourceContext.rawTabs),
+          );
+          const repairedBridge = await repairWorkbookViaBridge(
+            bridge,
+            diag.missingTabs,
+            cleanData,
+          );
+          repairedAt = repairedBridge.repairedAt;
+        } else {
+          const repaired = await repairSpreadsheetInPlace(
+            activeSheet!.spreadsheetId,
+            token!,
+            sourceContext.rawTabs,
+            sourceContext.tabTitles,
+          );
+          cleanData = normalizeLoadedAppData(repaired.cleanData);
+          repairedAt = repaired.repairedAt;
+        }
 
-        const cleanData = normalizeLoadedAppData(repaired.cleanData);
         setData(cleanData);
         const cleanTabs = buildLocalRawTabs(cleanData);
         doctorRawTabsRef.current = { ...cleanTabs, simulated: false };
@@ -3006,16 +3666,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         );
         setHealthReport(cleanReport);
 
-        const updatedSheet: SheetRecord = {
-          ...activeSheet,
-          lastSyncedAt: repaired.repairedAt,
-          tabCount: ALL_WORKBOOK_TABS.length,
-        };
-        setActiveSheet(updatedSheet);
-        setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        if (activeSheet) {
+          const updatedSheet: SheetRecord = {
+            ...activeSheet,
+            lastSyncedAt: repairedAt,
+            tabCount: ALL_WORKBOOK_TABS.length,
+          };
+          setActiveSheet(updatedSheet);
+          setSavedSheets((prev) => upsertSheetRecord(prev, updatedSheet));
+        }
         setSyncStatus({
           phase: 'synced',
-          lastSyncedAt: repaired.repairedAt,
+          lastSyncedAt: repairedAt,
           message: 'Repaired workbook in place',
         });
         pushToast(
@@ -3163,6 +3825,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         activePinRef.current = pin;
         await enqueueVaultPersist(data, true, pin);
         await saveSnapshots(snapshots, pin);
+        if (bridgeConfigRef.current) {
+          await saveEncryptedBridgeConfig(bridgeConfigRef.current, pin);
+        }
+        const oauthSnap = getTokenSessionSnapshot();
+        if (oauthSnap) {
+          await saveEncryptedOAuthCache(oauthSnap, pin);
+        }
         setPinMeta(nextMeta);
         setLocked(false);
         setDismissedLegacyUpgrade(false);
@@ -3191,6 +3860,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         activePinRef.current = newSixPin;
         await enqueueVaultPersist(data, true, newSixPin);
         await saveSnapshots(snapshots, newSixPin);
+        if (bridgeConfigRef.current) {
+          await saveEncryptedBridgeConfig(bridgeConfigRef.current, newSixPin);
+        }
+        const oauthSnap = getTokenSessionSnapshot();
+        if (oauthSnap) {
+          await saveEncryptedOAuthCache(oauthSnap, newSixPin);
+        }
         setPinMeta(nextMeta);
         setDismissedLegacyUpgrade(false);
         pushToast(
@@ -3244,6 +3920,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
 
       const finalData = restoredData ?? createStarterSingaporeData();
+      latestDataRef.current = finalData;
       setData(finalData);
       await enqueueVaultPersist(finalData, true, pin);
 
@@ -3254,15 +3931,54 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setSnapshots([]);
       }
 
+      const restoredBridge = await loadEncryptedBridgeConfig(pin);
+      if (restoredBridge) {
+        setBridgeConfigSync(restoredBridge);
+        bridgeAutoSyncAttemptedRef.current = false;
+        oauthCacheRestoredRef.current = false;
+        setNeedsGoogleReconnect(false);
+        setMode('live');
+        if (!activeSheet && restoredBridge.spreadsheetId) {
+          const rec: SheetRecord = {
+            spreadsheetId: restoredBridge.spreadsheetId,
+            title: restoredBridge.spreadsheetTitle ?? 'Meridian Workbook',
+            url:
+              restoredBridge.spreadsheetUrl ??
+              `https://docs.google.com/spreadsheets/d/${restoredBridge.spreadsheetId}/edit`,
+            lastSyncedAt:
+              restoredBridge.lastVerifiedAt ?? new Date().toISOString(),
+            tabCount: ALL_WORKBOOK_TABS.length,
+          };
+          setActiveSheet(rec);
+          setSavedSheets((prev) => upsertSheetRecord(prev, rec));
+        }
+      } else {
+        setBridgeConfigSync(null);
+        const restoredOAuth = await loadEncryptedOAuthCache(pin);
+        if (restoredOAuth && hydrateTokenSession(restoredOAuth)) {
+          setSignedIn(true);
+          setHasDriveScope(hasDriveReadScope());
+          setNeedsGoogleReconnect(false);
+          oauthCacheRestoredRef.current = true;
+          if (activeSheet) {
+            setMode('live');
+          }
+        }
+      }
+
       setLocked(false);
       silentReconnectAttemptedRef.current = false;
       setSyncStatus((prev) => ({
         ...prev,
-        message: mode === 'live' ? 'Vault unlocked (Live Mode)' : 'Vault unlocked',
+        message: restoredBridge
+          ? 'Vault unlocked — auto-syncing via Seamless Bridge…'
+          : mode === 'live'
+            ? 'Vault unlocked (Live Mode)'
+            : 'Vault unlocked',
       }));
       return { ok: true, waitSeconds: 0 };
     },
-    [enqueueVaultPersist, mode],
+    [activeSheet, enqueueVaultPersist, mode, setBridgeConfigSync],
   );
 
   const unlockWithPasskey = useCallback(
@@ -3348,13 +4064,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
 
       disablePinLock();
+      clearStoredBridgeConfig();
+      clearStoredOAuthCache();
       const disabledMeta = loadPinMeta();
       activePinRef.current = null;
       await enqueueVaultPersist(data, false, null);
       await saveSnapshots(snapshots);
       setPinMeta(disabledMeta);
       setLocked(false);
-      pushToast('info', 'PIN lock disabled.');
+      pushToast('info', 'PIN lock disabled. Bridge & OAuth session stay in memory for this tab only.');
       return { ok: true };
     },
     [pinMeta.enabled, data, snapshots, enqueueVaultPersist, pushToast],
@@ -3362,6 +4080,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const wipeVault = useCallback(() => {
     wipeLocalVault();
+    clearStoredBridgeConfig();
+    clearStoredOAuthCache();
     revokeGoogleSession();
     const storage = getLocalStorageSafe();
     if (storage) {
@@ -3371,6 +4091,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     activePinRef.current = null;
     doctorRawTabsRef.current = null;
     dirtyCounterRef.current = 0;
+    bridgeAutoSyncAttemptedRef.current = false;
+    oauthCacheRestoredRef.current = false;
+    setBridgeConfigSync(null);
     const starter = createStarterSingaporeData();
     const freshMeta = loadPinMeta();
 
@@ -3397,7 +4120,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       message: 'Vault wiped — fresh Demo Mode',
     });
     pushToast('warning', 'Local vault wiped. Reset to Demo Mode.');
-  }, [pushToast]);
+  }, [pushToast, setBridgeConfigSync]);
 
   const toggleStealthMode = useCallback(() => {
     setStealthMode((prev) => !prev);
@@ -3585,6 +4308,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [data.recurring],
   );
 
+  const bridgeConnected = Boolean(bridgeConfig);
+  const bridgePersistedInVault = Boolean(bridgeConfig && pinMeta.enabled);
+
   const value = useMemo<FinanceContextValue>(
     () => ({
       mode,
@@ -3606,6 +4332,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       legacyPinNeedsUpgrade,
       clientId,
       signedIn,
+      bridgeConfig,
+      bridgeConnected,
+      bridgePersistedInVault,
       activeSheet,
       savedSheets,
       snapshots,
@@ -3661,6 +4390,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       deleteAccount,
       setAutoSyncOnImport,
       setClientId,
+      configureAppsScriptBridge,
+      disconnectAppsScriptBridge,
       signInGoogle,
       signOutGoogle,
       connectSheetByUrl,
@@ -3724,6 +4455,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       legacyPinNeedsUpgrade,
       clientId,
       signedIn,
+      bridgeConfig,
+      bridgeConnected,
+      bridgePersistedInVault,
       activeSheet,
       savedSheets,
       snapshots,
@@ -3779,6 +4513,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       deleteAccount,
       setAutoSyncOnImport,
       setClientId,
+      configureAppsScriptBridge,
+      disconnectAppsScriptBridge,
       signInGoogle,
       signOutGoogle,
       connectSheetByUrl,

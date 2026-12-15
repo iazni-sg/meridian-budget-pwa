@@ -1,3 +1,5 @@
+import type { CachedGoogleOAuthToken } from '../types/finance';
+
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 export const DRIVE_READONLY_SCOPE =
@@ -248,6 +250,41 @@ export function getValidToken(): string | null {
 
 export function isSignedIn(): boolean {
   return getValidToken() !== null;
+}
+
+export function getTokenSessionSnapshot(): CachedGoogleOAuthToken | null {
+  const tok = getValidToken();
+  if (!tok) return null;
+  return {
+    accessToken: tok,
+    expiresAt,
+    grantedScopes:
+      grantedScopes.size > 0 ? Array.from(grantedScopes) : [SHEETS_SCOPE],
+  };
+}
+
+export function hydrateTokenSession(
+  cache: CachedGoogleOAuthToken | null | undefined,
+): boolean {
+  if (!cache || typeof cache.accessToken !== 'string') {
+    return false;
+  }
+  const tok = cache.accessToken.trim();
+  if (
+    !tok ||
+    typeof cache.expiresAt !== 'number' ||
+    !Number.isFinite(cache.expiresAt) ||
+    Date.now() >= cache.expiresAt - EXPIRY_SKEW_MS
+  ) {
+    return false;
+  }
+  const scopes = Array.isArray(cache.grantedScopes)
+    ? cache.grantedScopes.map((s) => s.trim()).filter(Boolean)
+    : [SHEETS_SCOPE];
+  accessToken = tok;
+  expiresAt = cache.expiresAt;
+  grantedScopes = new Set(scopes.length > 0 ? scopes : [SHEETS_SCOPE]);
+  return true;
 }
 
 export function signOutGoogle(): void {

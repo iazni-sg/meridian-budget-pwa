@@ -192,3 +192,50 @@ export function validateClientId(id: string): boolean {
   }
   return GOOGLE_CLIENT_ID_RE.test(id);
 }
+
+const APPS_SCRIPT_PATH_RE = /^\/macros\/s\/[a-zA-Z0-9_-]{20,200}\/exec$/;
+
+/**
+ * Validates and normalizes a deployed Google Apps Script Web App URL.
+ * Accepts only https://script.google.com/macros/s/<id>/exec with no port, query, hash, or userinfo.
+ */
+export function validateAppsScriptBridgeUrl(input: string): string | null {
+  if (typeof input !== 'string') {
+    return null;
+  }
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname.toLowerCase() !== 'script.google.com' ||
+    parsed.port !== '' ||
+    parsed.username !== '' ||
+    parsed.password !== ''
+  ) {
+    return null;
+  }
+  if (!APPS_SCRIPT_PATH_RE.test(parsed.pathname)) {
+    return null;
+  }
+  return `${parsed.origin}${parsed.pathname}`;
+}
+
+/**
+ * Validates a shared bridge secret (32..256 chars, no whitespace).
+ */
+export function validateBridgeSecret(secret: string): boolean {
+  if (typeof secret !== 'string') {
+    return false;
+  }
+  const trimmed = secret.trim();
+  return trimmed.length >= 32 && trimmed.length <= 256 && !/\s/.test(trimmed);
+}
+

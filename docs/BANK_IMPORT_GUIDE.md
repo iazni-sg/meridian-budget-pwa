@@ -47,18 +47,31 @@ as **`Transfer`** instead of `Expense` or `Income`:
 
 ---
 
+## Automatic Recurring Sync, Deduplication & Overlap Merging
+
+Every **SG Bank & Credit Card PDF/CSV** upload automatically reconciles against your active **Recurring** schedules (note: **IBKR CSVs** are investment transfers/trades and are intentionally excluded from recurring bill matching):
+
+- **Matches Active Recurring Bills & Income:** Uploaded `Cleared` rows are matched by normalized merchant stem and amount tolerance against your active Recurring items and surfaced inside **Recurring Schedule Sync & Overlap Check**.
+- **Merges Manual & "Log & Advance" Overlaps In-Place:** If you already tapped **Log & Advance** or added a manual placeholder transaction during the same billing cycle window, Meridian upgrades that existing entry in-place with the statement's exact date, settled amount, card/account name, and `ExternalRef` — keeping **strictly 1 transaction** with **zero duplicates**.
+- **Never Double-Advances `NextDueDate`:** If a schedule's `NextDueDate` is already past the statement transaction date (e.g., already rolled forward via *Log & Advance*), Meridian links the bank row without advancing `NextDueDate` a second time.
+- **Opt-In Baseline Amount Updates:** If a utility/telco bill or foreign-currency subscription drifted slightly from the schedule's saved amount, you can opt in to update the schedule baseline for future months (`updateScheduleAmount`).
+- **Combined Multi-Month Pattern Detection:** New repeated merchants are detected across both the current upload and prior `Transactions` history (deduplicated so previously imported rows are never double-counted) and can either be added immediately or checked via **Add on Confirm Import**.
+
+---
+
 ## Human Confirmation Diff, Snapshots & Google Sheets Auto-Sync
 
-Before writing a single change, Meridian displays a **4-Bucket Human Confirmation Diff Summary**:
+Before writing a single change, Meridian displays an expanded **Human Confirmation Diff Summary**:
 
-1. **`+ Added Rows`** — New transactions included after deduplicating by `ExternalRef` (`Ref No.` / deterministic content hash).
-2. **`~ Edited Accounts`** — Proposed Account balance updates from closing balances / card statements (`Old -> New SGD`, toggleable per account).
-3. **`- Removed Rows`** — Bank imports show `-0` (existing transactions are never deleted automatically).
-4. **`= Skipped / Dups`** — Previously imported or manually unchecked rows.
+1. **`New Txns` (`+`)** — Net-new bank rows included after deduplicating by `ExternalRef`.
+2. **`Merged Overlaps` (`~`)** — Existing manual or *"Log & Advance"* entries upgraded in-place into verified bank entries.
+3. **`Recurring Sync`** — Active recurring schedules updated plus any opted-in new recurring schedules.
+4. **`Edited Accounts` (`~`)** — Proposed Account balance updates from closing balances / card statements (`Old -> New SGD`, toggleable per account).
+5. **`Skipped / Dups` (`=`)** — Previously imported or manually unchecked rows.
 
 When you tap **Confirm Import**:
 - Meridian first saves a local **`Pre-Bank Import`** snapshot in the **Sheets** vault so you can roll back in one tap.
-- If **Auto-sync Bank & IBKR imports** is enabled and you are signed in to Google Sheets in Live Mode, Meridian upgrades your sheet to **Schema v2 (8 tabs)** if needed and pushes `Transactions`, `Accounts`, `Merchant_Rules`, and `Import_Log` automatically.
+- If **Auto-sync** is enabled and you are connected in Live Mode (via either **Seamless Apps Script Bridge** or **Google OAuth**), Meridian automatically pushes updated `Transactions`, `Recurring`, `Accounts`, `Merchant_Rules`, and `Import_Log` tabs to Google Sheets.
 
 ---
 

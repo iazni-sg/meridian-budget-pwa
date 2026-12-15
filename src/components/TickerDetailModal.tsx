@@ -14,6 +14,7 @@ export interface TickerDetailModalProps {
   holding: Holding | null;
   transactions: InvestmentTxn[];
   priceHistory?: PriceHistoryMap;
+  theme?: 'dark' | 'light';
   onClose: () => void;
   onQuickLogTrade: (ticker: string, currency: CurrencyCode) => void;
 }
@@ -41,6 +42,7 @@ export function TickerDetailModal({
   holding,
   transactions,
   priceHistory,
+  theme = 'dark',
   onClose,
   onQuickLogTrade,
 }: TickerDetailModalProps) {
@@ -161,6 +163,7 @@ export function TickerDetailModal({
           holdings={[holding]}
           priceHistory={priceHistory}
           tickerFilter={holding.exchangeTicker}
+          theme={theme}
         />
 
         <div className="range-52w">

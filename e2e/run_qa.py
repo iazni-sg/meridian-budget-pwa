@@ -279,6 +279,24 @@ def main() -> int:
         page.locator("#nav-investments").click()
         assert_no_overflow(page, "Investments mobile")
         page.locator("#perf-chart-card-portfolio").wait_for(state="visible")
+        chart_stroke = page.evaluate(
+            """() => {
+                const el = document.querySelector('#perf-primary-line-portfolio');
+                if (!el) return null;
+                return {
+                    attr: el.getAttribute('stroke'),
+                    dataColor: el.getAttribute('data-stroke-color'),
+                    computed: window.getComputedStyle(el).stroke,
+                };
+            }"""
+        )
+        assert chart_stroke is not None, "#perf-primary-line-portfolio missing!"
+        assert chart_stroke["attr"] in ("#00C896", "#F43F5E", "#047857", "#BE123C"), (
+            f"Unexpected chart line stroke attribute: {chart_stroke}"
+        )
+        assert chart_stroke["computed"] != "rgb(0, 0, 0)", (
+            f"Chart line rendered black! {chart_stroke}"
+        )
         page.locator("#btn-portfolio-range-1M").click()
         for ccy in ("USD", "GBP", "SGD"):
             page.locator(f"#btn-portfolio-ccy-{ccy}").click()
@@ -841,12 +859,215 @@ def main() -> int:
             state="visible"
         )
 
+        # Verify SG Bank CSV upload reconciles manual "Log & Advance" overlap in-place (zero duplication/double-advance) + opt-in new recurring schedule
+        page.locator("article.recurring-card", has_text="QA Fiber Plan").get_by_text(
+            "Next due: 2027-01-12"
+        ).wait_for(state="visible")
+        page.locator("#nav-activity").click()
+        page.locator("#btn-import-bank-activity").click()
+        page.locator("#modal-bank-import").wait_for(state="visible")
+        overlap_and_optin_csv = (
+            "Account Details,DBS Multiplier\n"
+            "Transaction Date,Reference,Debit Amount,Credit Amount,Transaction Ref1\n"
+            "12 Dec 2026,GIRO,39.90,,QA FIBER PLAN\n"
+            "05 Nov 2026,GIRO,88.00,,ANYTIME FITNESS SG\n"
+            "05 Dec 2026,GIRO,88.00,,ANYTIME FITNESS SG\n"
+        )
+        page.locator("#input-bank-files").set_input_files(
+            {
+                "name": "dbs_overlap_optin_test.csv",
+                "mimeType": "text/csv",
+                "buffer": overlap_and_optin_csv.encode("utf-8"),
+            }
+        )
+        sync_panel = page.locator("#bank-recurring-sync-panel")
+        sync_panel.wait_for(state="visible")
+        sync_panel.get_by_text("Merges Manual Overlap").wait_for(state="visible")
+        sync_panel.get_by_text("stays 2027-01-12").wait_for(state="visible")
+        assert page.locator("#chk-bank-reconcile-0").is_checked()
+        page.locator("#modal-bank-import").get_by_text("Merges Overlap").first.wait_for(
+            state="visible"
+        )
+
+        page.locator("#chk-bank-new-rec-0").check()
+        page.locator("#btn-confirm-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="hidden")
+
+        # Verify strictly 1 transaction remains for QA Fiber Plan (upgraded in-place, not duplicated)
+        page.locator("#input-activity-search").fill("QA FIBER")
+        page.locator(".txn-row", has_text="QA FIBER PLAN").first.wait_for(state="visible")
+        assert page.locator(".txn-row", has_text="QA FIBER").count() == 1, (
+            "Expected overlapping manual entry to upgrade in-place into strictly 1 transaction!"
+        )
+        page.locator("#input-activity-search").fill("")
+
+        # Verify QA Fiber Plan nextDueDate did not double-advance AND opted-in Anytime Fitness appeared
+        page.locator("#nav-recurring").click()
+        page.locator("article.recurring-card", has_text="QA Fiber Plan").get_by_text(
+            "Next due: 2027-01-12"
+        ).wait_for(state="visible")
+        page.locator("article.recurring-card", has_text="Anytime Fitness").first.wait_for(
+            state="visible"
+        )
+
+        # Scenario 13: Seamless Zero-Tap Auto-Unlock Sync via Private Apps Script Bridge (Mocked Network)
+        print("13/13 Verifying Seamless Zero-Tap Auto-Unlock via Encrypted Apps Script Bridge...")
+        test_bridge_url = "https://script.google.com/macros/s/AKfycbxTestBridgeId1234567890abcdef/exec"
+        bridge_actions: list[str] = []
+
+        def handle_bridge_route(route) -> None:
+            raw_body = route.request.post_data or "{}"
+            payload = json.loads(raw_body)
+            action = str(payload.get("action", ""))
+            bridge_actions.append(action)
+            if action == "ping":
+                body = {
+                    "ok": True,
+                    "spreadsheetId": "sheet-bridge-qa",
+                    "title": "Bridge QA Workbook",
+                    "url": "https://docs.google.com/spreadsheets/d/sheet-bridge-qa/edit",
+                    "tabTitles": ["Transactions", "Budgets", "Recurring"],
+                    "driveReady": True,
+                    "allowedFolderLocked": True,
+                }
+            elif action == "fetchWorkbook":
+                body = {
+                    "ok": True,
+                    "spreadsheetId": "sheet-bridge-qa",
+                    "title": "Bridge QA Workbook",
+                    "url": "https://docs.google.com/spreadsheets/d/sheet-bridge-qa/edit",
+                    "tabTitles": ["Transactions", "Budgets", "Recurring"],
+                    "rawTabs": {
+                        "Transactions": [
+                            [
+                                "ID",
+                                "Date",
+                                "Type",
+                                "Category",
+                                "Amount_SGD",
+                                "Note",
+                                "RecurringID",
+                                "SplitGroupID",
+                                "Account",
+                                "ImportSource",
+                                "ExternalRef",
+                                "EntryStatus",
+                                "Subcategory",
+                            ],
+                            [
+                                "t-bridge-1",
+                                "2026-12-10",
+                                "Expense",
+                                "Food & Dining",
+                                "14.50",
+                                "Bridge Hawker Lunch",
+                                "",
+                                "",
+                                "DBS Multiplier",
+                                "",
+                                "",
+                                "Cleared",
+                                "Hawker",
+                            ],
+                        ],
+                        "Budgets": [
+                            [
+                                "ID",
+                                "Category",
+                                "Bucket",
+                                "MonthlyLimit_SGD",
+                                "Spent_SGD",
+                                "Remaining_SGD",
+                            ],
+                            ["b-bridge-1", "Food & Dining", "Needs", "600", "14.50", "585.50"],
+                        ],
+                        "Recurring": [
+                            [
+                                "ID",
+                                "Name",
+                                "Category",
+                                "Amount_SGD",
+                                "Frequency",
+                                "NextDueDate",
+                                "Active",
+                                "Note",
+                                "Type",
+                            ],
+                        ],
+                    },
+                }
+            else:
+                body = {
+                    "ok": True,
+                    "spreadsheetId": "sheet-bridge-qa",
+                    "title": "Bridge QA Workbook",
+                    "url": "https://docs.google.com/spreadsheets/d/sheet-bridge-qa/edit",
+                    "lastSyncedAt": "2026-12-15T06:00:00.000Z",
+                }
+            route.fulfill(
+                status=200,
+                headers={
+                    "Access-Control-Allow-Origin": "*",
+                    "Content-Type": "application/json",
+                },
+                body=json.dumps(body),
+            )
+
+        context.route(test_bridge_url, handle_bridge_route)
+
+        page.locator("#nav-sheets").click()
+        page.locator("#input-bridge-url").fill(test_bridge_url)
+        page.locator("#btn-generate-bridge-secret").click()
+        generated_secret = page.locator("#input-bridge-secret").input_value()
+        assert len(generated_secret) >= 32
+        page.locator("#btn-connect-bridge").click()
+        page.get_by_text("Seamless Bridge Active").wait_for(state="visible")
+        page.locator("#bridge-sync-section").get_by_text(
+            "AES-256-GCM Encrypted"
+        ).wait_for(state="visible")
+
+        encrypted_bridge_raw = page.evaluate(
+            "() => localStorage.getItem('meridian_bridge_vault_v1')"
+        )
+        assert (
+            encrypted_bridge_raw is not None
+            and '"alg":"AES-GCM"' in encrypted_bridge_raw
+        ), "Bridge config in localStorage must be AES-GCM encrypted!"
+        assert generated_secret not in encrypted_bridge_raw, (
+            "Plaintext bridge secret leaked in localStorage!"
+        )
+
+        bridge_actions.clear()
+        page.reload(wait_until="networkidle")
+        page.locator("#pin-lock-screen").wait_for(state="visible")
+        page.locator("#input-pin-unlock").fill("246810")
+        page.locator("#pin-lock-screen").wait_for(state="hidden")
+
+        # Verify zero-tap automatic sync occurred right after unlock without clicking Sync or Reconnect
+        page.locator("#nav-overview").click()
+        for _ in range(30):
+            if "fetchWorkbook" in bridge_actions:
+                break
+            page.wait_for_timeout(150)
+        assert "fetchWorkbook" in bridge_actions, (
+            f"Expected automatic fetchWorkbook after PIN unlock, got actions={bridge_actions}"
+        )
+        assert page.locator("#banner-google-reconnect").count() == 0, (
+            "#banner-google-reconnect must stay hidden when Seamless Bridge is active!"
+        )
+
+        page.locator("#nav-sheets").click()
+        page.locator("article.vault-card").get_by_text("Bridge QA Workbook").first.wait_for(
+            state="visible"
+        )
+        page.locator("#btn-disconnect-bridge").click()
+
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 
         browser.close()
 
-    print("ALL 12 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)")
+    print("ALL 13 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)")
     return 0
 
 

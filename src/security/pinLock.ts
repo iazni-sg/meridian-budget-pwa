@@ -5,6 +5,8 @@ export const PIN_META_KEY = 'meridian_pin_meta_v1';
 export const VAULT_DATA_KEY = 'meridian_vault_data_v1';
 export const SNAPSHOTS_KEY = 'meridian_snapshots_v1';
 export const APP_PREFS_KEY = 'meridian_prefs_v1';
+export const BRIDGE_SECRET_KEY = 'meridian_bridge_vault_v1';
+export const OAUTH_CACHE_KEY = 'meridian_oauth_cache_v1';
 
 export const FIXED_PIN_LENGTH = 6;
 const NEW_PIN_FORMAT_RE = /^\d{6}$/;
@@ -251,15 +253,20 @@ export function setPasskeyAutoPromptOnPinMeta(autoPrompt: boolean): PinLockMeta 
 }
 
 /**
- * Resets PIN lock metadata to the disabled default state.
+ * Resets PIN lock metadata to the disabled default state and removes PIN-bound secrets.
  */
 export function disablePinLock(): void {
   savePinMeta(createDefaultPinMeta());
+  const storage = getStorage();
+  if (storage) {
+    storage.removeItem(BRIDGE_SECRET_KEY);
+    storage.removeItem(OAUTH_CACHE_KEY);
+  }
 }
 
 /**
  * Clears all sensitive local vault keys (PIN metadata, encrypted vault data,
- * and local snapshots) from localStorage.
+ * local snapshots, encrypted bridge secret, and encrypted OAuth token cache) from localStorage.
  */
 export function wipeLocalVault(): void {
   const storage = getStorage();
@@ -269,4 +276,6 @@ export function wipeLocalVault(): void {
   storage.removeItem(PIN_META_KEY);
   storage.removeItem(VAULT_DATA_KEY);
   storage.removeItem(SNAPSHOTS_KEY);
+  storage.removeItem(BRIDGE_SECRET_KEY);
+  storage.removeItem(OAUTH_CACHE_KEY);
 }

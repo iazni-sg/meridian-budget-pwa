@@ -31,8 +31,8 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 | 2 | **Overview** | Month picker, **Net Worth** (cash & savings + investments − liabilities), monthly **Cashflow** (income, spent, saved, savings rate, unallocated), and **50 / 30 / 20** Needs/Wants/Savings progress bars. The header has fullscreen, stealth (hide amounts), sync and lock buttons; the floating **+** adds an entry from any tab. |
 | 3 | **Activity** | Every transaction for the selected month with search, type chips (All / Expense / Income / Savings) and category filter, plus per-row **Edit**, **Dup**, **Split** and **Del**. The bank PDF/CSV importer lives here. |
 | 4 | **Recurring** | Bills, subscriptions and DCA commitments with a monthly committed total, upcoming-in-7-days count, annualized cost, next-due badges, and one-tap **Log & Advance** that records the payment and rolls the due date forward. |
-| 5 | **Invest** | Portfolio value in SGD, today's P&L, unrealized return and dividends; **Holdings** with 30-day sparklines and **Ledger** of trades; **Log Trade** for manual entry. The IBKR CSV importer lives here. |
-| 6 | **Sheets** | Google sign-in, paste/switch your Google Sheet link, copy link, Drive Version History, Sheet Doctor, snapshots, schema upgrade and the security vault settings (shown with private fields redacted). |
+| 5 | **Invest** | Portfolio value in SGD, today's P&L, unrealized return and dividends; **Emerald/Coral** interactive performance chart across 9 ranges with `GOOGLEFINANCE` benchmarks; **Holdings** with 30-day sparklines and **Ledger** of trades. The IBKR CSV importer lives here. |
+| 6 | **Sheets** | **Seamless Zero-Tap Sync (Private Google Apps Script Bridge)**, optional standard OAuth sign-in, paste/switch your Google Sheet link, copy link, Drive Version History, Sheet Doctor, snapshots, schema upgrade, and AES-256-GCM vault settings. |
 
 ---
 
@@ -46,7 +46,7 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
   - Month Picker (`Previous` / `Next` month) and full CRUD on custom budget categories (preloaded with *HDB / Rent*, *Groceries*, *MRT & Transport*, *Utilities & Telco*, *Motorcycle Servicing & Repair*, *Hawker & Dining*, *Holiday Trips*, *Shopping & Lifestyle*, *Subscriptions*, *Emergency Fund*, *ETF Investing*) and linked accounts.
 - **Activity, Quick Add & SG Bank PDF/CSV Importer:**
   - Instant keyword search (note & category) plus `All` / `Expense` / `Income` / `Savings` / `Transfers` type and category filters.
-  - Built-in **SG Bank PDF & CSV Importer** running 100% locally via `pdfjs-dist` for **UOB Bank Account PDFs**, **UOB Credit Card PDFs**, **Check-MCC CSVs**, **DBS & OCBC native CSVs**, and **DBS/OCBC Beta PDFs** — with encrypted PDF password unlock, running-balance reconciliation, OWASP-safe **Download Clean CSV** export, PII scrubbing, automatic `Transfer` exclusion from 50/30/20 totals, **4-Bucket Human Confirmation Diff**, `Pre-Bank Import` snapshot, and optional **Google Sheets Auto-Sync**.
+  - Built-in **SG Bank PDF & CSV Importer** running 100% locally via `pdfjs-dist` for **UOB Bank Account PDFs**, **UOB Credit Card PDFs**, **Check-MCC CSVs**, **DBS & OCBC native CSVs**, and **DBS/OCBC Beta PDFs** — with encrypted PDF password unlock, running-balance reconciliation, OWASP-safe **Download Clean CSV** export, PII scrubbing, automatic `Transfer` exclusion from 50/30/20 totals, **Recurring Schedule Sync & Overlap Check**, **Human Confirmation Diff**, `Pre-Bank Import` snapshot, and automatic Google Sheets sync.
   - Split transactions across multiple categories with a live remaining SGD balance indicator.
   - 1-tap transaction duplicate, full edit/delete, and global floating `+` Quick Add modal.
 - **Recurring Bills:**
@@ -59,12 +59,14 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
   - Built-in **IBKR CSV Importer** supporting Activity Statements (**YTD** recommended, **Daily**, **Monthly**, **Annual**) and custom-date **Transaction History** dividend backfills, translating exchanges (`LSEETF` → `LON:`, `SEHK` → `HKG:`, `BATS:`, `NASDAQ:`, `NYSE:`), displaying a **4-Bucket Human Confirmation Diff** (`Added`, `Edited`, `Removed`, `Skipped`), discarding PII, deduplicating dividends, creating an automatic `Pre-IBKR Import` snapshot, and optionally auto-syncing to Sheets.
   - 30-day SVG sparklines per holding (`NYSE:VOO`, `NASDAQ:NVDA`, `SGX:D05`, `SGX:ES3`, `LON:CSPX`, plus any custom `EXCHANGE:TICKER`).
   - Tap-a-ticker detail modal featuring a **52-Week Range Bar**, `P/E Ratio`, `Market Cap`, FX rate, weighted-average cost basis, trade history, and full `BUY` / `SELL` / `DIVIDEND` ledger CRUD.
-- **Latest upgrades (Stages 1–6):**
+- **Latest upgrades (Stages 1–6 + Track B + Seamless Sync):**
+  - **Seamless Zero-Tap Sync (Apps Script Bridge):** Pair a private 2-minute Google Apps Script Web App (`scripts/meridian-apps-script-bridge.gs`, protected by a 256-bit shared secret encrypted inside your AES-256-GCM PIN / Face ID vault) to sync both **Google Sheets** and your linked **Drive Statement Folder** automatically on unlock — zero tap prompts, no 1-hour OAuth timeout, no 7-day Testing expiration, `$0/month`. Standard OAuth also keeps a short-lived (~55 min) encrypted vault cache when PIN lock is enabled.
+  - **SG Bank Recurring Sync & Overlap Merging:** Every SG Bank & Credit Card PDF/CSV upload reconciles active recurring schedules, advances `nextDueDate` monotonically without double-advancing, upgrades matching manual / *"Log & Advance"* entries in-place (strictly 1 clean transaction, zero duplicates), offers opt-in amount drift baseline updates, and surfaces deduplicated new recurring patterns across historical + uploaded statements (IBKR CSVs excluded).
   - **Vault:** 6-digit PIN with auto-unlock on the 6th digit (legacy 4–8 digit PINs still unlock; migrate in Sheets tab), **Face ID / Passkey (WebAuthn PRF)** with smart **auto-prompt on launch & foreground resume** (plus toggle & calm iOS fallback), auto/dark/light theme, and compact density.
   - **Overview:** net-worth mix bar with last-month / YTD change (green/red), cashflow bars, recurring income (salary) support and editable accounts.
   - **Activity & Recurring:** mobile-fit bank importer, mass clean-CSV export, Check-MCC link, and deduplicated recurring-payment suggestions from imported statements (review, edit, confirm).
-  - **Invest:** multi-file IBKR *Smart Merge* (YTD + Transaction History without conflicts), interactive performance chart (1W–All, Value / P&L / Return %), SGD / USD / GBP display currency and CSPX / CNDX / VWRA / VALU benchmarks (VALU only from 18 Aug 2026). Benchmarks & quotes run via `=GOOGLEFINANCE(...)` inside the hidden `Price_History` tab over your existing **Google Sheets API** scope (no extra Google Cloud APIs needed); optional Twelve Data / EODHD backfill (API key is never stored). Yahoo Finance has no official API, so quotes come from `GOOGLEFINANCE`.
-  - **Google Drive Statement Folder (Track B):** link any Google Drive folder by its immutable Folder ID (survives folder renames and moves) with opt-in incremental `drive.readonly` scanning (optional 2-level subfolders + 15-min foreground auto-check on unlock/resume), an **Overview** new-statements banner, and 1-tap preloading straight into the **SG Bank** and **IBKR** **4-Bucket Human Confirmation Diff** modals with `md5Checksum` / `modifiedTime` deduplication synced via `Settings`.
+  - **Invest:** multi-file IBKR *Smart Merge* (YTD + Transaction History without conflicts), **Emerald/Coral** interactive performance chart (`#00C896` positive / `#F43F5E` negative in Dark mode; `#047857` / `#BE123C` in Light mode across 1W–All, Value / P&L / Return %), SGD / USD / GBP display currency and CSPX / CNDX / VWRA / VALU benchmarks (VALU only from 18 Aug 2026). Benchmarks & quotes run via `=GOOGLEFINANCE(...)` inside the hidden `Price_History` tab over your existing **Google Sheets API** scope (no extra Google Cloud APIs needed); optional Twelve Data / EODHD backfill (API key is never stored). Yahoo Finance has no official API, so quotes come from `GOOGLEFINANCE`.
+  - **Google Drive Statement Folder (Track B):** link any Google Drive folder by its immutable Folder ID (survives folder renames and moves) with opt-in incremental `drive.readonly` (or zero-prompt scanning via the Apps Script Bridge) + 15-min foreground auto-check on unlock/resume, an **Overview** new-statements banner, and 1-tap preloading straight into the **SG Bank** and **IBKR** confirmation modals.
 - **Sheets Vault, Schema v2, Sheet Doctor & Version Control:**
   - Paste any Google Sheet URL (`https://docs.google.com/spreadsheets/d/...`) to switch workbooks, plus a **Saved Sheet Switcher** for jumping between spreadsheets.
   - 1-click **Create / Reset Sheet** and non-destructive **Upgrade Sheet to Schema v2** building all **8 tabs** (`Transactions!A1:L`, `Budgets`, `Recurring`, `Investment_Txns`, `Holdings`, `Accounts`, `Merchant_Rules`, `Import_Log`) while remaining backward-compatible with v1 6-tab sheets.
@@ -74,7 +76,7 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 - **OWASP Security & Automated Security Sentinel:**
   - Optional 4–8 digit numeric PIN Lock encrypting both `localStorage` vault data and snapshots using **PBKDF2-SHA256 (600,000 iterations) + AES-256-GCM** with auto-lock inactivity timeout and exponential-backoff brute-force lockout.
   - Automated weekly & CI **Security Sentinel** (`npm run security:check`) checking `npm audit`, live **OSV.dev**, **CISA KEV**, **Node 24 LTS** status, **2026 PQC CBOM**, SHA-pinned GitHub Actions, HSTS/CSP headers, and leaked secrets, plus weekly **Dependabot** updates.
-  - Memory-only Google OAuth tokens (never stored in `localStorage`, `sessionStorage`, or Service Worker caches).
+  - Memory-only Google OAuth tokens (optionally cached within their ~55-min lifetime only inside the AES-256-GCM PIN vault).
   - Strict spreadsheet/CSV formula-injection sanitization and URL/input allowlisting.
 
 ---
@@ -90,7 +92,7 @@ Zero-cost, private, dark-mode iOS Progressive Web App backed by your own Google 
 | Styling | **Pure Vanilla CSS** | Obsidian/slate design tokens (`tokens.css`, `global.css`, `budget.css`, `wealth.css`), iOS safe-area insets, 44px tap targets |
 | Cryptography | **Web Crypto API** | Native `crypto.subtle` PBKDF2-HMAC-SHA256 + AES-256-GCM (`src/security/crypto.ts`) |
 | PWA & Offline | **`vite-plugin-pwa`** | Auto-update Service Worker (`clientsClaim`, `skipWaiting`), `standalone` manifest, Workbox `NetworkOnly` for Google APIs |
-| Cloud Backend | **Google Sheets REST API v4 + GIS** | Client-side Google Identity Services OAuth (`https://www.googleapis.com/auth/spreadsheets`) |
+| Cloud Backend | **Apps Script Bridge + Google Sheets API v4** | Zero-tap Apps Script Web App (`doPost`) + optional GIS OAuth (`spreadsheets`) |
 | Quality Tooling | **Vitest 5**, **Oxlint**, **Playwright** | Comprehensive unit suite, zero-warning lint, automated mobile & desktop E2E scenarios |
 
 ### Repository Layout
@@ -106,7 +108,9 @@ meridian-budget-pwa/
 │   └── SHEETS_SCHEMA.md              # Exact 8-tab Schema v2 Google Sheets tables & formulas
 ├── e2e/run_qa.py                     # Playwright automated mobile & desktop E2E suite
 ├── public/                           # Favicon & iOS/Android PWA icons (180, 192, 512)
-├── scripts/security-check.mjs        # Zero-dependency CVE/KEV/PQC/CI security checker
+├── scripts/
+│   ├── meridian-apps-script-bridge.gs # Copy-paste private Google Apps Script Web App bridge
+│   └── security-check.mjs            # Zero-dependency CVE/KEV/PQC/CI security checker
 ├── src/
 │   ├── components/                   # UI tabs, modals, Bank/IBKR importers, PIN lock screen & sparklines
 │   ├── security/                     # AES-GCM crypto, PIN lock, sanitization & URL/input validation

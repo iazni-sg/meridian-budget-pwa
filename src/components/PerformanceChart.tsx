@@ -44,6 +44,7 @@ export interface PerformanceChartProps {
     tickers?: string[],
   ) => Promise<number>;
   isLiveConnected?: boolean;
+  theme?: 'dark' | 'light';
 }
 
 const SVG_W = 360;
@@ -62,6 +63,7 @@ export function PerformanceChart({
   onSyncPriceHistory,
   onBackfillApi,
   isLiveConnected = false,
+  theme = 'dark',
 }: PerformanceChartProps) {
   const [range, setRange] = useState<PerformanceRange>('1M');
   const [metric, setMetric] = useState<PerformanceMetric>('value');
@@ -226,7 +228,18 @@ export function PerformanceChart({
         ? activePoint.pnl >= 0
         : activePoint.twrPct >= 0;
 
-  const lineStroke = mainValPos ? 'var(--accent-teal)' : 'var(--accent-coral)';
+  const lineStroke = mainValPos
+    ? theme === 'light'
+      ? '#047857'
+      : '#00C896'
+    : theme === 'light'
+      ? '#BE123C'
+      : '#F43F5E';
+  const dotHaloStroke = theme === 'light' ? '#FFFFFF' : '#12161C';
+  const zeroStroke =
+    theme === 'light' ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.18)';
+  const crosshairStroke =
+    theme === 'light' ? 'rgba(15, 23, 42, 0.34)' : 'rgba(255, 255, 255, 0.28)';
   const scrubDot = chartGeometry.dots[activeIdx];
   const gradientId = `perf-grad-${idPrefix}`;
 
@@ -396,7 +409,7 @@ export function PerformanceChart({
               x2={SVG_W - PAD_X}
               y1={Math.max(PAD_Y, Math.min(SVG_H - PAD_Y, chartGeometry.zeroY))}
               y2={Math.max(PAD_Y, Math.min(SVG_H - PAD_Y, chartGeometry.zeroY))}
-              stroke="rgba(255,255,255,0.16)"
+              stroke={zeroStroke}
               strokeDasharray="3 3"
               strokeWidth="1"
             />
@@ -421,6 +434,8 @@ export function PerformanceChart({
 
           {chartGeometry.primaryPath ? (
             <path
+              id={`perf-primary-line-${idPrefix}`}
+              data-stroke-color={lineStroke}
               d={chartGeometry.primaryPath}
               fill="none"
               stroke={lineStroke}
@@ -437,7 +452,7 @@ export function PerformanceChart({
                 x2={scrubDot.x}
                 y1={PAD_Y}
                 y2={SVG_H - PAD_Y}
-                stroke="rgba(255,255,255,0.28)"
+                stroke={crosshairStroke}
                 strokeWidth="1"
                 strokeDasharray="2 2"
               />
@@ -446,7 +461,7 @@ export function PerformanceChart({
                 cy={scrubDot.y}
                 r="4"
                 fill={lineStroke}
-                stroke="var(--bg-card)"
+                stroke={dotHaloStroke}
                 strokeWidth="1.5"
               />
               {chartGeometry.benchPaths.map((bp) => {
@@ -459,7 +474,7 @@ export function PerformanceChart({
                     cy={pt.y}
                     r="3.2"
                     fill={bp.color}
-                    stroke="var(--bg-card)"
+                    stroke={dotHaloStroke}
                     strokeWidth="1"
                   />
                 );

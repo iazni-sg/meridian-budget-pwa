@@ -146,3 +146,20 @@ READONLY_USER_SHEET_ENFORCED: true
   - Playwright `e2e/run_qa.py`: `12/12` scenarios passed across `390×844`, `820×1180`, `1440×900` (`0` console/page errors, `0` horizontal overflow), including full Track B Drive folder link, Demo scan, Overview banner jump, Bank preload confirm, Ignore dedup, and Unlink flow.
   - PII grep audit (`src`, `e2e`, `docs`, `README.md`, `SECURITY.md`, `SETUP.md`, `AGENTS.md`): `PII_CLEAN`.
 - **Next Action:** Track B shipped; remaining tracks (A, C, D, E) tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
+
+---
+
+## Upgrade Release — Zero-Tap Apps Script Bridge, Recurring Overlap Sync & Emerald Invest Charts
+- **Timestamp:** `2026-12-15T06:55:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Invest Chart Colors & CSS Tokens (`src/styles/wealth.css`, `src/components/PerformanceChart.tsx`, `src/components/TickerDetailModal.tsx`, `src/components/InvestmentsTab.tsx`):** Removed undefined `--accent-teal` / `--bg-card` tokens causing black SVG strokes; resolved Emerald green (`#00C896` dark / `#047857` light) positive and Coral red (`#F43F5E` dark / `#BE123C` light) negative chart colors and active pill accents.
+  - **Seamless Zero-Tap Sync & Encrypted Vault Cache (`index.html`, `vercel.json`, `vite.config.ts`, `scripts/meridian-apps-script-bridge.gs`, `src/services/appsScriptBridgeTemplate.ts`, `src/services/appsScriptBridge.ts`, `src/security/vaultSecrets.ts`, `src/security/pinLock.ts`, `src/security/validation.ts`, `src/services/googleAuth.ts`, `src/store/financeStore.tsx`, `src/components/SheetsVaultTab.tsx`, `src/components/OverviewTab.tsx`, `src/components/IbkrImportModal.tsx`):** Added copy-paste private Apps Script Web App bridge covering Sheets + read-only Drive scanning (`MERIDIAN_BRIDGE_SECRET` constant-time auth + optional `MERIDIAN_ALLOWED_FOLDER_ID`), AES-256-GCM PIN/Face ID encrypted storage (`meridian_bridge_vault_v1`, `meridian_oauth_cache_v1`), automatic zero-tap unlock sync, `#bridge-sync-section` UI, and `#banner-google-reconnect` suppression when connected.
+  - **SG Bank & Credit Card Recurring Reconciliation & Overlap Merge (`src/services/recurringDetector.ts`, `src/store/financeStore.tsx`, `src/components/BankImportModal.tsx`, `src/styles/wealth.css`):** Added 1-to-1 reconciliation against active recurring schedules, in-place upgrade of overlapping manual / *"Log & Advance"* entries (strictly 1 row, zero double-advance on `nextDueDate`), opt-in drift updates, combined deduplicated multi-month new recurring schedule detection + `#chk-bank-new-rec-*` confirm opt-in, `#bank-recurring-sync-panel`, and updated Diff Summary.
+- **Verification Summary:**
+  - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`68` files, `116` rules).
+  - `npm test` (`vitest run`): `9` test files, `115/115` passed.
+  - `npm run build` (`tsc -b && vite build`): PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: PASS (`0` critical/high/medium, `501` packages, `0` KEV matches).
+  - Playwright `e2e/run_qa.py`: `13/13` scenarios passed across `390×844`, `820×1180`, and `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
+  - Visual screenshot inspection (`docs/screenshots/1-login.png` – `6-sheets.png`): all 6 retaken `390×844` (`2x`) dark Demo Mode screenshots inspected cleanly (`5-invest.png` Emerald 1Y chart, `6-sheets.png` Seamless Bridge panel).
+- **Next Action:** NONE.

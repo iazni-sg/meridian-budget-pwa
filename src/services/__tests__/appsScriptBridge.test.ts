@@ -1,0 +1,257 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  downloadDriveFileViaBridge,
+  fetchWorkbookViaBridge,
+  listDriveStatementFilesViaBridge,
+  pingAppsScriptBridge,
+  syncWorkbookViaBridge,
+  verifyDriveFolderViaBridge,
+} from '../appsScriptBridge';
+import { createStarterSingaporeData } from '../demoData';
+
+const TEST_BRIDGE_URL =
+  'https://script.google.com/macros/s/AKfycbxTestBridgeId1234567890abcdef/exec';
+const TEST_SECRET = 'MeridianSecretKey_ForUnitTests_256BitValue99';
+
+describe('appsScriptBridge', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends CORS simple text/plain POST payloads and verifies bridge ping', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          spreadsheetId: 'sheet-123',
+          title: 'Family Workbook',
+          url: 'https://docs.google.com/spreadsheets/d/sheet-123/edit',
+          tabTitles: ['Transactions', 'Recurring'],
+          driveReady: true,
+          allowedFolderLocked: true,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await pingAppsScriptBridge(TEST_BRIDGE_URL, TEST_SECRET);
+    expect(res.spreadsheetId).toBe('sheet-123');
+    expect(res.driveReady).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(calledUrl).toBe(TEST_BRIDGE_URL);
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({
+      'Content-Type': 'text/plain;charset=utf-8',
+    });
+    expect(JSON.parse(String(init.body))).toEqual({
+      secret: TEST_SECRET,
+      action: 'ping',
+    });
+  });
+
+  it('rejects non-script.google.com URLs and weak secrets before network calls', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      pingAppsScriptBridge('https://evil.example.com/exec', TEST_SECRET),
+    ).rejects.toThrow(/script\.google\.com/);
+    await expect(pingAppsScriptBridge(TEST_BRIDGE_URL, 'short')).rejects.toThrow(
+      /32/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('redacts bridge secret from thrown transport and server errors', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValue(new Error(`Request failed with token=${TEST_SECRET}`));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      pingAppsScriptBridge(TEST_BRIDGE_URL, TEST_SECRET),
+    ).rejects.toThrow(/\[REDACTED\]/);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ok: false,
+            error: `Bad secret ${TEST_SECRET}`,
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    try {
+      await pingAppsScriptBridge(TEST_BRIDGE_URL, TEST_SECRET);
+      expect.unreachable('Expected error');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      expect(msg).not.toContain(TEST_SECRET);
+      expect(msg).toContain('[REDACTED]');
+    }
+  });
+
+  it('fetches and syncs workbooks including Settings and hidden Price_History', async () => {
+    const starter = createStarterSingaporeData();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            spreadsheetId: 'sheet-abc',
+            title: 'Meridian Live',
+            url: 'https://docs.google.com/spreadsheets/d/sheet-abc/edit',
+            tabTitles: ['Transactions', 'Budgets', 'Recurring'],
+            rawTabs: {
+              Transactions: [
+                [
+                  'ID',
+                  'Date',
+                  'Type',
+                  'Category',
+                  'Amount_SGD',
+                  'Note',
+                  'RecurringID',
+                  'SplitGroupID',
+                  'Account',
+                  'ImportSource',
+                  'ExternalRef',
+                  'EntryStatus',
+                  'Subcategory',
+                ],
+                [
+                  't1',
+                  '2026-12-10',
+                  'Expense',
+                  'Food & Dining',
+                  '12.50',
+                  'Hawker lunch',
+                  '',
+                  '',
+                  'DBS Multiplier',
+                  '',
+                  '',
+                  'Cleared',
+                  'Hawker',
+                ],
+              ],
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            spreadsheetId: 'sheet-abc',
+            title: 'Meridian Live',
+            lastSyncedAt: '2026-12-15T06:00:00.000Z',
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const cfg = { webAppUrl: TEST_BRIDGE_URL, secret: TEST_SECRET };
+    const wb = await fetchWorkbookViaBridge(cfg);
+    expect(wb.spreadsheetId).toBe('sheet-abc');
+    expect(wb.data.transactions[0]?.note).toBe('Hawker lunch');
+
+    const syncRes = await syncWorkbookViaBridge(cfg, starter, {
+      settings: { theme_mode: 'dark' },
+      includePriceHistory: true,
+    });
+    expect(syncRes.lastSyncedAt).toBe('2026-12-15T06:00:00.000Z');
+
+    const [, syncInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const body = JSON.parse(String(syncInit.body)) as {
+      action: string;
+      ensureTabs: Array<{ name: string; hidden?: boolean }>;
+      updates: Array<{ tab: string }>;
+    };
+    expect(body.action).toBe('syncWorkbook');
+    expect(body.ensureTabs.some((t) => t.name === 'Settings')).toBe(true);
+    expect(
+      body.ensureTabs.some((t) => t.name === 'Price_History' && t.hidden === true),
+    ).toBe(true);
+    expect(body.updates.some((u) => u.tab === 'Recurring')).toBe(true);
+  });
+
+  it('verifies, lists, and downloads Google Drive statements via bridge', async () => {
+    const base64Csv = btoa('Date,Description,Amount\n2026-12-01,NETFLIX,21.98\n');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            folderId: '1AbC_FolderIdExample9876543210',
+            folderName: 'SG Statements',
+            folderUrl: 'https://drive.google.com/drive/folders/1AbC_FolderIdExample9876543210',
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            folderId: '1AbC_FolderIdExample9876543210',
+            folderName: 'SG Statements',
+            folderUrl: 'https://drive.google.com/drive/folders/1AbC_FolderIdExample9876543210',
+            files: [
+              {
+                id: 'file-1',
+                name: 'uob_dec.csv',
+                mimeType: 'text/csv',
+                sizeBytes: 42,
+                modifiedTime: '2026-12-10T00:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            id: 'file-1',
+            name: 'uob_dec.csv',
+            mimeType: 'text/csv',
+            sizeBytes: 42,
+            base64: base64Csv,
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const cfg = { webAppUrl: TEST_BRIDGE_URL, secret: TEST_SECRET };
+    const folder = await verifyDriveFolderViaBridge(
+      cfg,
+      'https://drive.google.com/drive/folders/1AbC_FolderIdExample9876543210',
+    );
+    expect(folder.folderName).toBe('SG Statements');
+
+    const listed = await listDriveStatementFilesViaBridge(cfg, folder.folderId);
+    expect(listed.files).toHaveLength(1);
+
+    const file = await downloadDriveFileViaBridge(
+      cfg,
+      folder.folderId,
+      listed.files[0],
+    );
+    expect(file.name).toBe('uob_dec.csv');
+    expect(await file.text()).toContain('NETFLIX');
+  });
+});

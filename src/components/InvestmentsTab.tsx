@@ -65,7 +65,9 @@ export function InvestmentsTab() {
     data,
     mode,
     signedIn,
+    bridgeConnected,
     activeSheet,
+    resolvedTheme,
     portfolio,
     userLayoutConfig,
     addInvestmentTxn,
@@ -360,7 +362,8 @@ export function InvestmentsTab() {
                 priceHistory={data.priceHistory}
                 onSyncPriceHistory={syncPriceHistoryToSheet}
                 onBackfillApi={backfillPriceHistoryWithApi}
-                isLiveConnected={mode === 'live' && Boolean(activeSheet) && signedIn}
+                isLiveConnected={mode === 'live' && Boolean(activeSheet) && (signedIn || bridgeConnected)}
+                theme={resolvedTheme}
               />
 
               <details id="invest-yahoo-note" className="invest-yahoo-disclosure">
@@ -700,9 +703,10 @@ export function InvestmentsTab() {
       })}
 
       <TickerDetailModal
-            priceHistory={data.priceHistory}
+        priceHistory={data.priceHistory}
         holding={selectedHolding}
         transactions={data.investmentTxns}
+        theme={resolvedTheme}
         onClose={() => setSelectedTicker(null)}
         onQuickLogTrade={(ticker, currency) => {
           setSelectedTicker(null);

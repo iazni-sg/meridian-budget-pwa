@@ -8,8 +8,10 @@ import {
 } from '../demoData';
 import {
   authorizeGoogleDriveReadOnly,
+  getTokenSessionSnapshot,
   getValidToken,
   hasDriveReadScope,
+  hydrateTokenSession,
   isSignedIn,
   signInWithGoogle,
   signOutGoogle,
@@ -1015,7 +1017,38 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
     expect(legacyDiag.status).toBe('healthy');
     expect(legacyDiag.score).toBe(100);
   });
+
+  it('hydrates cached OAuth sessions in memory only without touching Web Storage and rejects expired tokens', () => {
+    signOutGoogle();
+    localStorage.clear();
+    sessionStorage.clear();
+
+    const ok = hydrateTokenSession({
+      accessToken: 'cached-mem-token',
+      expiresAt: Date.now() + 10 * 60_000,
+      grantedScopes: [
+        'https://www.googleapis.com/auth/spreadsheets',
+        'https://www.googleapis.com/auth/drive.readonly',
+      ],
+    });
+    expect(ok).toBe(true);
+    expect(getValidToken()).toBe('cached-mem-token');
+    expect(hasDriveReadScope()).toBe(true);
+    expect(getTokenSessionSnapshot()?.accessToken).toBe('cached-mem-token');
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+
+    signOutGoogle();
+    const expiredOk = hydrateTokenSession({
+      accessToken: 'nearly-expired-token',
+      expiresAt: Date.now() + 5_000,
+      grantedScopes: ['https://www.googleapis.com/auth/spreadsheets'],
+    });
+    expect(expiredOk).toBe(false);
+    expect(getValidToken()).toBeNull();
+  });
 });
+
 
 
 

@@ -11,6 +11,8 @@ import {
 } from '../passkey';
 import {
   APP_PREFS_KEY,
+  BRIDGE_SECRET_KEY,
+  OAUTH_CACHE_KEY,
   PIN_META_KEY,
   SNAPSHOTS_KEY,
   VAULT_DATA_KEY,
@@ -31,12 +33,23 @@ import {
 import {
   extractDriveFolderId,
   extractSpreadsheetId,
+  validateAppsScriptBridgeUrl,
+  validateBridgeSecret,
   validateClientId,
   validateExchangeTicker,
   validateISODate,
   validateNonNegativeNumber,
   validatePositiveNumber,
 } from '../validation';
+import {
+  clearStoredBridgeConfig,
+  clearStoredOAuthCache,
+  generateBridgeSecret,
+  loadEncryptedBridgeConfig,
+  loadEncryptedOAuthCache,
+  saveEncryptedBridgeConfig,
+  saveEncryptedOAuthCache,
+} from '../vaultSecrets';
 
 describe('sanitize', () => {
   describe('sanitizeForSheetCell', () => {
@@ -618,3 +631,139 @@ describe('pinLock', () => {
     }
   });
 });
+
+describe('vaultSecrets & bridge validation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('validates Apps Script Web App URLs and 256-bit bridge secrets strictly', () => {
+    expect(
+      validateAppsScriptBridgeUrl(
+        'https://script.google.com/macros/s/AKfycbxValidDeploymentId123456/exec',
+      ),
+    ).toBe(
+      'https://script.google.com/macros/s/AKfycbxValidDeploymentId123456/exec',
+    );
+    expect(
+      validateAppsScriptBridgeUrl(
+        'https://script.google.com/macros/s/AKfycbxValidDeploymentId123456/exec/',
+      ),
+    ).toBeNull();
+    expect(
+      validateAppsScriptBridgeUrl(
+        'http://script.google.com/macros/s/AKfycbxValidDeploymentId123456/exec',
+      ),
+    ).toBeNull();
+    expect(
+      validateAppsScriptBridgeUrl(
+        'https://evil.example.com/macros/s/AKfycbxValidDeploymentId123456/exec',
+      ),
+    ).toBeNull();
+
+    const secret = generateBridgeSecret();
+    expect(secret.length).toBeGreaterThanOrEqual(40);
+    expect(validateBridgeSecret(secret)).toBe(true);
+    expect(validateBridgeSecret('too-short')).toBe(false);
+    expect(validateBridgeSecret(`${secret} has space`)).toBe(false);
+  });
+
+  it('encrypts bridge config & OAuth cache with AES-256-GCM and clears them cleanly on disablePinLock / wipeLocalVault', async () => {
+    await enablePinLock('246810');
+    localStorage.setItem(APP_PREFS_KEY, '{"theme":"obsidian"}');
+
+    const secret = generateBridgeSecret();
+    await saveEncryptedBridgeConfig(
+      {
+        webAppUrl:
+          'https://script.google.com/macros/s/AKfycbxTestBridge123456/exec',
+        secret,
+        spreadsheetId: 'sheet-xyz',
+        spreadsheetTitle: 'Test Sheet',
+        driveReady: true,
+      },
+      '246810',
+    );
+
+    const rawBridge = localStorage.getItem(BRIDGE_SECRET_KEY);
+    expect(rawBridge).toBeTruthy();
+    expect(rawBridge).not.toContain(secret);
+
+    const loadedBridge = await loadEncryptedBridgeConfig('246810');
+    expect(loadedBridge?.secret).toBe(secret);
+    expect(loadedBridge?.spreadsheetTitle).toBe('Test Sheet');
+    expect(await loadEncryptedBridgeConfig('999999')).toBeNull();
+
+    await saveEncryptedOAuthCache(
+      {
+        accessToken: 'oauth-short-lived-token',
+        expiresAt: Date.now() + 10 * 60_000,
+        grantedScopes: ['https://www.googleapis.com/auth/spreadsheets'],
+      },
+      '246810',
+    );
+    const rawOAuth = localStorage.getItem(OAUTH_CACHE_KEY);
+    expect(rawOAuth).toBeTruthy();
+    expect(rawOAuth).not.toContain('oauth-short-lived-token');
+    const loadedOAuth = await loadEncryptedOAuthCache('246810');
+    expect(loadedOAuth?.accessToken).toBe('oauth-short-lived-token');
+
+    await saveEncryptedOAuthCache(
+      {
+        accessToken: 'expired-token',
+        expiresAt: Date.now() + 5_000,
+        grantedScopes: [],
+      },
+      '246810',
+    );
+    expect(localStorage.getItem(OAUTH_CACHE_KEY)).toBeNull();
+
+    await saveEncryptedOAuthCache(
+      {
+        accessToken: 'oauth-to-wipe',
+        expiresAt: Date.now() + 10 * 60_000,
+        grantedScopes: [],
+      },
+      '246810',
+    );
+    clearStoredBridgeConfig();
+    clearStoredOAuthCache();
+    expect(localStorage.getItem(BRIDGE_SECRET_KEY)).toBeNull();
+    expect(localStorage.getItem(OAUTH_CACHE_KEY)).toBeNull();
+
+    await saveEncryptedBridgeConfig(
+      {
+        webAppUrl:
+          'https://script.google.com/macros/s/AKfycbxTestBridge123456/exec',
+        secret,
+      },
+      '246810',
+    );
+    await saveEncryptedOAuthCache(
+      {
+        accessToken: 'oauth-2',
+        expiresAt: Date.now() + 10 * 60_000,
+        grantedScopes: [],
+      },
+      '246810',
+    );
+
+    disablePinLock();
+    expect(localStorage.getItem(BRIDGE_SECRET_KEY)).toBeNull();
+    expect(localStorage.getItem(OAUTH_CACHE_KEY)).toBeNull();
+
+    await saveEncryptedBridgeConfig(
+      {
+        webAppUrl:
+          'https://script.google.com/macros/s/AKfycbxTestBridge123456/exec',
+        secret,
+      },
+      '246810',
+    );
+    wipeLocalVault();
+    expect(localStorage.getItem(BRIDGE_SECRET_KEY)).toBeNull();
+    expect(localStorage.getItem(OAUTH_CACHE_KEY)).toBeNull();
+    expect(localStorage.getItem(APP_PREFS_KEY)).toBe('{"theme":"obsidian"}');
+  });
+});
+

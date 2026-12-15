@@ -30,8 +30,12 @@ import {
 } from '../services/bankStatementParser';
 import { getSubcategoriesForCategory } from '../services/categoryCatalog';
 import {
+  combineCandidatesDeduplicated,
   detectRecurringSuggestions,
+  normalizeMerchantStem,
+  reconcileBankRowsWithRecurring,
   rowsToCandidates,
+  txnsToCandidates,
   type RecurringSuggestion,
 } from '../services/recurringDetector';
 import {
@@ -44,6 +48,8 @@ import type {
   DriveStatementFile,
   ParsedBankRow,
   ParsedBankStatement,
+  RecurringNewScheduleProposal,
+  RecurringReconciliationProposal,
   Transaction,
   TransactionEntryStatus,
 } from '../types/finance';
@@ -141,6 +147,7 @@ function BankImportContent({
     data,
     mode,
     signedIn,
+    bridgeConnected,
     activeSheet,
     autoSyncOnImport,
     importBankStatements,
@@ -162,6 +169,15 @@ function BankImportContent({
   const [dismissedRecKeys, setDismissedRecKeys] = useState<string[]>([]);
   const [recOverrides, setRecOverrides] = useState<
     Record<string, { name: string; amountSgd: string }>
+  >({});
+  const [reconcileIncludeMap, setReconcileIncludeMap] = useState<
+    Record<string, boolean>
+  >({});
+  const [reconcileUpdateAmtMap, setReconcileUpdateAmtMap] = useState<
+    Record<string, boolean>
+  >({});
+  const [selectedNewRecKeys, setSelectedNewRecKeys] = useState<
+    Record<string, boolean>
   >({});
   const preloadedRef = useRef(false);
 
@@ -201,6 +217,37 @@ function BankImportContent({
     return [...data.transactions, ...synthetic];
   }, [data.transactions, rows]);
 
+  const promoteManualOverlapRows = useCallback(
+    (incoming: EditableBankRow[]): EditableBankRow[] => {
+      const existingRefs = new Set<string>();
+      for (const t of data.transactions) {
+        if (t.externalRef && t.externalRef.trim()) {
+          existingRefs.add(t.externalRef.trim().toLowerCase());
+        }
+      }
+      return incoming.map((row) => {
+        if (!row.isDuplicate) return row;
+        if (
+          row.externalRef &&
+          row.externalRef.trim() &&
+          existingRefs.has(row.externalRef.trim().toLowerCase())
+        ) {
+          return row;
+        }
+        const check = reconcileBankRowsWithRecurring(
+          [{ ...row, included: true }],
+          data.recurring,
+          data.transactions,
+        );
+        if (check.some((p) => Boolean(p.overlappingTxnId))) {
+          return { ...row, isDuplicate: false, included: true };
+        }
+        return row;
+      });
+    },
+    [data.recurring, data.transactions],
+  );
+
   const appendParsedStatement = (
     stmt: ParsedBankStatement,
     rawCsvText?: string,
@@ -214,10 +261,12 @@ function BankImportContent({
       overrideYearMonth,
       statement: stmt,
     };
-    const taggedRows: EditableBankRow[] = stmt.rows.map((r) => ({
-      ...r,
-      entryId,
-    }));
+    const taggedRows: EditableBankRow[] = promoteManualOverlapRows(
+      stmt.rows.map((r) => ({
+        ...r,
+        entryId,
+      })),
+    );
 
     setEntries((prev) => {
       const nextEntries = [...prev, newEntry];
@@ -327,7 +376,7 @@ function BankImportContent({
       }
 
       setEntries(nextEntries);
-      setRows(nextRows);
+      setRows(promoteManualOverlapRows(nextRows));
       setProposals(
         buildBankAccountProposals(
           nextEntries.map((ent) => ent.statement),
@@ -340,7 +389,15 @@ function BankImportContent({
       setParseErrors(nextErrors);
       setIsParsing(false);
     },
-    [batchExistingTxns, data.accounts, data.budgets, data.merchantRules, entries, rows],
+    [
+      batchExistingTxns,
+      data.accounts,
+      data.budgets,
+      data.merchantRules,
+      entries,
+      promoteManualOverlapRows,
+      rows,
+    ],
   );
 
   useEffect(() => {
@@ -438,7 +495,7 @@ function BankImportContent({
       setEntries(updatedEntries);
       setRows([
         ...otherRows,
-        ...reparsed.rows.map((r) => ({ ...r, entryId })),
+        ...promoteManualOverlapRows(reparsed.rows.map((r) => ({ ...r, entryId }))),
       ]);
       setProposals(
         buildBankAccountProposals(
@@ -453,15 +510,96 @@ function BankImportContent({
     }
   };
 
-  const recurringSuggestions = useMemo(
-    () =>
-      detectRecurringSuggestions(
-        rowsToCandidates(rows),
-        data.recurring,
-        new Set(dismissedRecKeys),
+  const reconciliationProposals = useMemo<RecurringReconciliationProposal[]>(() => {
+    const raw = reconcileBankRowsWithRecurring(
+      rows,
+      data.recurring,
+      data.transactions,
+    );
+    return raw.map((prop) => ({
+      ...prop,
+      include: reconcileIncludeMap[prop.matchedRowTempId] ?? prop.include,
+      updateScheduleAmount:
+        reconcileUpdateAmtMap[prop.matchedRowTempId] ??
+        prop.updateScheduleAmount,
+    }));
+  }, [
+    rows,
+    data.recurring,
+    data.transactions,
+    reconcileIncludeMap,
+    reconcileUpdateAmtMap,
+  ]);
+
+  const reconciliationByRowId = useMemo(() => {
+    const map = new Map<string, RecurringReconciliationProposal>();
+    for (const prop of reconciliationProposals) {
+      map.set(prop.matchedRowTempId, prop);
+    }
+    return map;
+  }, [reconciliationProposals]);
+
+  const recurringSuggestions = useMemo(() => {
+    const includedRows = rows.filter((r) => r.included);
+    if (includedRows.length === 0) return [];
+    const matchedRowIds = new Set(
+      reconciliationProposals
+        .filter((p) => p.include)
+        .map((p) => p.matchedRowTempId),
+    );
+    const unmatchedUploadCandidates = rowsToCandidates(
+      includedRows.filter((r) => !matchedRowIds.has(r.tempId)),
+    );
+    if (unmatchedUploadCandidates.length === 0) return [];
+
+    const allowedKeys = new Set(
+      unmatchedUploadCandidates.map(
+        (c) => `${c.type}:${normalizeMerchantStem(c.description || c.category)}`,
       ),
-    [rows, data.recurring, dismissedRecKeys],
-  );
+    );
+    const combined = combineCandidatesDeduplicated(
+      rowsToCandidates(includedRows),
+      txnsToCandidates(data.transactions),
+    );
+
+    return detectRecurringSuggestions(
+      combined,
+      data.recurring,
+      new Set(dismissedRecKeys),
+    ).filter((s) => allowedKeys.has(s.key));
+  }, [
+    rows,
+    reconciliationProposals,
+    data.transactions,
+    data.recurring,
+    dismissedRecKeys,
+  ]);
+
+  const selectedNewSchedules = useMemo<RecurringNewScheduleProposal[]>(() => {
+    return recurringSuggestions
+      .slice(0, 6)
+      .filter((sug) => Boolean(selectedNewRecKeys[sug.key]))
+      .map((sug) => {
+        const ov = recOverrides[sug.key];
+        const cleanName = (ov?.name ?? sug.name).trim() || sug.name;
+        const parsedAmt = ov ? Number(ov.amountSgd) : sug.amountSgd;
+        const validAmt =
+          Number.isFinite(parsedAmt) && parsedAmt > 0 ? parsedAmt : sug.amountSgd;
+        return {
+          key: sug.key,
+          name: cleanName,
+          category: sug.category,
+          type: sug.type,
+          amountSgd: Number(validAmt.toFixed(2)),
+          frequency: sug.frequency,
+          nextDueDate: sug.nextDueDate,
+          occurrences: sug.occurrences,
+          confidence: sug.confidence,
+          reason: sug.reason,
+          include: true,
+        };
+      });
+  }, [recurringSuggestions, selectedNewRecKeys, recOverrides]);
 
   const handleDownloadCleanCsv = (stmt: ParsedBankStatement) => {
     const csv = exportParsedBankStatementToCsv(stmt);
@@ -511,11 +649,23 @@ function BankImportContent({
     setDismissedRecKeys((prev) =>
       prev.includes(sug.key) ? prev : [...prev, sug.key],
     );
+    setSelectedNewRecKeys((prev) => {
+      if (!prev[sug.key]) return prev;
+      const copy = { ...prev };
+      delete copy[sug.key];
+      return copy;
+    });
     pushToast('success', `Added "${cleanName}" (${sug.type}) to Recurring.`);
   };
 
   const handleDismissRecurringSuggestion = (key: string) => {
     setDismissedRecKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    setSelectedNewRecKeys((prev) => {
+      if (!prev[key]) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
   };
 
   const updateRowPatch = (
@@ -543,6 +693,9 @@ function BankImportContent({
     setReviewFilter('all');
     setDismissedRecKeys([]);
     setRecOverrides({});
+    setReconcileIncludeMap({});
+    setReconcileUpdateAmtMap({});
+    setSelectedNewRecKeys({});
   };
 
   const counts = useMemo(() => {
@@ -556,10 +709,23 @@ function BankImportContent({
       (r) => r.entryStatus === 'Transfer' || r.entryStatus === 'Excluded',
     ).length;
     const editedAccounts = proposals.filter((p) => p.include).length;
+    const includedReconciliations = reconciliationProposals.filter((p) => p.include);
+    const mergedOverlaps = includedReconciliations.filter((p) =>
+      Boolean(p.overlappingTxnId),
+    ).length;
+    const reconciledSchedules = new Set(
+      includedReconciliations.map((p) => p.recurringId),
+    ).size;
+    const selectedNewRecurring = selectedNewSchedules.length;
+    const addedNewTxns = Math.max(0, includedRows.length - mergedOverlaps);
 
     return {
       total: rows.length,
       added: includedRows.length,
+      addedNewTxns,
+      mergedOverlaps,
+      reconciledSchedules,
+      selectedNewRecurring,
       editedAccounts,
       removed: 0,
       skipped: rows.length - includedRows.length,
@@ -568,7 +734,7 @@ function BankImportContent({
       filterTransferCount: transferRows.length,
       filterDupCount: dupRows.length,
     };
-  }, [rows, proposals]);
+  }, [rows, proposals, reconciliationProposals, selectedNewSchedules]);
 
   const filteredRows = useMemo(() => {
     switch (reviewFilter) {
@@ -587,7 +753,12 @@ function BankImportContent({
   }, [rows, reviewFilter]);
 
   const handleConfirm = async () => {
-    if (isApplying || (counts.added === 0 && counts.editedAccounts === 0)) {
+    if (
+      isApplying ||
+      (counts.added === 0 &&
+        counts.editedAccounts === 0 &&
+        counts.selectedNewRecurring === 0)
+    ) {
       return;
     }
     setIsApplying(true);
@@ -596,6 +767,8 @@ function BankImportContent({
         statements: entries.map((e) => e.statement),
         rowsToAdd: rows,
         accountUpdates: proposals,
+        recurringReconciliations: reconciliationProposals,
+        newRecurringSchedules: selectedNewSchedules,
         autoSyncToSheets: autoSync,
       });
       if (initialDriveFiles && initialDriveFiles.length > 0) {
@@ -613,7 +786,8 @@ function BankImportContent({
 
   const activeEncrypted = pendingPdfs[0] ?? null;
   const hasStatements = entries.length > 0;
-  const isLiveConnected = mode === 'live' && Boolean(activeSheet) && signedIn;
+  const isLiveConnected =
+    mode === 'live' && Boolean(activeSheet) && (signedIn || bridgeConnected);
 
   return (
     <div
@@ -937,6 +1111,109 @@ function BankImportContent({
               </div>
             </div>
 
+            {reconciliationProposals.length > 0 ? (
+              <div
+                id="bank-recurring-sync-panel"
+                className="field-group"
+                role="region"
+                aria-label="Matched recurring schedules and overlap reconciliation"
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Repeat size={15} className="text-pos" aria-hidden="true" />
+                  <span className="field-label" style={{ margin: 0 }}>
+                    Recurring Schedule Sync &amp; Overlap Check ({reconciliationProposals.length})
+                  </span>
+                </div>
+                <p className="field-hint" style={{ margin: '2px 0 6px' }}>
+                  Matched statement payments advance upcoming due dates automatically without double-advancing and upgrade matching manual / &ldquo;Log &amp; Advance&rdquo; rows in-place.
+                </p>
+                <div className="bank-rec-sync-list">
+                  {reconciliationProposals.map((prop, idx) => (
+                    <div
+                      key={`${prop.recurringId}-${prop.matchedRowTempId}`}
+                      className={`bank-rec-sync-row ${prop.overlappingTxnId ? 'is-overlap' : ''}`}
+                    >
+                      <label
+                        className="ibkr-checkbox-row"
+                        htmlFor={`chk-bank-reconcile-${idx}`}
+                      >
+                        <input
+                          id={`chk-bank-reconcile-${idx}`}
+                          type="checkbox"
+                          checked={prop.include}
+                          disabled={isApplying}
+                          onChange={(e) =>
+                            setReconcileIncludeMap((prev) => ({
+                              ...prev,
+                              [prop.matchedRowTempId]: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span className="bank-rec-sync-top">
+                          <strong>{prop.recurringName}</strong>
+                          <span className="tabular-num">
+                            ({formatCurrency(prop.matchedRowAmountSgd, 'SGD')} on{' '}
+                            {prop.matchedRowDate})
+                          </span>
+                          {prop.overlappingTxnId ? (
+                            <span className="pill pill-pos">
+                              Merges Manual Overlap
+                            </span>
+                          ) : (
+                            <span className="pill pill-sky">
+                              Recurring Match
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                      <div className="bank-rec-sync-meta">
+                        {prop.overlappingTxnId ? (
+                          <span>
+                            Upgrades existing entry ({prop.overlappingTxnDate},{' '}
+                            {formatCurrency(
+                              prop.overlappingTxnAmountSgd ??
+                                prop.scheduleAmountSgd,
+                              'SGD',
+                            )}
+                            ) in-place — zero duplicates
+                          </span>
+                        ) : null}
+                        <span>
+                          {prop.willAdvanceDueDate
+                            ? `Next due (${prop.frequency}): ${prop.currentNextDueDate} → ${prop.proposedNextDueDate}`
+                            : `Next due (${prop.frequency}): stays ${prop.currentNextDueDate} (cycle already current)`}
+                        </span>
+                      </div>
+                      {prop.amountDrifted && prop.include ? (
+                        <label
+                          className="ibkr-checkbox-row bank-rec-drift-row"
+                          htmlFor={`chk-bank-reconcile-amt-${idx}`}
+                        >
+                          <input
+                            id={`chk-bank-reconcile-amt-${idx}`}
+                            type="checkbox"
+                            checked={prop.updateScheduleAmount}
+                            disabled={isApplying}
+                            onChange={(e) =>
+                              setReconcileUpdateAmtMap((prev) => ({
+                                ...prev,
+                                [prop.matchedRowTempId]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span>
+                            Update schedule baseline from{' '}
+                            {formatCurrency(prop.scheduleAmountSgd, 'SGD')} to{' '}
+                            {formatCurrency(prop.matchedRowAmountSgd, 'SGD')}
+                          </span>
+                        </label>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             {recurringSuggestions.length > 0 ? (
               <div
                 id="bank-recurring-suggestions"
@@ -951,7 +1228,7 @@ function BankImportContent({
                   </span>
                 </div>
                 <p className="field-hint" style={{ margin: '2px 0 6px' }}>
-                  Review, adjust amount or name, and add straight to Recurring (already-tracked schedules are auto-deduplicated).
+                  Review, adjust amount or name, and either opt in to create on Confirm Import or add immediately (already-tracked schedules are deduplicated).
                 </p>
                 <div className="rec-suggest-list">
                   {recurringSuggestions.slice(0, 6).map((sug, sIdx) => {
@@ -969,6 +1246,24 @@ function BankImportContent({
                             Next: {sug.nextDueDate}
                           </span>
                         </div>
+                        <label
+                          className="rec-suggest-optin"
+                          htmlFor={`chk-bank-new-rec-${sIdx}`}
+                        >
+                          <input
+                            id={`chk-bank-new-rec-${sIdx}`}
+                            type="checkbox"
+                            checked={Boolean(selectedNewRecKeys[sug.key])}
+                            disabled={isApplying}
+                            onChange={(e) =>
+                              setSelectedNewRecKeys((prev) => ({
+                                ...prev,
+                                [sug.key]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span>Add on Confirm Import</span>
+                        </label>
                         <div className="bank-review-controls">
                           <input
                             type="text"
@@ -1041,9 +1336,21 @@ function BankImportContent({
               >
                 <div className="diff-bucket is-added">
                   <div className="diff-bucket-num tabular-num">
-                    +{counts.added}
+                    +{counts.addedNewTxns}
                   </div>
-                  <div className="diff-bucket-label">Added Rows</div>
+                  <div className="diff-bucket-label">New Txns</div>
+                </div>
+                <div className="diff-bucket is-recurring">
+                  <div className="diff-bucket-num tabular-num">
+                    ~{counts.mergedOverlaps}
+                  </div>
+                  <div className="diff-bucket-label">Merged Overlaps</div>
+                </div>
+                <div className="diff-bucket is-recurring">
+                  <div className="diff-bucket-num tabular-num">
+                    {counts.reconciledSchedules + counts.selectedNewRecurring}
+                  </div>
+                  <div className="diff-bucket-label">Recurring Sync</div>
                 </div>
                 <div className="diff-bucket is-edited">
                   <div className="diff-bucket-num tabular-num">
@@ -1179,6 +1486,19 @@ function BankImportContent({
                             {row.foreignCurrencyNote}
                           </span>
                         ) : null}
+                        {(() => {
+                          const recProp = reconciliationByRowId.get(row.tempId);
+                          if (!recProp || !recProp.include) return null;
+                          return recProp.overlappingTxnId ? (
+                            <span className="pill pill-pos">
+                              Merges Overlap
+                            </span>
+                          ) : (
+                            <span className="pill pill-sky">
+                              Recurring Match
+                            </span>
+                          );
+                        })()}
                       </div>
                       <div className="bank-review-desc">{row.description}</div>
                       <div className="bank-review-controls">
@@ -1294,7 +1614,9 @@ function BankImportContent({
                 className="btn btn-primary"
                 disabled={
                   isApplying ||
-                  (counts.added === 0 && counts.editedAccounts === 0)
+                  (counts.added === 0 &&
+                    counts.editedAccounts === 0 &&
+                    counts.selectedNewRecurring === 0)
                 }
                 onClick={() => {
                   void handleConfirm();
@@ -1302,7 +1624,7 @@ function BankImportContent({
               >
                 {isApplying
                   ? 'Applying Import...'
-                  : `Confirm Import (+${counts.added} rows, ~${counts.editedAccounts} accts)`}
+                  : `Confirm Import (+${counts.addedNewTxns} new${counts.mergedOverlaps > 0 ? `, ~${counts.mergedOverlaps} merged` : ''}, ~${counts.editedAccounts} accts)`}
               </button>
             </div>
           </>

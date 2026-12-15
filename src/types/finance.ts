@@ -494,10 +494,47 @@ export interface BankAccountBalanceProposal {
   include: boolean;
 }
 
+export interface RecurringReconciliationProposal {
+  recurringId: string;
+  recurringName: string;
+  matchedRowTempId: string;
+  matchedRowDate: string;
+  matchedRowDescription: string;
+  matchedRowAmountSgd: number;
+  scheduleAmountSgd: number;
+  frequency: RecurringFrequency;
+  currentNextDueDate: string;
+  proposedNextDueDate: string;
+  willAdvanceDueDate: boolean;
+  overlappingTxnId?: string;
+  overlappingTxnDate?: string;
+  overlappingTxnAmountSgd?: number;
+  overlappingTxnNote?: string;
+  amountDrifted: boolean;
+  updateScheduleAmount: boolean;
+  include: boolean;
+}
+
+export interface RecurringNewScheduleProposal {
+  key: string;
+  name: string;
+  category: string;
+  type: TransactionType;
+  amountSgd: number;
+  frequency: RecurringFrequency;
+  nextDueDate: string;
+  occurrences: number;
+  confidence: 'high' | 'medium';
+  reason: string;
+  include: boolean;
+}
+
 export interface BankImportApplyInput {
   statements: ParsedBankStatement[];
   rowsToAdd: ParsedBankRow[];
   accountUpdates: BankAccountBalanceProposal[];
+  recurringReconciliations?: RecurringReconciliationProposal[];
+  newRecurringSchedules?: RecurringNewScheduleProposal[];
   autoSyncToSheets?: boolean;
 }
 
@@ -506,8 +543,28 @@ export interface BankImportApplyResult {
   editedAccountsCount: number;
   skippedCount: number;
   transferCount: number;
+  mergedOverlapCount?: number;
+  advancedRecurringCount?: number;
+  addedRecurringCount?: number;
   snapshotId: string;
   syncedToSheets: boolean;
+}
+
+export interface AppsScriptBridgeConfig {
+  webAppUrl: string;
+  secret: string;
+  spreadsheetTitle?: string;
+  spreadsheetId?: string;
+  spreadsheetUrl?: string;
+  lastVerifiedAt?: string;
+  driveReady?: boolean;
+  allowedFolderLocked?: boolean;
+}
+
+export interface CachedGoogleOAuthToken {
+  accessToken: string;
+  expiresAt: number;
+  grantedScopes: string[];
 }
 
 export type DriveStatementCategory = 'bank' | 'ibkr';
@@ -557,6 +614,4 @@ export interface DrivePreparedReviewBatch {
   ibkrFiles: File[];
   ibkrDriveFiles: DriveStatementFile[];
 }
-
-
 

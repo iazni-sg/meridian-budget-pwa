@@ -1936,10 +1936,10 @@
   min-height: 138px;
   padding: 18px 14px;
   border-radius: var(--radius-md);
-  border: 1.5px dashed rgba(45, 212, 191, 0.48);
+  border: 1.5px dashed rgba(0, 200, 150, 0.48);
   background: linear-gradient(
     180deg,
-    rgba(45, 212, 191, 0.08) 0%,
+    var(--accent-emerald-dim) 0%,
     rgba(255, 255, 255, 0.02) 100%
   );
   color: var(--text-primary);
@@ -1950,11 +1950,11 @@
 
 .bank-upload-zone:hover,
 .bank-upload-zone:focus-within {
-  border-color: var(--accent-teal);
+  border-color: var(--accent-emerald);
   background: linear-gradient(
     180deg,
-    rgba(45, 212, 191, 0.14) 0%,
-    rgba(45, 212, 191, 0.04) 100%
+    rgba(0, 200, 150, 0.18) 0%,
+    rgba(0, 200, 150, 0.04) 100%
   );
 }
 
@@ -1966,12 +1966,12 @@
   min-height: 44px;
   padding: 10px 18px;
   border-radius: 999px;
-  background-color: var(--accent-teal);
-  color: #041311;
+  background-color: var(--accent-emerald);
+  color: var(--text-inverse);
   font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: -0.01em;
-  box-shadow: 0 6px 18px rgba(45, 212, 191, 0.24);
+  box-shadow: 0 6px 18px rgba(0, 200, 150, 0.24);
 }
 
 .bank-upload-subtext {
@@ -2000,8 +2000,8 @@
   min-height: 38px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(45, 212, 191, 0.42);
-  color: var(--accent-teal);
+  border: 1px solid var(--accent-emerald);
+  color: var(--accent-emerald);
   font-size: 0.8rem;
   font-weight: 600;
   text-decoration: none;
@@ -2009,7 +2009,7 @@
 }
 
 .bank-external-link:hover {
-  background-color: rgba(45, 212, 191, 0.12);
+  background-color: var(--accent-emerald-dim);
 }
 
 .bank-modal,
@@ -2113,8 +2113,8 @@
 }
 
 .rec-type-pill.is-active {
-  border-color: var(--accent-teal);
-  background-color: rgba(45, 212, 191, 0.14);
+  border-color: var(--accent-emerald);
+  background-color: var(--accent-emerald-dim);
   color: var(--text-primary);
 }
 
@@ -2253,8 +2253,8 @@
 }
 
 .perf-mini-btn.is-active {
-  background-color: rgba(45, 212, 191, 0.16);
-  color: var(--accent-teal);
+  background-color: var(--accent-emerald-dim);
+  color: var(--accent-emerald);
 }
 
 .perf-range-strip {
@@ -2285,8 +2285,8 @@
 }
 
 .perf-range-btn.is-active {
-  border-color: rgba(45, 212, 191, 0.45);
-  background-color: rgba(45, 212, 191, 0.14);
+  border-color: var(--accent-emerald);
+  background-color: var(--accent-emerald-dim);
   color: var(--text-primary);
 }
 
@@ -2474,6 +2474,85 @@
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+/* ── Bank Import Recurring Sync & Overlap Merge Panel ──────────────────────────── */
+.diff-summary-grid {
+  grid-template-columns: repeat(auto-fit, minmax(98px, 1fr));
+}
+
+.diff-bucket.is-recurring {
+  border-color: rgba(0, 200, 150, 0.42);
+  background-color: var(--accent-emerald-dim);
+}
+
+.diff-bucket.is-recurring .diff-bucket-num {
+  color: var(--accent-emerald);
+}
+
+.bank-rec-sync-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bank-rec-sync-row {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bank-rec-sync-row.is-overlap {
+  border-color: rgba(0, 200, 150, 0.48);
+  background-color: rgba(0, 200, 150, 0.06);
+}
+
+.bank-rec-sync-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+}
+
+.bank-rec-sync-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 24px;
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.bank-rec-drift-row {
+  padding-left: 24px;
+  font-size: 0.78rem;
+}
+
+.rec-suggest-optin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .diff-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bank-rec-sync-meta,
+  .bank-rec-drift-row {
+    padding-left: 0;
+  }
 }
 
 

@@ -6,6 +6,8 @@ import {
   Download,
   Expand,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   Fingerprint,
   FolderSync,
@@ -32,6 +34,8 @@ import {
 } from 'lucide-react';
 import { isPlatformAuthenticatorAvailable } from '../security/passkey';
 import { FIXED_PIN_LENGTH } from '../security/pinLock';
+import { generateBridgeSecret } from '../security/vaultSecrets';
+import { MERIDIAN_APPS_SCRIPT_TEMPLATE } from '../services/appsScriptBridgeTemplate';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type {
@@ -75,6 +79,9 @@ export function SheetsVaultTab() {
     autoSyncOnImport,
     clientId,
     signedIn,
+    bridgeConfig,
+    bridgeConnected,
+    bridgePersistedInVault,
     hasDriveScope,
     driveFolder,
     driveScanItems,
@@ -92,6 +99,8 @@ export function SheetsVaultTab() {
     openLayoutEditor,
     setAutoSyncOnImport,
     setClientId,
+    configureAppsScriptBridge,
+    disconnectAppsScriptBridge,
     signInGoogle,
     signOutGoogle,
     connectSheetByUrl,
@@ -126,6 +135,14 @@ export function SheetsVaultTab() {
 
   const [clientIdDraft, setClientIdDraft] = useState<string | null>(null);
   const clientIdInput = clientIdDraft ?? clientId;
+  const [bridgeUrlDraft, setBridgeUrlDraft] = useState<string | null>(null);
+  const [bridgeSecretDraft, setBridgeSecretDraft] = useState<string | null>(null);
+  const bridgeUrlInput = bridgeUrlDraft ?? bridgeConfig?.webAppUrl ?? '';
+  const bridgeSecretInput = bridgeSecretDraft ?? bridgeConfig?.secret ?? '';
+  const [showBridgeSecret, setShowBridgeSecret] = useState(false);
+  const [bridgeConnecting, setBridgeConnecting] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
   const [sheetUrlInput, setSheetUrlInput] = useState('');
   const [driveUrlInput, setDriveUrlInput] = useState('');
   const [driveDownloading, setDriveDownloading] = useState(false);
@@ -418,14 +435,16 @@ export function SheetsVaultTab() {
             </h2>
             <span
               className={
-                mode === 'live' && signedIn
+                mode === 'live' && (signedIn || bridgeConnected)
                   ? 'pill pill-pos'
                   : 'pill pill-neutral'
               }
             >
-              {mode === 'live' && signedIn
-                ? 'Connected to Google Sheets'
-                : 'Demo Mode'}
+              {mode === 'live' && bridgeConnected
+                ? 'Seamless Bridge Active'
+                : mode === 'live' && signedIn
+                  ? 'Connected to Google Sheets'
+                  : 'Demo Mode'}
             </span>
           </div>
 
@@ -433,9 +452,263 @@ export function SheetsVaultTab() {
             <div className="field-hint">{syncStatus.message}</div>
           ) : null}
 
-          <div className="field-group">
+          <div id="bridge-sync-section" className="card-elevated">
+            <div className="vault-card-header" style={{ marginBottom: 8 }}>
+              <div className="section-heading" style={{ marginBottom: 0 }}>
+                Seamless Zero-Tap Sync (Google Apps Script Bridge)
+              </div>
+              <span
+                className={
+                  bridgePersistedInVault
+                    ? 'pill pill-pos'
+                    : bridgeConnected
+                      ? 'pill pill-warn'
+                      : 'pill pill-neutral'
+                }
+              >
+                {bridgePersistedInVault
+                  ? 'AES-256-GCM Encrypted'
+                  : bridgeConnected
+                    ? 'Session Only — Set PIN'
+                    : 'No 1h OAuth Expiry'}
+              </span>
+            </div>
+
+            <div className="field-hint" style={{ marginBottom: 10 }}>
+              Syncs both Google Sheets and your linked Drive statement folder
+              automatically right after PIN / Face ID unlock — zero button
+              taps, $0/month, completely inside your own Google account.
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="input-bridge-url">
+                Apps Script Web App URL
+              </label>
+              <input
+                id="input-bridge-url"
+                className="field-input mono-num"
+                type="url"
+                placeholder="https://script.google.com/macros/s/.../exec"
+                aria-label="Apps Script Bridge Web App URL"
+                value={bridgeUrlInput}
+                onChange={(e) => setBridgeUrlDraft(e.target.value)}
+              />
+            </div>
+
+            <div className="field-group" style={{ marginTop: 10 }}>
+              <label className="field-label" htmlFor="input-bridge-secret">
+                256-bit Bridge Secret (MERIDIAN_BRIDGE_SECRET)
+              </label>
+              <div className="vault-inline-row">
+                <input
+                  id="input-bridge-secret"
+                  className="field-input mono-num"
+                  type={showBridgeSecret ? 'text' : 'password'}
+                  placeholder="Tap Generate Secret or paste 32+ char key"
+                  aria-label="Apps Script Bridge Shared Secret"
+                  value={bridgeSecretInput}
+                  onChange={(e) => setBridgeSecretDraft(e.target.value)}
+                />
+                <button
+                  type="button"
+                  id="btn-toggle-bridge-secret"
+                  className="btn btn-secondary btn-compact"
+                  aria-label={
+                    showBridgeSecret
+                      ? 'Hide bridge secret'
+                      : 'Show bridge secret'
+                  }
+                  onClick={() => setShowBridgeSecret((v) => !v)}
+                >
+                  {showBridgeSecret ? (
+                    <EyeOff size={15} aria-hidden="true" />
+                  ) : (
+                    <Eye size={15} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="vault-actions-wrap" style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                id="btn-generate-bridge-secret"
+                className="btn btn-secondary btn-compact"
+                onClick={() => {
+                  const next = generateBridgeSecret();
+                  setBridgeSecretDraft(next);
+                  setShowBridgeSecret(true);
+                  pushToast(
+                    'info',
+                    'Generated 256-bit bridge secret. Copy it to Apps Script Script Properties.',
+                  );
+                }}
+              >
+                <KeyRound size={14} aria-hidden="true" />
+                <span>Generate Secret</span>
+              </button>
+
+              <button
+                type="button"
+                id="btn-copy-bridge-secret"
+                className="btn btn-secondary btn-compact"
+                disabled={!bridgeSecretInput.trim()}
+                onClick={() => {
+                  if (!bridgeSecretInput.trim()) return;
+                  void navigator.clipboard
+                    ?.writeText(bridgeSecretInput.trim())
+                    .then(() => {
+                      setCopiedSecret(true);
+                      setTimeout(() => setCopiedSecret(false), 2000);
+                      pushToast('success', 'Copied bridge secret.');
+                    })
+                    .catch(() => {
+                      pushToast(
+                        'info',
+                        'Reveal secret and copy manually from the input field.',
+                      );
+                    });
+                }}
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span>{copiedSecret ? 'Copied Secret' : 'Copy Secret'}</span>
+              </button>
+
+              <button
+                type="button"
+                id="btn-copy-apps-script"
+                className="btn btn-secondary btn-compact"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(MERIDIAN_APPS_SCRIPT_TEMPLATE)
+                    .then(() => {
+                      setCopiedScript(true);
+                      setTimeout(() => setCopiedScript(false), 2500);
+                      pushToast(
+                        'success',
+                        'Copied Apps Script code. Paste into Extensions → Apps Script.',
+                      );
+                    })
+                    .catch(() => {
+                      pushToast(
+                        'error',
+                        'Clipboard blocked — copy scripts/meridian-apps-script-bridge.gs from GitHub.',
+                      );
+                    });
+                }}
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span>
+                  {copiedScript ? 'Copied Script!' : 'Copy Apps Script Code'}
+                </span>
+              </button>
+            </div>
+
+            <div className="vault-actions-wrap" style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                id="btn-connect-bridge"
+                className="btn btn-primary"
+                disabled={bridgeConnecting || isSyncing}
+                onClick={() => {
+                  void (async () => {
+                    setBridgeConnecting(true);
+                    try {
+                      const ok = await configureAppsScriptBridge(
+                        bridgeUrlInput,
+                        bridgeSecretInput,
+                      );
+                      if (ok) {
+                        setBridgeUrlDraft(null);
+                        setBridgeSecretDraft(null);
+                      }
+                    } finally {
+                      setBridgeConnecting(false);
+                    }
+                  })();
+                }}
+              >
+                <CheckCircle2 size={16} aria-hidden="true" />
+                <span>
+                  {bridgeConnecting
+                    ? 'Verifying Bridge…'
+                    : bridgeConnected
+                      ? 'Update & Test Bridge'
+                      : 'Test & Enable Seamless Sync'}
+                </span>
+              </button>
+
+              {bridgeConnected ? (
+                <>
+                  <button
+                    type="button"
+                    id="btn-vault-sync-now"
+                    className="btn btn-secondary"
+                    aria-label="Sync workbook with Google Sheets now"
+                    disabled={isSyncing}
+                    onClick={() => {
+                      void syncNow();
+                    }}
+                  >
+                    <RefreshCw size={16} aria-hidden="true" />
+                    <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-disconnect-bridge"
+                    className="btn btn-secondary btn-compact"
+                    onClick={() => {
+                      disconnectAppsScriptBridge();
+                      setBridgeUrlDraft('');
+                      setBridgeSecretDraft('');
+                    }}
+                  >
+                    <span>Disconnect Bridge</span>
+                  </button>
+                </>
+              ) : null}
+            </div>
+
+            <details id="bridge-setup-guide" style={{ marginTop: 10 }}>
+              <summary className="field-label" style={{ cursor: 'pointer' }}>
+                2-minute private setup guide (recommended for iPhone PWA)
+              </summary>
+              <ol className="vault-steps" style={{ marginTop: 8 }}>
+                <li>
+                  Open your Meridian Google Sheet →{' '}
+                  <strong>Extensions → Apps Script</strong>, delete starter
+                  code in <code className="mono-num">Code.gs</code>, paste the
+                  copied script, and save.
+                </li>
+                <li>
+                  Tap <strong>Generate Secret</strong> above, copy it, and in
+                  Apps Script open{' '}
+                  <strong>Project Settings → Script properties</strong> → add{' '}
+                  <code className="mono-num">MERIDIAN_BRIDGE_SECRET</code>{' '}
+                  (optional:{' '}
+                  <code className="mono-num">MERIDIAN_ALLOWED_FOLDER_ID</code>{' '}
+                  for read-only Drive sync without OAuth).
+                </li>
+                <li>
+                  Click <strong>Deploy → New deployment → Web app</strong>:
+                  set <em>Execute as</em> = <strong>Me</strong>,{' '}
+                  <em>Who has access</em> = <strong>Anyone</strong> (protected
+                  by your 256-bit secret), approve consent, and copy the{' '}
+                  <code className="mono-num">/exec</code> URL.
+                </li>
+                <li>
+                  Paste URL + secret above and tap{' '}
+                  <strong>Test &amp; Enable Seamless Sync</strong>. Keep a
+                  6-digit PIN / Face ID enabled below so it stays encrypted
+                  across app restarts.
+                </li>
+              </ol>
+            </details>
+          </div>
+
+          <div className="field-group" style={{ marginTop: 12 }}>
             <label className="field-label" htmlFor="input-google-client-id">
-              Google OAuth 2.0 Web Client ID
+              Optional Standard OAuth 2.0 Web Client ID
             </label>
             <div className="vault-inline-row">
               <input
@@ -468,14 +741,14 @@ export function SheetsVaultTab() {
               <button
                 type="button"
                 id="btn-google-signin"
-                className="btn btn-primary"
+                className="btn btn-secondary"
                 aria-label="Sign in with Google"
                 disabled={isSyncing}
                 onClick={() => {
                   void signInGoogle();
                 }}
               >
-                <span>Sign in with Google</span>
+                <span>Sign in with Google (OAuth)</span>
               </button>
             ) : (
               <>
@@ -486,21 +759,23 @@ export function SheetsVaultTab() {
                   aria-label="Sign out of Google"
                   onClick={signOutGoogle}
                 >
-                  <span>Sign out</span>
+                  <span>Sign out OAuth</span>
                 </button>
-                <button
-                  type="button"
-                  id="btn-vault-sync-now"
-                  className="btn btn-primary"
-                  aria-label="Sync workbook with Google Sheets now"
-                  disabled={isSyncing}
-                  onClick={() => {
-                    void syncNow();
-                  }}
-                >
-                  <RefreshCw size={16} aria-hidden="true" />
-                  <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
-                </button>
+                {!bridgeConnected ? (
+                  <button
+                    type="button"
+                    id="btn-vault-sync-now"
+                    className="btn btn-primary"
+                    aria-label="Sync workbook with Google Sheets now"
+                    disabled={isSyncing}
+                    onClick={() => {
+                      void syncNow();
+                    }}
+                  >
+                    <RefreshCw size={16} aria-hidden="true" />
+                    <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
+                  </button>
+                ) : null}
               </>
             )}
           </div>
@@ -831,8 +1106,15 @@ export function SheetsVaultTab() {
                 </label>
               </div>
 
+              {mode === 'live' && bridgeConnected ? (
+                <div className="field-hint">
+                  Drive read-only scanning is active through your Seamless Apps
+                  Script Bridge (no OAuth prompt needed).
+                </div>
+              ) : null}
+
               <div className="vault-actions-wrap">
-                {mode === 'live' && !hasDriveScope ? (
+                {mode === 'live' && !hasDriveScope && !bridgeConnected ? (
                   <button
                     type="button"
                     id="btn-auth-drive"
