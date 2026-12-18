@@ -195,3 +195,31 @@ READONLY_USER_SHEET_ENFORCED: true
   - Playwright `e2e/run_qa.py`: `13/13` passed on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
   - Visual audit (`docs/screenshots/2-overview.png` Dark + Light & expanded bills captures): zero overlap over `Unallocated Cashflow`, clean `+ Add` pill beside `< December 2026 >`, crisp Dark & Light contrast.
 - **Next Action:** Execute remaining **v2 Execution Plan** slices (`Track F0` Multi-User Bridge Auto-Bootstrap + `Track F1b` Cashflow Sankey + `Track F1c` 30/60/90-Day Bill Calendar + `.ics` export) from `docs/EXECUTION_PLAN.md` (`Milestone M1` / remaining `M2–M3`).
+
+---
+
+## Track F1b/F1c — Cashflow Sankey, 30/60/90-Day Bill Calendar & `.ics` Export
+- **Timestamp:** `2026-12-18T17:00:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Shared occurrence expansion (`src/services/cashflowInsights.ts`):** Extracted the `nextDueDate` expansion loop out of `computeSafeToSpend` into a module-private `expandOccurrences(item, windowStart, windowEnd)` so the forecast and `.ics` export reuse the same windowing (400-iteration cap, non-advancing-frequency break) instead of re-deriving it. Pure refactor — F1a tests stayed green untouched.
+  - **`buildCashflowSankeyData` (`cashflowInsights.ts`):** Bands read `BucketSummary.actualSgd`, not `budgetedSgd` — the Sankey shows where money *went*, while the existing 50/30/20 card already shows targets. `targetPct` is retained separately as a guide. `Remaining` may be negative and is reported as overspend rather than clamped. A `totalIncomeSgd <= 0` month returns an explicit empty state instead of `NaN`/`Infinity` band widths.
+  - **`buildCashflowForecast` (`cashflowInsights.ts`):** Day-by-day projection over 30/60/90 days from `referenceDate` (same regex-guarded contract as `computeSafeToSpend`). Skips non-finite/non-positive amounts so one bad recurring row cannot poison the running balance. Reports `minBalanceSgd`, `minBalanceDate`, and `firstBreachDate` (strict `< threshold`, set once).
+  - **`exportRecurringToIcs` (`cashflowInsights.ts`):** RFC 5545 output with `\` `;` `,` escaping, 75-octet folding that never splits a multi-byte character, CRLF terminators, and stable `UID`/`DTSTART;VALUE=DATE`. **Deliberately does NOT use `sanitizeForSheetCell`** — that helper prefixes formula triggers with an apostrophe and strips control characters, which corrupts calendar text and does nothing for RFC 5545's actual requirements. Mirrors `csvExport.ts`'s separate `sanitizeCsvField` precedent.
+  - **`<CashflowSankeyCard />` / `<RecurringCalendarCard />`:** Sankey renders one row per outflow (Needs/Wants/Savings + Remaining) with a label gutter; the Remaining rail is a first-class series. Calendar scales the runway Y-axis to the actual balance range (anchoring to zero flattened it), defaults the alert threshold to `0` for reproducible screenshots, and downloads the `.ics` via a Blob anchor.
+  - **Layout registration (`src/services/layoutConfig.ts`):** Added `overview-sankey` and `recurring-calendar`. `overview-sankey` is deliberately **last** in the default overview order — see the mobile defect below.
+  - **E2E (`e2e/run_qa.py`):** Scenarios 14–16 added. The launcher no longer hardcodes `/usr/bin/google-chrome`, falling back to Playwright's bundled Chromium so the suite runs off the Linux image.
+- **Verification Summary:**
+  - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`75` files, `116` rules).
+  - `npm test` (`vitest run`): `13` test files, `141/141` passed.
+  - `npm run build`: PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: exit `0` (`501` packages, `0` critical/high/medium).
+  - PII audit: all `IBKR`/card/Sheet-ID grep matches are pre-existing synthetic fixtures in files this milestone did not touch; the one external Sheet ID is Google's public sample sheet.
+  - Playwright `e2e/run_qa.py`: **`16/16` passed** on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
+  - Populated `.ics` path verified in-browser by exporting after Scenario 5 (before later scenarios strip recurring rows): `8` VEVENTs with correct `UID:rec-salary-2027-01-01@meridian`, `DTSTART;VALUE=DATE:20270101`, `SUMMARY:Monthly Salary`. The `0 VEVENT` result later in the run is correct for that state (Scenario 13 reloads onto a mock bridge workbook with no recurring rows).
+  - `390×844` Dark + Light screenshot inspection (Sankey and Bill Calendar): initially revealed clipped labels, overlapping nodes, a flat runway and a chromeless export button — all fixed in `1e9174a`, then re-inspected clean.
+- **Defects Found & Fixed:**
+  - `F1-001` (**HIGH**, E2E Scenario 1): Inserting the Sankey card ahead of the categories card pushed `#overview-safe-to-spend` 291px down the document, so scrolling to the categories search left the sticky Quick-Add bar (screen `69–113px`) sitting over Safe-to-Spend (screen `11–120px`) at `390×844`. Confirmed by measuring a pristine `fac926a` checkout (`scrollY 477`) against the branch (`scrollY 767`) — identical geometry apart from the inserted card. **Fix:** `overview-sankey` moved to the end of the default overview order, pinned by a `layoutConfig` test. Branch now matches baseline exactly.
+  - `F1-002` (**MEDIUM**, screenshot audit): Sankey band labels clipped at the card edge ("Savings 20%" cut off) and right-hand nodes overlapped their labels. **Fix:** label gutter (`150px`) reserved in the SVG, one row per outflow, nodes fill their row.
+  - `F1-003` (**MEDIUM**, screenshot audit): Bill Calendar runway rendered as a near-flat line with ~40% dead space because the Y axis was anchored to `0`. **Fix:** scale to the actual balance range with 15% headroom; shorter viewBox.
+  - `F1-004` (**LOW**, screenshot audit): `Export .ics` rendered as bare text with no button chrome. **Fix:** `btn btn-secondary btn-full`.
+- **Next Action:** Track F0 (Multi-User Bridge Auto-Bootstrap) remains **Antigravity-owned** — its risk is `spreadsheets.create` against a live Apps Script Bridge, which this harness cannot exercise. Next local slice is **Track F2** (Savings Goals, Sinking Funds & Debt Payoff Planner).
