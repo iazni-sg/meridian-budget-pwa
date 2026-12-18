@@ -49,11 +49,20 @@ export function RecurringCalendarCard({
     [openingBalanceSgd, recurring, referenceDate, horizonDays, thresholdSgd],
   );
 
+  // Scale the Y axis to the actual balance range (plus a little headroom)
+  // rather than anchoring to zero: a healthy balance dwarfs the day-to-day
+  // swing, and including 0 flattened the runway into a featureless line.
   const points = useMemo(() => {
     if (forecast.days.length === 0) return '';
-    const balances = forecast.days.map((d) => d.balanceSgd);
-    const max = Math.max(...balances, forecast.openingBalanceSgd, 1);
-    const min = Math.min(...balances, 0);
+    const balances = [
+      forecast.openingBalanceSgd,
+      ...forecast.days.map((d) => d.balanceSgd),
+    ];
+    const rawMin = Math.min(...balances);
+    const rawMax = Math.max(...balances);
+    const headroom = Math.max((rawMax - rawMin) * 0.15, 1);
+    const min = rawMin - headroom;
+    const max = rawMax + headroom;
     const span = max - min || 1;
     const innerW = VIEW_W - PAD * 2;
     const innerH = VIEW_H - PAD * 2;
@@ -160,7 +169,7 @@ export function RecurringCalendarCard({
       <button
         id="btn-export-recurring-ics"
         type="button"
-        className="btn"
+        className="btn btn-secondary btn-full"
         onClick={handleExport}
       >
         Export .ics

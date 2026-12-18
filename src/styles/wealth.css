@@ -2591,7 +2591,6 @@
   width: 100%;
   height: auto;
   display: block;
-  overflow: visible;
 }
 
 .sankey-node {
@@ -2608,6 +2607,8 @@
 .sankey-node-1 { fill: var(--accent-sky, #38bdf8); }
 .sankey-node-2 { fill: var(--accent-violet, #a78bfa); }
 
+.sankey-node-3 { fill: var(--accent-emerald, #00c896); opacity: 0.55; }
+.sankey-node-3.is-over { fill: var(--accent-coral, #f43f5e); opacity: 1; }
 .sankey-node-remaining { fill: var(--accent-emerald, #00c896); opacity: 0.55; }
 .sankey-node-over { fill: var(--accent-coral, #f43f5e); }
 
@@ -2615,10 +2616,16 @@
 .sankey-ribbon-0 { fill: var(--accent-emerald, #00c896); }
 .sankey-ribbon-1 { fill: var(--accent-sky, #38bdf8); }
 .sankey-ribbon-2 { fill: var(--accent-violet, #a78bfa); }
+.sankey-ribbon-3 { fill: var(--text-muted, #94a3b8); }
 
 .sankey-label {
+  fill: var(--text-secondary, #cbd5e1);
+  font-size: 13px;
+  dominant-baseline: middle;
+}
+
+.sankey-label-muted {
   fill: var(--text-muted, #94a3b8);
-  font-size: 12px;
 }
 
 .sankey-readout {
@@ -2673,8 +2680,9 @@
 
 .forecast-svg {
   width: 100%;
-  height: 120px;
+  height: 88px;
   display: block;
+  margin: 0.25rem 0;
 }
 
 .forecast-line {
@@ -2719,6 +2727,13 @@
   gap: 0.75rem;
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.15));
+}
+
+.forecast-timeline li > span:not(.forecast-date) {
+  min-width: 6.5rem;
+  text-align: right;
 }
 
 .forecast-date {

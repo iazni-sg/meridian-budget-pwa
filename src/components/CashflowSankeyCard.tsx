@@ -10,10 +10,13 @@ export interface CashflowSankeyCardProps {
 
 const VIEW_W = 640;
 const VIEW_H = 260;
-const NODE_W = 16;
-const LEFT_X = 40;
+const NODE_W = 14;
+const LEFT_X = 24;
 const MID_X = 300;
-const RIGHT_X = VIEW_W - 40 - NODE_W;
+// Leave room to the right of the nodes for the band labels, which otherwise get
+// clipped at the card edge on a 390px viewport.
+const LABEL_GUTTER = 150;
+const RIGHT_X = VIEW_W - LABEL_GUTTER - NODE_W;
 const PAD_Y = 24;
 
 export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) {
@@ -38,21 +41,39 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
   }
 
   const usableHeight = VIEW_H - PAD_Y * 2;
-  const midY = PAD_Y + usableHeight / 2;
 
-  const bands = sankey.bands.map((band, index) => {
-    const share = Math.max(0, Math.min(1, band.shareOfIncome));
-    const height = share * usableHeight;
-    const slot = usableHeight / Math.max(1, sankey.bands.length);
-    const y = PAD_Y + slot * index + (slot - height) / 2;
-    return { ...band, height, y, tone: index };
+  // Row model: EVERY outflow gets its own row (three bands + a Remaining row),
+  // so right-hand nodes never collide and each label sits beside its own node.
+  const rows = [
+    ...sankey.bands.map((band, index) => ({
+      key: band.bucket,
+      label: band.label,
+      sgd: band.actualSgd,
+      tone: index,
+      isRemaining: false,
+    })),
+    {
+      key: 'remaining',
+      label: sankey.remainingIsOverspend ? 'Overspent' : 'Remaining',
+      sgd: Math.abs(sankey.remainingSgd),
+      tone: 3,
+      isRemaining: true,
+    },
+  ];
+
+  const rowGap = 10;
+  const totalGap = rowGap * (rows.length - 1);
+  const rowHeight = Math.max(20, (usableHeight - totalGap) / rows.length);
+  const maxSgd = Math.max(1, ...rows.map((r) => r.sgd));
+
+  // Every node fills its row so the right-hand rail reads as one continuous
+  // column; magnitude is conveyed by the ribbon colour and the amount labels
+  // rather than by node height, which left small flows floating mid-row.
+  const laidOut = rows.map((row, index) => {
+    const y = PAD_Y + index * (rowHeight + rowGap);
+    return { ...row, y, height: rowHeight, share: row.sgd / maxSgd };
   });
 
-  const remainingShare = Math.min(
-    1,
-    Math.max(0, Math.abs(sankey.remainingSgd) / sankey.totalIncomeSgd),
-  );
-  const remainingHeight = remainingShare * usableHeight;
 
   return (
     <section
@@ -81,21 +102,21 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
           rx={3}
         />
 
-        {bands.map((band) => {
-          const ribbonTop = band.y;
-          const ribbonBottom = band.y + band.height;
+        {laidOut.map((row) => {
           const path = [
             `M ${LEFT_X + NODE_W} ${PAD_Y}`,
-            `C ${MID_X - 120} ${PAD_Y}, ${MID_X - 120} ${ribbonTop}, ${MID_X} ${ribbonTop}`,
-            `L ${MID_X} ${ribbonBottom}`,
-            `C ${MID_X - 120} ${ribbonBottom}, ${MID_X - 120} ${PAD_Y + usableHeight}, ${LEFT_X + NODE_W} ${PAD_Y + usableHeight}`,
+            `C ${MID_X - 110} ${PAD_Y}, ${MID_X - 110} ${row.y}, ${MID_X} ${row.y}`,
+            `L ${MID_X} ${row.y + row.height}`,
+            `C ${MID_X - 110} ${row.y + row.height}, ${MID_X - 110} ${PAD_Y + usableHeight}, ${LEFT_X + NODE_W} ${PAD_Y + usableHeight}`,
             'Z',
           ].join(' ');
           return (
             <path
-              key={band.bucket}
-              data-sankey-band={band.bucket}
-              className={`sankey-ribbon sankey-ribbon-${band.tone}`}
+              key={`ribbon-${row.key}`}
+              {...(row.isRemaining
+                ? {}
+                : { 'data-sankey-band': row.key })}
+              className={`sankey-ribbon sankey-ribbon-${row.tone}`}
               d={path}
             />
           );
@@ -110,31 +131,30 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
           rx={3}
         />
 
-        {bands.map((band) => (
-          <g key={`${band.bucket}-node`}>
+        {laidOut.map((row) => (
+          <g key={`node-${row.key}`}>
             <rect
-              className={`sankey-node sankey-node-${band.tone}`}
+              className={`sankey-node sankey-node-${row.tone}${
+                row.isRemaining && sankey.remainingIsOverspend ? ' is-over' : ''
+              }`}
+              {...(row.isRemaining
+                ? { 'data-sankey-overspend': sankey.remainingIsOverspend ? 'true' : 'false' }
+                : {})}
               x={RIGHT_X}
-              y={band.y}
+              y={row.y}
               width={NODE_W}
-              height={band.height}
+              height={row.height}
               rx={3}
             />
-            <text className="sankey-label" x={RIGHT_X + NODE_W + 8} y={band.y + band.height / 2 + 4}>
-              {band.label}
+            <text
+              className={`sankey-label${row.isRemaining ? ' sankey-label-muted' : ''}`}
+              x={RIGHT_X + NODE_W + 8}
+              y={row.y + row.height / 2 + 4}
+            >
+              {row.label}
             </text>
           </g>
         ))}
-
-        <rect
-          className={`sankey-node ${sankey.remainingIsOverspend ? 'sankey-node-over' : 'sankey-node-remaining'}`}
-          data-sankey-overspend={sankey.remainingIsOverspend ? 'true' : 'false'}
-          x={RIGHT_X}
-          y={midY}
-          width={NODE_W}
-          height={Math.max(2, remainingHeight)}
-          rx={3}
-        />
       </svg>
 
       <div id="sankey-focus-readout" className="sankey-readout">
