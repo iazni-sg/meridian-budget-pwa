@@ -78,32 +78,47 @@ def main() -> int:
         page.locator("#input-overview-search").fill("Gym-No-Match")
         page.locator("#input-overview-search").fill("")
 
-        # Verify raised centre Overview hero nav button & non-overlapping FAB on 390x844
+        # Verify raised centre Overview hero nav button & zero 2D overlap for mobile Quick-Add FAB on 390x844
         nav_and_fab = page.evaluate(
             """() => {
                 const btns = Array.from(document.querySelectorAll('.bottom-nav .bottom-nav-btn'));
                 const ovIdx = btns.findIndex(b => b.id === 'nav-overview');
                 const ovBtn = btns[ovIdx];
-                const navRect = document.querySelector('.bottom-nav').getBoundingClientRect();
+                const rectsOverlap = (a, b) => !(
+                    a.right <= b.left + 0.5 ||
+                    a.left >= b.right - 0.5 ||
+                    a.bottom <= b.top + 0.5 ||
+                    a.top >= b.bottom - 0.5
+                );
                 const fabRect = document.querySelector('#fab-quick-add').getBoundingClientRect();
-                const heroCircleRect = ovBtn.querySelector('.bottom-nav-icon-wrap').getBoundingClientRect();
+                const targets = [
+                    ['bottom-nav', document.querySelector('.bottom-nav')],
+                    ['hero-circle', ovBtn.querySelector('.bottom-nav-icon-wrap')],
+                    ['sticky-date-pill', document.querySelector('.sticky-date-pill')],
+                    ['cashflow-footer', document.querySelector('.cashflow-footer')],
+                    ['safe-to-spend', document.querySelector('#overview-safe-to-spend')],
+                ];
+                const overlaps = targets
+                    .filter(([, el]) => Boolean(el))
+                    .filter(([, el]) => rectsOverlap(fabRect, el.getBoundingClientRect()))
+                    .map(([name]) => name);
                 return {
                     count: btns.length,
                     ovIdx,
                     isHero: ovBtn.classList.contains('is-hero'),
-                    fabBottom: fabRect.bottom,
-                    navTop: navRect.top,
-                    fabLeft: fabRect.left,
-                    heroRight: heroCircleRect.right
+                    fabWidth: fabRect.width,
+                    fabHeight: fabRect.height,
+                    overlaps,
                 };
             }"""
         )
         assert nav_and_fab["count"] == 5 and nav_and_fab["ovIdx"] == 2 and nav_and_fab["isHero"], (
             f"Expected Overview as raised centre slot index 2: {nav_and_fab}"
         )
-        assert nav_and_fab["fabBottom"] <= nav_and_fab["navTop"] + 1 and nav_and_fab["fabLeft"] > nav_and_fab["heroRight"], (
-            f"FAB overlaps BottomNav or raised centre hero button on 390x844: {nav_and_fab}"
+        assert len(nav_and_fab["overlaps"]) == 0, (
+            f"FAB overlaps Overview/Nav elements on 390x844: {nav_and_fab}"
         )
+        assert nav_and_fab["fabHeight"] >= 44, f"Mobile Quick-Add tap height < 44px: {nav_and_fab}"
 
         # Verify Customize Layout modal (reorder nav tabs, hide/show card, reset to default)
         page.locator("#btn-customize-layout-overview").click()
@@ -150,6 +165,18 @@ def main() -> int:
         )
         page.locator("#cashflow-delta-mom").wait_for(state="visible")
 
+        # Verify Track F1a Safe-to-Spend strip & expandable unpaid recurring bills
+        page.locator("#overview-safe-to-spend").wait_for(state="visible")
+        page.locator("#safe-to-spend-amount").wait_for(state="visible")
+        page.locator("#btn-toggle-safe-bills").click()
+        page.locator("#safe-to-spend-bills-list").wait_for(state="visible")
+        bills_text = page.locator("#safe-to-spend-bills-list").inner_text()
+        assert "Circles.Life" in bills_text and "Motorcycle Insurance" in bills_text, (
+            f"Expected unpaid bills in Safe-to-Spend list, got: {bills_text}"
+        )
+        page.locator("#btn-toggle-safe-bills").click()
+        page.locator("#safe-to-spend-bills-list").wait_for(state="hidden")
+
         # Scenario 2: Stealth Mode toggle
         print("2/12 Verifying Stealth Mode privacy blur...")
         page.locator("#btn-stealth-toggle").click()
@@ -158,6 +185,12 @@ def main() -> int:
             "() => getComputedStyle(document.querySelector('.stealth-value')).filter"
         )
         assert "blur" in blur_filter, f"Expected blur filter, got {blur_filter}"
+        safe_blur_filter = page.evaluate(
+            "() => getComputedStyle(document.querySelector('#safe-to-spend-amount')).filter"
+        )
+        assert "blur" in safe_blur_filter, (
+            f"Expected blur filter on #safe-to-spend-amount, got {safe_blur_filter}"
+        )
         page.locator("#btn-stealth-toggle").click()
         assert page.locator(".app-shell.stealth-active").count() == 0
 

@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: READY_FOR_V2_TRACK_F0_F1
-LAST_COMPLETED_STAGE: Workflow & Planning Milestone (Skills, Pragmatic Superpowers & v2 Roadmap)
-NEXT_STAGE: Track F0 + Track F1 (Multi-User Bridge Bootstrap, Safe-to-Spend, Cashflow Sankey & Bill Calendar)
-RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1)
+CURRENT_STAGE: TRACK_F1A_COMPLETE
+LAST_COMPLETED_STAGE: Track F1a (Monthly Safe-to-Spend + Overview Mobile FAB Clearance)
+NEXT_STAGE: Track F0 (Multi-User Bridge Bootstrap) + Track F1b (Cashflow Sankey) + Track F1c (30/60/90-Day Bill Calendar)
+RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1 / remaining M2-M3)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -178,3 +178,20 @@ READONLY_USER_SHEET_ENFORCED: true
   - `npm run typecheck`: `0` errors · `npm run lint`: `0` warnings / `0` errors (`68` files, `116` rules) · `npm test`: `9` files, `115/115` passed · `npm run build`: PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: exit `0` (`501` packages audited, `0` KEV matches) · PII & Notion-leakage grep: `PII_CLEAN`.
 - **Next Action:** Connect 5 Antigravity plugins -> Start fresh session -> Execute **Track F0 + Track F1** starting at `docs/EXECUTION_PLAN.md` (`Milestone M1`).
 
+---
+
+## Track F1a — Monthly Safe-to-Spend & Overview Mobile FAB Clearance
+- **Timestamp:** `2026-12-18T14:22:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Pure Safe-to-Spend Engine (`src/services/cashflowInsights.ts`, `src/services/__tests__/cashflowInsights.test.ts`):** Implemented `computeSafeToSpend` via strict Red-Green TDD using conservative actual-income accounting (`unallocatedCashflowSgd - unpaidBillsSgd`), deducting unpaid active `Expense` and `Savings` recurring occurrences inside the active month (including same-month overdue-unpaid items and multi-occurrence Weekly/Biweekly projections with prior-cycle protection), excluding already-paid items (`recurringId` or unlinked amount+name match), and computing `daysRemaining`, `dailyAllowanceSgd`, and `comfortable`/`tight`/`overspent`/`closed` status states.
+  - **Overview Card & `<=480px` FAB Clearance (`src/components/OverviewTab.tsx`, `src/styles/budget.css`):** Embedded `#overview-safe-to-spend` inside the `Monthly Cashflow` card (headline Safe-to-Spend, status pill, `S$/day · N days left`, and expandable `#btn-toggle-safe-bills` / `#safe-to-spend-bills-list` with `Overdue`/`Savings` tags and Stealth Mode privacy blur). Moved `#fab-quick-add` inside `.sticky-date-bar.has-quick-add` so it docks as a `44px`-tall sticky `+ Add` pill beside `.sticky-date-pill` at `<=480px` (eliminating Track E1 `Unallocated Cashflow` overlap) while retaining the fixed bottom-right circular FAB above `480px`.
+  - **E2E, Docs & Screenshot Sync (`e2e/run_qa.py`, `docs/screenshots/2-overview.png`, `docs/QA_REPORT.md`, `docs/ROADMAP.md`, `docs/EXECUTION_PLAN.md`):** Upgraded Scenario 1 & 2 with full 2D non-overlap assertions, Safe-to-Spend bill-list assertions, and Stealth blur check; retook & visually audited `390×844` Dark + Light Overview screenshots.
+- **Verification Summary:**
+  - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`70` files, `116` rules).
+  - `npm test` (`vitest run`): `10` test files, `120/120` passed.
+  - `npm run build` (`tsc -b && vite build`): PASS (`dist/` + `15` Workbox precache entries).
+  - `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` KEV matches).
+  - Playwright `e2e/run_qa.py`: `13/13` passed on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
+  - Visual audit (`docs/screenshots/2-overview.png` Dark + Light & expanded bills captures): zero overlap over `Unallocated Cashflow`, clean `+ Add` pill beside `< December 2026 >`, crisp Dark & Light contrast.
+- **Next Action:** Execute remaining **v2 Execution Plan** slices (`Track F0` Multi-User Bridge Auto-Bootstrap + `Track F1b` Cashflow Sankey + `Track F1c` 30/60/90-Day Bill Calendar + `.ics` export) from `docs/EXECUTION_PLAN.md` (`Milestone M1` / remaining `M2–M3`).

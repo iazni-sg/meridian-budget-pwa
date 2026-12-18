@@ -1,0 +1,235 @@
+import type { MonthlySummary, RecurringItem, Transaction } from '../types/finance';
+import { advanceRecurringDate, getMonthTransactions } from '../utils/calculations';
+
+export type SafeToSpendStatus = 'comfortable' | 'tight' | 'overspent' | 'closed';
+export type SafeToSpendMonthPeriod = 'past' | 'current' | 'future';
+
+export interface SafeToSpendBillItem {
+  recurringId: string;
+  name: string;
+  category: string;
+  type: 'Expense' | 'Savings';
+  amountSgd: number;
+  dueDate: string;
+  overdue: boolean;
+}
+
+export interface SafeToSpendResult {
+  yearMonth: string;
+  monthPeriod: SafeToSpendMonthPeriod;
+  unallocatedCashflowSgd: number;
+  unpaidBillsSgd: number;
+  unpaidBills: SafeToSpendBillItem[];
+  safeToSpendSgd: number;
+  daysRemaining: number;
+  dailyAllowanceSgd: number | null;
+  status: SafeToSpendStatus;
+}
+
+export interface ComputeSafeToSpendInput {
+  yearMonth: string;
+  monthlySummary: MonthlySummary;
+  transactions: Transaction[];
+  recurring: RecurringItem[];
+  referenceDate?: string;
+}
+
+function round2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round((value + Math.sign(value) * Number.EPSILON) * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function daysInMonthUtc(year: number, month1To12: number): number {
+  return new Date(Date.UTC(year, month1To12, 0)).getUTCDate();
+}
+
+function addDaysIso(isoDate: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const dt = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Math.trunc(deltaDays)),
+  );
+  return `${String(dt.getUTCFullYear()).padStart(4, '0')}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+function normalizeMatchText(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+export function computeSafeToSpend({
+  yearMonth,
+  monthlySummary,
+  transactions,
+  recurring,
+  referenceDate,
+}: ComputeSafeToSpendInput): SafeToSpendResult {
+  const refDate =
+    referenceDate && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate.trim())
+      ? referenceDate.trim()
+      : getLocalTodayIso();
+  const refYm = refDate.slice(0, 7);
+  const refDay = Number(refDate.slice(8, 10));
+
+  const ymMatch = /^(\d{4})-(\d{2})$/.exec(yearMonth.trim());
+  const targetYm = ymMatch ? yearMonth.trim() : refYm;
+  const targetYear = ymMatch ? Number(ymMatch[1]) : Number(refYm.slice(0, 4));
+  const targetMonth = ymMatch ? Number(ymMatch[2]) : Number(refYm.slice(5, 7));
+  const totalDaysInMonth = daysInMonthUtc(targetYear, targetMonth);
+
+  const monthPeriod: SafeToSpendMonthPeriod =
+    targetYm < refYm ? 'past' : targetYm > refYm ? 'future' : 'current';
+
+  const unallocatedCashflowSgd = round2(monthlySummary.netCashflowSgd);
+
+  if (monthPeriod === 'past') {
+    return {
+      yearMonth: targetYm,
+      monthPeriod,
+      unallocatedCashflowSgd,
+      unpaidBillsSgd: 0,
+      unpaidBills: [],
+      safeToSpendSgd: unallocatedCashflowSgd,
+      daysRemaining: 0,
+      dailyAllowanceSgd: null,
+      status: 'closed',
+    };
+  }
+
+  const monthStart = `${targetYm}-01`;
+  const monthEnd = `${targetYm}-${String(totalDaysInMonth).padStart(2, '0')}`;
+
+  const monthClearedTxns = getMonthTransactions(transactions, targetYm)
+    .filter(
+      (t) =>
+        t.entryStatus !== 'Transfer' &&
+        t.entryStatus !== 'Excluded' &&
+        (t.type === 'Expense' || t.type === 'Savings'),
+    )
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const usedTxnIds = new Set<string>();
+  const unpaidBills: SafeToSpendBillItem[] = [];
+
+  for (const item of recurring) {
+    if (!item.active) continue;
+    const itemType = item.type ?? 'Expense';
+    if (itemType === 'Income') continue;
+    if (!Number.isFinite(item.amountSgd) || item.amountSgd <= 0) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(item.nextDueDate)) continue;
+
+    const occurrences: string[] = [];
+    let cursor = item.nextDueDate;
+    let guard = 0;
+
+    while (cursor <= monthEnd && guard < 400) {
+      if (cursor >= monthStart && cursor <= monthEnd) {
+        occurrences.push(cursor);
+      }
+      const nextCursor = advanceRecurringDate(cursor, item.frequency);
+      if (!nextCursor || nextCursor <= cursor) {
+        break;
+      }
+      cursor = nextCursor;
+      guard += 1;
+    }
+
+    if (occurrences.length === 0) continue;
+
+    const isSubMonthly = item.frequency === 'Weekly' || item.frequency === 'Biweekly';
+    const minEligibleDate = isSubMonthly
+      ? addDaysIso(occurrences[0], item.frequency === 'Weekly' ? -3 : -6)
+      : monthStart;
+
+    let matchedCount = 0;
+
+    // Priority 1: transactions explicitly linked via recurringId
+    for (const txn of monthClearedTxns) {
+      if (matchedCount >= occurrences.length) break;
+      if (usedTxnIds.has(txn.id)) continue;
+      if (txn.recurringId !== item.id) continue;
+      if (txn.date < minEligibleDate) continue;
+      usedTxnIds.add(txn.id);
+      matchedCount += 1;
+    }
+
+    // Priority 2: unlinked fallback matching same type, near-exact amount, and name inside note
+    const normName = normalizeMatchText(item.name);
+    if (matchedCount < occurrences.length && normName.length > 0) {
+      for (const txn of monthClearedTxns) {
+        if (matchedCount >= occurrences.length) break;
+        if (usedTxnIds.has(txn.id)) continue;
+        if (txn.recurringId) continue;
+        if (txn.type !== itemType) continue;
+        if (txn.date < minEligibleDate) continue;
+        if (Math.abs(txn.amountSgd - item.amountSgd) > 0.01) continue;
+        const normNote = normalizeMatchText(txn.note || '');
+        if (!normNote.includes(normName)) continue;
+        usedTxnIds.add(txn.id);
+        matchedCount += 1;
+      }
+    }
+
+    const remainingOccurrences = occurrences.slice(matchedCount);
+    for (const dueDate of remainingOccurrences) {
+      unpaidBills.push({
+        recurringId: item.id,
+        name: item.name,
+        category: item.category,
+        type: itemType,
+        amountSgd: round2(item.amountSgd),
+        dueDate,
+        overdue: monthPeriod === 'current' && dueDate < refDate,
+      });
+    }
+  }
+
+  unpaidBills.sort((a, b) => {
+    const dateCmp = a.dueDate.localeCompare(b.dueDate);
+    if (dateCmp !== 0) return dateCmp;
+    return a.name.localeCompare(b.name);
+  });
+
+  const unpaidBillsSgd = round2(unpaidBills.reduce((sum, bill) => sum + bill.amountSgd, 0));
+  const safeToSpendSgd = round2(unallocatedCashflowSgd - unpaidBillsSgd);
+
+  const daysRemaining =
+    monthPeriod === 'future'
+      ? totalDaysInMonth
+      : Math.max(1, totalDaysInMonth - refDay + 1);
+
+  const dailyAllowanceSgd =
+    safeToSpendSgd <= 0 ? 0 : round2(safeToSpendSgd / daysRemaining);
+
+  let status: SafeToSpendStatus = 'comfortable';
+  if (safeToSpendSgd < 0) {
+    status = 'overspent';
+  } else if (
+    (monthlySummary.totalIncomeSgd > 0 &&
+      safeToSpendSgd / monthlySummary.totalIncomeSgd <= 0.15) ||
+    dailyAllowanceSgd < 25
+  ) {
+    status = 'tight';
+  }
+
+  return {
+    yearMonth: targetYm,
+    monthPeriod,
+    unallocatedCashflowSgd,
+    unpaidBillsSgd,
+    unpaidBills,
+    safeToSpendSgd,
+    daysRemaining,
+    dailyAllowanceSgd,
+    status,
+  };
+}

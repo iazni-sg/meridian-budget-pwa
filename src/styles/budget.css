@@ -653,7 +653,7 @@
   font-size: 0.875rem;
 }
 
-/* Floating Quick Add Button */
+/* Floating Quick Add Button (Desktop/Tablet) & Sticky Pill (<=480px Mobile) */
 .fab-quick-add {
   position: fixed;
   bottom: calc(84px + var(--sab));
@@ -667,8 +667,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   transition: transform 0.15s var(--ease-out), background-color 0.15s ease, right 0.22s var(--ease-out);
+}
+
+.fab-quick-add-label {
+  display: none;
 }
 
 .fab-quick-add:hover {
@@ -1502,4 +1507,188 @@
   border-color: var(--accent-sky);
 }
 
+/* Track F1a: Monthly Safe-to-Spend Strip */
+.safe-to-spend-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-emerald);
+}
+
+.safe-to-spend-box.is-tight {
+  border-left-color: var(--accent-amber);
+}
+
+.safe-to-spend-box.is-overspent {
+  border-left-color: var(--accent-coral);
+  background-color: var(--accent-coral-dim);
+}
+
+.safe-to-spend-box.is-closed {
+  border-left-color: var(--text-muted);
+}
+
+.safe-to-spend-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.safe-to-spend-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.safe-to-spend-label {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.safe-to-spend-amount {
+  font-size: clamp(1rem, 3.8vw, 1.15rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.safe-to-spend-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.safe-to-spend-daily {
+  color: var(--text-secondary);
+}
+
+.safe-bills-none {
+  color: var(--text-muted);
+}
+
+.safe-bills-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-interactive);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.safe-bills-toggle:hover {
+  background-color: var(--bg-file-hover);
+  border-color: var(--border-medium);
+}
+
+.safe-bills-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.safe-bill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.78rem;
+}
+
+.safe-bill-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.safe-bill-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.safe-bill-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.safe-bill-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.safe-bill-tag.is-overdue {
+  background-color: var(--accent-coral-dim);
+  color: var(--accent-coral);
+}
+
+.safe-bill-tag.is-savings {
+  background-color: var(--accent-sky-dim);
+  color: var(--accent-sky);
+}
+
+.safe-bill-amount {
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Track E1: Dock Overview Quick-Add beside sticky month pill on <=480px mobile */
+@media (max-width: 480px) {
+  .sticky-date-bar.has-quick-add {
+    justify-content: space-between;
+  }
+
+  .fab-quick-add {
+    position: static;
+    bottom: auto;
+    right: auto;
+    width: auto;
+    height: 44px;
+    padding: 0 14px;
+    gap: 5px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    box-shadow: var(--shadow-card);
+    flex-shrink: 0;
+    pointer-events: auto;
+  }
+
+  .fab-quick-add-label {
+    display: inline;
+  }
+}
 

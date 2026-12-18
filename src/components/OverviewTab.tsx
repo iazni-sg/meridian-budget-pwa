@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   FolderSync,
   KeyRound,
   Plus,
@@ -11,6 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
+import {
+  computeSafeToSpend,
+  type SafeToSpendStatus,
+} from '../services/cashflowInsights';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { BudgetBucket, BudgetCategory } from '../types/finance';
@@ -35,6 +41,20 @@ export interface OverviewTabProps {
 }
 
 const BUCKET_ORDER: ReadonlyArray<BudgetBucket> = ['Needs', 'Wants', 'Savings'];
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
 function getBucketBadgeClass(bucket: BudgetBucket): string {
   if (bucket === 'Needs') return 'pill pill-sky';
@@ -46,6 +66,32 @@ function getProgressFillClass(status: 'ok' | 'warn' | 'over'): string {
   if (status === 'over') return 'progress-fill progress-fill-over';
   if (status === 'warn') return 'progress-fill progress-fill-warn';
   return 'progress-fill progress-fill-ok';
+}
+
+function getSafeStatusBadge(status: SafeToSpendStatus): {
+  label: string;
+  pillClass: string;
+} {
+  switch (status) {
+    case 'comfortable':
+      return { label: 'Comfortable', pillClass: 'pill pill-pos' };
+    case 'tight':
+      return { label: 'Tight', pillClass: 'pill pill-warn' };
+    case 'overspent':
+      return { label: 'Overspent', pillClass: 'pill pill-neg' };
+    case 'closed':
+      return { label: 'Month Closed', pillClass: 'pill pill-neutral' };
+  }
+}
+
+function formatShortDueDate(isoDate: string): string {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const monthIdx = Number(match[1]) - 1;
+  const day = Number(match[2]);
+  const monthShort = SHORT_MONTHS[monthIdx];
+  if (!monthShort || !Number.isFinite(day)) return isoDate;
+  return `${monthShort} ${day}`;
 }
 
 export function OverviewTab({
@@ -92,6 +138,7 @@ export function OverviewTab({
   );
   const [categorySearch, setCategorySearch] = useState('');
   const [upgradePinInput, setUpgradePinInput] = useState('');
+  const [safeBillsExpanded, setSafeBillsExpanded] = useState(false);
 
   const handleManageAccounts = () => {
     if (onManageAccounts) {
@@ -146,6 +193,18 @@ export function OverviewTab({
       )
     : null;
 
+  const safeToSpend = useMemo(
+    () =>
+      computeSafeToSpend({
+        yearMonth: activeMonth,
+        monthlySummary,
+        transactions: data.transactions,
+        recurring: data.recurring,
+      }),
+    [activeMonth, monthlySummary, data.transactions, data.recurring],
+  );
+  const safeBadge = getSafeStatusBadge(safeToSpend.status);
+
   const cashflowBarMax = Math.max(
     1,
     monthlySummary.totalIncomeSgd,
@@ -187,7 +246,23 @@ export function OverviewTab({
         </button>
       </div>
 
-      <div className="sticky-date-bar" role="region" aria-label="Active month selector">
+      <div
+        className="sticky-date-bar has-quick-add"
+        role="region"
+        aria-label="Active month selector and quick add"
+      >
+        <button
+          id="fab-quick-add"
+          type="button"
+          className="fab-quick-add"
+          onClick={handleQuickAdd}
+          aria-label="Quick add transaction"
+          title="Quick add transaction"
+        >
+          <Plus size={20} className="fab-quick-add-icon" aria-hidden="true" />
+          <span className="fab-quick-add-label">Add</span>
+        </button>
+
         <div className="sticky-date-pill">
           <div className="month-picker" role="group" aria-label="Active month picker">
             <button
@@ -468,6 +543,116 @@ export function OverviewTab({
                     unbudgeted spend counted in Wants.
                   </p>
                 ) : null}
+
+                <div
+                  id="overview-safe-to-spend"
+                  className={`safe-to-spend-box is-${safeToSpend.status}`}
+                  aria-label="Monthly Safe to Spend"
+                >
+                  <div className="safe-to-spend-top">
+                    <div className="safe-to-spend-title-group">
+                      <span className="safe-to-spend-label">Safe to Spend</span>
+                      <span className={safeBadge.pillClass}>{safeBadge.label}</span>
+                    </div>
+                    <strong
+                      id="safe-to-spend-amount"
+                      className={`safe-to-spend-amount tabular-num stealth-value ${
+                        safeToSpend.status === 'overspent'
+                          ? 'text-neg'
+                          : safeToSpend.status === 'tight'
+                            ? 'text-warn'
+                            : safeToSpend.status === 'closed'
+                              ? ''
+                              : 'text-pos'
+                      }`}
+                    >
+                      {formatCurrency(safeToSpend.safeToSpendSgd)}
+                    </strong>
+                  </div>
+
+                  <div className="safe-to-spend-meta">
+                    <span id="safe-to-spend-daily" className="safe-to-spend-daily">
+                      {safeToSpend.monthPeriod === 'past' ? (
+                        'Month closed · final unallocated cashflow'
+                      ) : safeToSpend.safeToSpendSgd < 0 ? (
+                        <>
+                          Over by{' '}
+                          <span className="tabular-num stealth-value text-neg">
+                            {formatCurrency(Math.abs(safeToSpend.safeToSpendSgd))}
+                          </span>
+                          {' · '}
+                          {safeToSpend.daysRemaining}{' '}
+                          {safeToSpend.daysRemaining === 1 ? 'day' : 'days'} left
+                        </>
+                      ) : (
+                        <>
+                          <span className="tabular-num stealth-value">
+                            {formatCurrency(safeToSpend.dailyAllowanceSgd ?? 0)}
+                          </span>
+                          /day · {safeToSpend.daysRemaining}{' '}
+                          {safeToSpend.daysRemaining === 1 ? 'day' : 'days'} left
+                        </>
+                      )}
+                    </span>
+
+                    {safeToSpend.monthPeriod === 'past' ? null : safeToSpend.unpaidBills.length >
+                      0 ? (
+                      <button
+                        id="btn-toggle-safe-bills"
+                        type="button"
+                        className="safe-bills-toggle"
+                        aria-expanded={safeBillsExpanded}
+                        aria-controls="safe-to-spend-bills-list"
+                        onClick={() => setSafeBillsExpanded((prev) => !prev)}
+                      >
+                        <span>
+                          After {safeToSpend.unpaidBills.length} unpaid{' '}
+                          {safeToSpend.unpaidBills.length === 1 ? 'bill' : 'bills'} (
+                          <span className="tabular-num stealth-value">
+                            {formatCurrency(safeToSpend.unpaidBillsSgd)}
+                          </span>
+                          )
+                        </span>
+                        {safeBillsExpanded ? (
+                          <ChevronUp size={14} aria-hidden="true" />
+                        ) : (
+                          <ChevronDown size={14} aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="safe-bills-none">No unpaid bills left</span>
+                    )}
+                  </div>
+
+                  {safeBillsExpanded && safeToSpend.unpaidBills.length > 0 ? (
+                    <ul id="safe-to-spend-bills-list" className="safe-bills-list">
+                      {safeToSpend.unpaidBills.map((bill) => (
+                        <li
+                          key={`${bill.recurringId}-${bill.dueDate}`}
+                          className="safe-bill-row"
+                        >
+                          <div className="safe-bill-info">
+                            <span className="safe-bill-name">
+                              {unsanitizeDisplay(bill.name)}
+                            </span>
+                            <div className="safe-bill-meta">
+                              <span>Due {formatShortDueDate(bill.dueDate)}</span>
+                              {bill.overdue ? (
+                                <span className="safe-bill-tag is-overdue">Overdue</span>
+                              ) : null}
+                              {bill.type === 'Savings' ? (
+                                <span className="safe-bill-tag is-savings">Savings</span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <span className="safe-bill-amount tabular-num stealth-value">
+                            -{formatCurrency(bill.amountSgd)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
               </section>
             </div>
           );
@@ -673,17 +858,6 @@ export function OverviewTab({
 
         return null;
       })}
-
-      <button
-        id="fab-quick-add"
-        type="button"
-        className="fab-quick-add"
-        onClick={handleQuickAdd}
-        aria-label="Quick add transaction"
-        title="Quick add transaction"
-      >
-        <Plus size={24} aria-hidden="true" />
-      </button>
 
       {!onManageAccounts ? (
         <AccountsModal
