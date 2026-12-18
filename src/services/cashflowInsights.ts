@@ -61,6 +61,36 @@ function addDaysIso(isoDate: string, deltaDays: number): string {
   return `${String(dt.getUTCFullYear()).padStart(4, '0')}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
 }
 
+/**
+ * Expands a recurring item's `nextDueDate` into every due date inside
+ * `[windowStart, windowEnd]` inclusive, ascending. Capped at 400 iterations and
+ * stops if a frequency ever fails to advance the cursor, so a malformed item
+ * can never spin forever.
+ */
+function expandOccurrences(
+  item: RecurringItem,
+  windowStart: string,
+  windowEnd: string,
+): string[] {
+  const occurrences: string[] = [];
+  let cursor = item.nextDueDate;
+  let guard = 0;
+
+  while (cursor <= windowEnd && guard < 400) {
+    if (cursor >= windowStart && cursor <= windowEnd) {
+      occurrences.push(cursor);
+    }
+    const nextCursor = advanceRecurringDate(cursor, item.frequency);
+    if (!nextCursor || nextCursor <= cursor) {
+      break;
+    }
+    cursor = nextCursor;
+    guard += 1;
+  }
+
+  return occurrences;
+}
+
 function normalizeMatchText(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
@@ -127,21 +157,7 @@ export function computeSafeToSpend({
     if (!Number.isFinite(item.amountSgd) || item.amountSgd <= 0) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(item.nextDueDate)) continue;
 
-    const occurrences: string[] = [];
-    let cursor = item.nextDueDate;
-    let guard = 0;
-
-    while (cursor <= monthEnd && guard < 400) {
-      if (cursor >= monthStart && cursor <= monthEnd) {
-        occurrences.push(cursor);
-      }
-      const nextCursor = advanceRecurringDate(cursor, item.frequency);
-      if (!nextCursor || nextCursor <= cursor) {
-        break;
-      }
-      cursor = nextCursor;
-      guard += 1;
-    }
+    const occurrences = expandOccurrences(item, monthStart, monthEnd);
 
     if (occurrences.length === 0) continue;
 
