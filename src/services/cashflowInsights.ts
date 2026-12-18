@@ -314,3 +314,114 @@ export function buildCashflowSankeyData(
     remainingIsOverspend: remainingSgd < 0,
   };
 }
+
+export type ForecastHorizonDays = 30 | 60 | 90;
+
+export interface ForecastDay {
+  date: string;
+  balanceSgd: number;
+  inflowSgd: number;
+  outflowSgd: number;
+}
+
+export interface CashflowForecastResult {
+  horizonDays: ForecastHorizonDays;
+  openingBalanceSgd: number;
+  days: ForecastDay[];
+  minBalanceSgd: number;
+  minBalanceDate: string | null;
+  firstBreachDate: string | null;
+  thresholdSgd: number;
+}
+
+export interface BuildCashflowForecastInput {
+  /** Pass computeNetWorth(accounts, portfolioValueSgd).cashAndSavingsSgd. */
+  openingBalanceSgd: number;
+  recurring: RecurringItem[];
+  referenceDate?: string;
+  horizonDays?: ForecastHorizonDays;
+  thresholdSgd?: number;
+}
+
+function isUsableRecurringAmount(item: RecurringItem): boolean {
+  return item.active && Number.isFinite(item.amountSgd) && item.amountSgd > 0;
+}
+
+function isValidIsoDate(value: string | undefined): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+}
+
+/**
+ * Projects the liquid-cash balance day by day from `referenceDate` over the
+ * chosen horizon, applying each active recurring inflow/outflow on its due
+ * dates. Reports the lowest point and the FIRST day the balance drops below
+ * the threshold — "when do I run short" is the actionable question, so later
+ * days below the line are not enumerated.
+ */
+export function buildCashflowForecast(
+  input: BuildCashflowForecastInput,
+): CashflowForecastResult {
+  const referenceDate = isValidIsoDate(input.referenceDate)
+    ? input.referenceDate.trim()
+    : getLocalTodayIso();
+  const horizonDays = input.horizonDays ?? 30;
+  const thresholdSgd = Number.isFinite(input.thresholdSgd)
+    ? (input.thresholdSgd as number)
+    : 0;
+  const openingBalanceSgd = Number.isFinite(input.openingBalanceSgd)
+    ? round2(input.openingBalanceSgd)
+    : 0;
+
+  const dates: string[] = [];
+  for (let i = 0; i < horizonDays; i += 1) {
+    dates.push(addDaysIso(referenceDate, i));
+  }
+  const windowStart = dates[0];
+  const windowEnd = dates[dates.length - 1];
+
+  const inflowByDate = new Map<string, number>();
+  const outflowByDate = new Map<string, number>();
+
+  for (const item of input.recurring) {
+    if (!isUsableRecurringAmount(item)) continue;
+    if (!isValidIsoDate(item.nextDueDate)) continue;
+
+    for (const dueDate of expandOccurrences(item, windowStart, windowEnd)) {
+      const target =
+        item.type === 'Income' ? inflowByDate : outflowByDate;
+      target.set(dueDate, round2((target.get(dueDate) ?? 0) + item.amountSgd));
+    }
+  }
+
+  const days: ForecastDay[] = [];
+  let running = openingBalanceSgd;
+  let minBalanceSgd = openingBalanceSgd;
+  let minBalanceDate: string = windowStart;
+  let firstBreachDate: string | null = null;
+
+  for (const date of dates) {
+    const inflowSgd = inflowByDate.get(date) ?? 0;
+    const outflowSgd = outflowByDate.get(date) ?? 0;
+    running = round2(running + inflowSgd - outflowSgd);
+
+    if (running < minBalanceSgd) {
+      minBalanceSgd = running;
+      minBalanceDate = date;
+    }
+    if (firstBreachDate === null && running < thresholdSgd) {
+      firstBreachDate = date;
+    }
+
+    days.push({ date, balanceSgd: running, inflowSgd, outflowSgd });
+  }
+
+  return {
+    horizonDays,
+    openingBalanceSgd,
+    days,
+    minBalanceSgd: round2(minBalanceSgd),
+    minBalanceDate,
+    firstBreachDate,
+    thresholdSgd,
+  };
+}

@@ -7,7 +7,11 @@ import type {
   Transaction,
 } from '../../types/finance';
 import { createStarterSingaporeData } from '../demoData';
-import { buildCashflowSankeyData, computeSafeToSpend } from '../cashflowInsights';
+import {
+  buildCashflowForecast,
+  buildCashflowSankeyData,
+  computeSafeToSpend,
+} from '../cashflowInsights';
 
 describe('cashflowInsights.computeSafeToSpend', () => {
   it('computes active-month Safe-to-Spend for demo data including overdue-in-month bills and daily allowance', () => {
@@ -374,5 +378,91 @@ describe('cashflowInsights.buildCashflowSankeyData', () => {
 
     expect(result.remainingSgd).toBe(-200);
     expect(result.remainingIsOverspend).toBe(true);
+  });
+});
+
+describe('cashflowInsights.buildCashflowForecast', () => {
+  const rec = (over: Partial<RecurringItem>): RecurringItem => ({
+    id: 'r1',
+    name: 'Rent',
+    category: 'Housing',
+    amountSgd: 2000,
+    frequency: 'Monthly',
+    nextDueDate: '2026-12-25',
+    active: true,
+    type: 'Expense',
+    ...over,
+  });
+
+  it('projects a monthly bill and reports the first threshold breach only', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 3000,
+      recurring: [rec({})],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      thresholdSgd: 1500,
+    });
+
+    expect(result.firstBreachDate).toBe('2026-12-25');
+    expect(result.minBalanceSgd).toBe(1000);
+    expect(result.days).toHaveLength(30);
+  });
+
+  it('does not flag a breach when the balance lands exactly on the threshold', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 3000,
+      recurring: [rec({})],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      thresholdSgd: 1000,
+    });
+
+    expect(result.minBalanceSgd).toBe(1000);
+    expect(result.firstBreachDate).toBeNull();
+  });
+
+  it('skips recurring rows with zero, negative, or NaN amounts', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [
+        rec({ id: 'a', amountSgd: 0 }),
+        rec({ id: 'b', amountSgd: -50 }),
+        rec({ id: 'c', amountSgd: NaN }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    expect(result.days.every((d) => Number.isFinite(d.balanceSgd))).toBe(true);
+    expect(result.minBalanceSgd).toBe(1000);
+  });
+
+  it('expands Weekly bills across a 90-day window without drift or double-count', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [
+        rec({ amountSgd: 10, frequency: 'Weekly', nextDueDate: '2026-12-21' }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 90,
+    });
+
+    const outflows = result.days.filter((d) => d.outflowSgd > 0).length;
+    expect(outflows).toBeGreaterThanOrEqual(12);
+    expect(outflows).toBeLessThanOrEqual(14);
+    expect(result.minBalanceSgd).toBe(1000 - outflows * 10);
+  });
+
+  it('includes Income recurring items as inflows', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 0,
+      recurring: [
+        rec({ amountSgd: 500, type: 'Income', nextDueDate: '2026-12-20' }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    expect(result.days.find((d) => d.date === '2026-12-20')?.inflowSgd).toBe(500);
   });
 });
