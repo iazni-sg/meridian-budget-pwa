@@ -36,6 +36,7 @@ export const TAB_CARD_DEFINITIONS: Record<
   overview: [
     { id: 'overview-summary', label: 'Net Worth & Monthly Cashflow' },
     { id: 'overview-allocation', label: '50 / 30 / 20 Allocation' },
+    { id: 'overview-sankey', label: 'Cashflow Sankey' },
     { id: 'overview-categories', label: 'Category Caps & Search' },
   ],
   activity: [
@@ -45,6 +46,7 @@ export const TAB_CARD_DEFINITIONS: Record<
   ],
   recurring: [
     { id: 'recurring-summary', label: 'Monthly Committed Summary' },
+    { id: 'recurring-calendar', label: '30/60/90-Day Bill Calendar' },
     { id: 'recurring-search', label: 'Search Bar' },
     { id: 'recurring-list', label: 'Scheduled Payments' },
   ],
