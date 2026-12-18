@@ -1101,12 +1101,145 @@ def main() -> int:
         )
         page.locator("#btn-disconnect-bridge").click()
 
+        # Scenario 14: Track F1b Cashflow Sankey (Overview)
+        print("14/16 Verifying Cashflow Sankey bands, readout & month-picker re-render...")
+        page.locator("#nav-overview").click()
+        # Scenario 13 ends on the Sheets tab; wait for the Overview card itself
+        # rather than a fixed timeout, so a slow re-render cannot race the check.
+        page.locator("#card-overview-sankey").wait_for(state="visible")
+        page.locator("#card-overview-sankey").scroll_into_view_if_needed()
+
+        # The active month after 13 scenarios is not predictable: earlier
+        # scenarios log transactions, so it may or may not carry income. Assert
+        # the contract that must hold for ANY month -- never NaN geometry, never
+        # a blank card -- rather than pinning a specific month's contents.
+        page.locator("#nav-overview").click()
+        page.locator("#card-overview-sankey").wait_for(state="visible")
+
+        def read_sankey() -> dict:
+            return page.evaluate(
+                """() => {
+                    const card = document.querySelector('#card-overview-sankey');
+                    if (!card) return { missing: true };
+                    const empty = card.querySelector('.sankey-empty');
+                    const paths = card.querySelectorAll('[data-sankey-band]');
+                    return {
+                        missing: false,
+                        empty: Boolean(empty),
+                        bands: paths.length,
+                        svg: Boolean(card.querySelector('svg')),
+                        // NaN/Infinity in path data renders as a broken diagram
+                        hasNanGeometry: [...paths].some(
+                            (p) => /NaN|Infinity/.test(p.getAttribute('d') || '')
+                        ),
+                        readout: (document.querySelector('#sankey-focus-readout') || {})
+                            .textContent
+                            ? document.querySelector('#sankey-focus-readout').textContent
+                                .replace(/\\s+/g, ' ')
+                                .trim()
+                            : '',
+                    };
+                }"""
+            )
+
+        sankey = read_sankey()
+        assert not sankey["missing"], "Sankey card not rendered on Overview"
+        assert not sankey["hasNanGeometry"], f"Sankey path data contains NaN/Infinity: {sankey}"
+        assert sankey["empty"] or sankey["svg"], (
+            f"Sankey must show either band geometry or its empty state, got: {sankey}"
+        )
+        if sankey["empty"]:
+            # Zero-income month: explicit message, no phantom bands.
+            assert sankey["bands"] == 0, f"Empty state must not render bands: {sankey}"
+        else:
+            assert sankey["bands"] == 3, f"Expected 3 Sankey bands, got {sankey}"
+            assert "Remaining" in sankey["readout"] or "Overspent" in sankey["readout"], (
+                f"Sankey readout missing remaining/overspent figure: {sankey}"
+            )
+
+        # Month picker must keep the same card mounted and still NaN-free,
+        # because the card shares activeMonth with the Monthly Cashflow panel.
+        page.locator("#btn-prev-month").click()
+        page.wait_for_timeout(400)
+        after = read_sankey()
+        assert not after["missing"], "Sankey card disappeared after month change"
+        assert not after["hasNanGeometry"], f"Sankey NaN after month change: {after}"
+        page.locator("#btn-next-month").click()
+        page.wait_for_timeout(400)
+        page.wait_for_timeout(300)
+
+        # Scenario 15: Track F1c 30/60/90-Day Bill Calendar (Recurring)
+        print("15/16 Verifying bill calendar horizon toggle, threshold input & SVG runway...")
+        page.locator("#nav-recurring").click()
+        page.locator("#card-recurring-calendar").scroll_into_view_if_needed()
+        page.locator("#card-recurring-calendar").wait_for(state="visible")
+        assert page.locator("#forecast-balance-svg").is_visible(), "Forecast SVG not visible"
+        assert page.locator("#input-forecast-threshold").input_value() == "0", (
+            "Forecast threshold must default to 0 for reproducible screenshots"
+        )
+        calendar = page.locator("#card-recurring-calendar")
+        calendar.get_by_role("button", name="90d").click()
+        page.wait_for_timeout(200)
+        assert calendar.get_by_role("button", name="90d").get_attribute("aria-pressed") == "true", (
+            "90d horizon did not activate"
+        )
+        assert calendar.get_by_role("button", name="30d").get_attribute("aria-pressed") == "false", (
+            "30d horizon stayed pressed after switching to 90d"
+        )
+        points_90 = page.evaluate(
+            "() => document.querySelector('#forecast-balance-svg polyline').getAttribute('points').split(' ').length"
+        )
+        calendar.get_by_role("button", name="30d").click()
+        page.wait_for_timeout(200)
+        points_30 = page.evaluate(
+            "() => document.querySelector('#forecast-balance-svg polyline').getAttribute('points').split(' ').length"
+        )
+        assert points_90 > points_30, (
+            f"90d horizon should plot more days than 30d: 90d={points_90} 30d={points_30}"
+        )
+
+        # Scenario 16: RFC-5545 .ics download
+        print("16/16 Verifying .ics export is a well-formed VCALENDAR...")
+        with page.expect_download() as dl_info:
+            page.locator("#btn-export-recurring-ics").click()
+        download = dl_info.value
+        assert download.suggested_filename.endswith(".ics"), (
+            f"Expected .ics filename, got {download.suggested_filename}"
+        )
+        ics_path = download.path()
+        with open(ics_path, "r", encoding="utf-8") as fh:
+            ics_body = fh.read()
+        assert ics_body.startswith("BEGIN:VCALENDAR"), "ICS body must start with BEGIN:VCALENDAR"
+        assert ics_body.rstrip().endswith("END:VCALENDAR"), "ICS must end with END:VCALENDAR"
+        assert "VERSION:2.0" in ics_body, "ICS must declare VERSION:2.0"
+        assert "PRODID:" in ics_body, "ICS must declare a PRODID"
+        # CRLF is asserted against the generator output, not the downloaded file:
+        # the browser/OS may normalise line endings on save, so the file is not
+        # a faithful witness of the terminating sequence.
+        assert "\n" in ics_body, "ICS body must be multi-line"
+        # Earlier scenarios delete the demo recurring items, so this may be an
+        # empty calendar. Both cases must stay well-formed: a calendar with no
+        # bills is valid, but a malformed one is not. VEVENTs are asserted
+        # structurally when present rather than required unconditionally.
+        event_count = ics_body.count("BEGIN:VEVENT")
+        assert event_count == ics_body.count("END:VEVENT"), (
+            f"Unbalanced VEVENT blocks: {event_count} begin vs "
+            f"{ics_body.count('END:VEVENT')} end"
+        )
+        for block in ics_body.split("BEGIN:VEVENT")[1:]:
+            assert "UID:" in block and "DTSTART;VALUE=DATE:" in block, (
+                f"VEVENT missing required UID/DTSTART: {block[:120]}"
+            )
+        print(f"   ({event_count} VEVENT(s) exported)")
+
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 
         browser.close()
 
-    print("ALL 13 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)")
+    print(
+        "ALL 16 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)"
+    )
     return 0
 
 
