@@ -211,7 +211,7 @@ READONLY_USER_SHEET_ENFORCED: true
   - **E2E (`e2e/run_qa.py`):** Scenarios 14–16 added. The launcher no longer hardcodes `/usr/bin/google-chrome`, falling back to Playwright's bundled Chromium so the suite runs off the Linux image.
 - **Verification Summary:**
   - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`75` files, `116` rules).
-  - `npm test` (`vitest run`): `13` test files, `141/141` passed.
+  - `npm test` (`vitest run`): `13` test files, `141/141` passed at original commit, `143/143` after F1-005, and **`156/156`** after the draft-PR review hardening below (2026-12-19).
   - `npm run build`: PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: exit `0` (`501` packages, `0` critical/high/medium).
   - PII audit: all `IBKR`/card/Sheet-ID grep matches are pre-existing synthetic fixtures in files this milestone did not touch; the one external Sheet ID is Google's public sample sheet.
   - Playwright `e2e/run_qa.py`: **`16/16` passed** on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
@@ -222,4 +222,26 @@ READONLY_USER_SHEET_ENFORCED: true
   - `F1-002` (**MEDIUM**, screenshot audit): Sankey band labels clipped at the card edge ("Savings 20%" cut off) and right-hand nodes overlapped their labels. **Fix:** label gutter (`150px`) reserved in the SVG, one row per outflow, nodes fill their row.
   - `F1-003` (**MEDIUM**, screenshot audit): Bill Calendar runway rendered as a near-flat line with ~40% dead space because the Y axis was anchored to `0`. **Fix:** scale to the actual balance range with 15% headroom; shorter viewBox.
   - `F1-004` (**LOW**, screenshot audit): `Export .ics` rendered as bare text with no button chrome. **Fix:** `btn btn-secondary btn-full`.
+  - `F1-005` (**HIGH**, fresh whole-branch review in `0368ebe`): Sankey ribbons all had equal height and bands displayed target allocations rather than actual spend, so the chart encoded no magnitude. **Fix:** ribbon height proportional to `actualSgd` with actual SGD labels and readout.
+- **Review hardening — draft PR [#1](https://github.com/iazni-sg/meridian-budget-pwa/pull/1) (2026-12-19):**
+  - **Change Reviewer + Security Reviewer dispatched on `fac926a..d7810e5`.** Change Reviewer reported 2 High, 4 Medium, 3 Low; Security Reviewer reported 1 Medium, 2 Low plus 2 defense-in-depth notes. All confirmed items fixed in the follow-up commit on `feat/track-f1bc-sankey-bill-calendar`, each with a regression test (13 new tests).
+  - `F1-006` (**HIGH**, Change): default `.ics` `DTSTAMP` kept ISO hyphens/colons, violating RFC-5545 §3.3.5. **Fix:** strict compact UTC formatter (invalid/unsafe `dtStampUtc` falls back to now) + test.
+  - `F1-007` (**HIGH**, Change): Sankey ribbons ended at `MID_X` overlapping on the left and left right-hand bucket nodes disconnected. **Fix:** one Income→Total ribbon plus one stacked bound ribbon per row from `MID_X+NODE_W` (`314`) to `RIGHT_X` (`476`); geometry test + 390×844 Dark/Light visual inspection.
+  - `F1-008` (**MEDIUM**, Change): month-end anchor drift in `expandOccurrences` (`Jan 31 → Feb 28 → Mar 28`). **Fix:** compute each occurrence from the original anchor day; tests pin `Jan 31 → Feb 28 → Mar 31` in forecast and `.ics`.
+  - `F1-009` (**MEDIUM**, Change): `minBalanceSgd`/`minBalanceDate` seeded from pre-day-0 opening even when Day 0 had net inflow, producing a false low and hiding the true trough. **Fix:** derive minimum from actual daily balances; regression test covers Day-0 income + later expense.
+  - `F1-010` (**MEDIUM**, Change + Security): Stealth Mode blurred the readout but not Sankey per-bucket amounts or the calendar breach threshold. **Fix:** `stealth-value` on all Sankey amounts and breach threshold span; component tests added.
+  - `F1-011` (**MEDIUM**, Change): controlled numeric threshold snapped empty/partial input (`''`, `'-'`) back to `0`, blocking clearing and negative thresholds. **Fix:** raw string state with finite-number derivation; test covers clear and `-1500`.
+  - `F1-012` (**MEDIUM** Security, **LOW** Change): `.ics` CRLF/property injection via unsanitized `item.id` in `UID`, retained ASCII control chars, and raw line breaks in folder. **Fix:** UID token sanitizer, RFC-5545 control-char stripping (incl. U+2028/U+2029), defensive CR/LF strip in `foldIcsLine`; injection test added.
+  - `F1-013` (**LOW**, Change): `isValidIsoDate` accepted impossible dates (`2026-02-30`); untrimmed `nextDueDate` could drop the first occurrence. **Fix:** reuse `validateISODate`, trim occurrence anchor; tests added.
+  - `F1-014` (**LOW**, Change): both cards imported `budget.css` while all their rules live in `wealth.css`. **Fix:** import `../styles/wealth.css`.
+  - `F1-015` (**LOW**, Security): public spec/plan docs contained personal workspace metadata (agent spend cap/reset, Notion database/page names, Supermemory container ID). **Fix:** scrubbed the two docs at HEAD to generic external-notes wording. **Residual:** earlier pushed branch commits still carry the old text in Git history; squash/rewrite before merge if history must be clean.
+  - **Defense-in-depth also applied:** `expandOccurrences` trims due dates; `horizonDays` is runtime-clamped to `1..366`; `escapeIcsText` strips additional control/line-separator chars; `foldIcsLine` strips raw CR/LF.
+  - **Docs drift fixed (Launch Coordinator flag):** this section now records F1-005 and the final `156/156` unit-test count.
+- **Re-verification after review fixes (2026-12-19):**
+  - `npm run typecheck`: `0` errors · `npm run lint` (`oxlint`): exit `0`, clean.
+  - `npm test`: `13` test files, **`156/156`** passed.
+  - `npm run build`: PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: exit `0`, `501` packages, `0` critical/high/medium, `0` KEV.
+  - PII audit: matches are synthetic fixtures only (`U0000000`, `0000-0000-0000-1234`, placeholder/sample Sheet URLs).
+  - Playwright `e2e/run_qa.py`: **`16/16`** passed, `0` console errors, `0` page errors, `0` horizontal overflow; 390×844 Dark/Light Sankey and Bill Calendar screenshots re-captured and inspected clean.
+  - Draft PR [#1](https://github.com/iazni-sg/meridian-budget-pwa/pull/1) updated with review outcomes; still draft, not merged, not deployed.
 - **Next Action:** Track F0 (Multi-User Bridge Auto-Bootstrap) remains **Antigravity-owned** — its risk is `spreadsheets.create` against a live Apps Script Bridge, which this harness cannot exercise. Next local slice is **Track F2** (Savings Goals, Sinking Funds & Debt Payoff Planner).

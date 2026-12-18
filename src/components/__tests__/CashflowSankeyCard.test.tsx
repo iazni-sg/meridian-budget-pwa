@@ -76,4 +76,24 @@ describe('CashflowSankeyCard magnitude encoding', () => {
     expect(heightOf('Needs')).toBeGreaterThan(heightOf('Savings'));
     expect(heightOf('Needs')).toBeCloseTo(heightOf('Wants') * (2665 / 1430), 0);
   });
+
+  it('blurs every Sankey amount with Stealth Mode', () => {
+    render(<CashflowSankeyCard monthlySummary={summary({})} />);
+
+    const amounts = document.querySelectorAll('.sankey-label-amount');
+    expect(amounts).toHaveLength(4);
+    expect(document.querySelectorAll('.sankey-label-amount.stealth-value')).toHaveLength(4);
+  });
+
+  it('connects each bucket ribbon from the Total node to its right-hand node', () => {
+    render(<CashflowSankeyCard monthlySummary={summary({})} />);
+
+    const ribbons = document.querySelectorAll('[data-sankey-band]');
+    expect(ribbons).toHaveLength(3);
+    ribbons.forEach((ribbon) => {
+      const d = ribbon.getAttribute('d') ?? '';
+      expect(d.startsWith('M 314 ')).toBe(true);
+      expect(d).toContain('476 ');
+    });
+  });
 });

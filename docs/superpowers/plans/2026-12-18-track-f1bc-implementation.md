@@ -611,9 +611,9 @@ git add e2e/run_qa.py docs/ docs/screenshots/
 git commit -m "test(F1b/F1c): e2e scenarios, screenshots and execution log"
 ```
 
-- [ ] **Step 7: Push, watch CI, propose the Notion checkpoint**
+- [ ] **Step 7: Push, watch CI, propose the checkpoint**
 
-Push the branch, watch `curl -s https://api.github.com/repos/iazni-sg/meridian-budget-pwa/actions/runs?branch=<branch>` until all three workflows are green, then **propose** (do not write) a checkpoint update to the canonical `Memories` Meridian row.
+Push the branch, watch `curl -s https://api.github.com/repos/iazni-sg/meridian-budget-pwa/actions/runs?branch=<branch>` until all three workflows are green, then **propose** (do not write) a checkpoint update in external private project notes.
 
 ---
 

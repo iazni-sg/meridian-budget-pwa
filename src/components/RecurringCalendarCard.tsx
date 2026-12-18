@@ -6,7 +6,7 @@ import {
 } from '../services/cashflowInsights';
 import type { RecurringItem } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
-import '../styles/budget.css';
+import '../styles/wealth.css';
 
 export interface RecurringCalendarCardProps {
   openingBalanceSgd: number;
@@ -50,7 +50,12 @@ export function RecurringCalendarCard({
   referenceDate,
 }: RecurringCalendarCardProps) {
   const [horizonDays, setHorizonDays] = useState<ForecastHorizonDays>(30);
-  const [thresholdSgd, setThresholdSgd] = useState(0);
+  const [thresholdInput, setThresholdInput] = useState('0');
+  const parsedThreshold = Number(thresholdInput.trim());
+  const thresholdSgd =
+    thresholdInput.trim() !== '' && Number.isFinite(parsedThreshold)
+      ? parsedThreshold
+      : 0;
 
   const forecast = useMemo(
     () =>
@@ -131,8 +136,8 @@ export function RecurringCalendarCard({
           id="input-forecast-threshold"
           className="field-input"
           type="number"
-          value={thresholdSgd}
-          onChange={(e) => setThresholdSgd(Number(e.target.value) || 0)}
+          value={thresholdInput}
+          onChange={(e) => setThresholdInput(e.target.value)}
         />
       </label>
 
@@ -158,7 +163,8 @@ export function RecurringCalendarCard({
 
       {forecast.firstBreachDate ? (
         <p className="forecast-breach">
-          Balance drops below {formatCurrency(thresholdSgd)} on{' '}
+          Balance drops below{' '}
+          <span className="stealth-value">{formatCurrency(thresholdSgd)}</span> on{' '}
           {forecast.firstBreachDate}.
         </p>
       ) : null}

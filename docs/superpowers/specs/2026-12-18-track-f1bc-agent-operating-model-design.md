@@ -17,7 +17,7 @@ Two things are being decided together, because they constrain each other:
 
 The coupling is the point. The verification gates in `AGENTS.md` §3 are the expensive part of this project, and the features chosen must be ones whose correctness can be established by **cheap local checks** rather than by the full pipeline.
 
-**Why now:** the operator's agent budget is **USD 15 per week, resetting Monday 08:30**. An unbudgeted session can spend that on environment debugging instead of features. A written operating model is what makes the cap survivable.
+**Why now:** a written operating model keeps verification effort focused on shipping verified slices instead of environment debugging.
 
 ---
 
@@ -25,7 +25,7 @@ The coupling is the point. The verification gates in `AGENTS.md` §3 are the exp
 
 - Ship **F1b + F1c as one verified slice**: `buildCashflowSankeyData`, `buildCashflowForecast`, `exportRecurringToIcs` in `src/services/cashflowInsights.ts`, plus `<CashflowSankeyCard />` and `<RecurringCalendarCard />`.
 - Keep Meridian's **runtime cost at `$0/month`**. No paid service, no new backend, no schema change to the user's Sheet.
-- Establish a **documentation and memory layering** (repo log → Notion → supermemory) with one entity per layer and no duplicated truth.
+- Establish a **documentation and memory layering** (repo log → external project notes → session memory) with one entity per layer and no duplicated truth.
 - Establish a **spend-discipline model**: what is verified per edit, per milestone, and per checkpoint.
 
 ## 3. Non-Goals
@@ -42,7 +42,7 @@ What would make this a failure **even if the features work**:
 - The weekly agent cap is exhausted before F1b/F1c are verified and committed.
 - Playwright E2E becomes the per-edit loop, consuming the budget on environment churn.
 - Sankey/calendar rendering is declared "done" from `vitest` passing alone, when the repo's own gate requires `390×844` visual verification for UI work.
-- Documentation truth is duplicated across `EXECUTION_LOG.md`, Notion, and supermemory such that they disagree.
+- Documentation truth is duplicated across `EXECUTION_LOG.md`, external project notes, and session memory such that they disagree.
 - A personal-workflow document is committed to the **public** repo, violating `AGENTS.md` §2 ("Keep any personal productivity/memory connectors, private notes, or private workspace links strictly outside this public repository").
 
 ## 5. Constraints
@@ -58,7 +58,7 @@ What would make this a failure **even if the features work**:
 **Escaping paths (settled — the builder check caught an error here).** `sanitizeForSheetCell` (`src/security/sanitize.ts:37`) prepends a literal `'` to values starting with a formula trigger, and strips control characters. Applied to ICS text values it would corrupt them; it also does nothing for RFC-5545's real requirements (75-octet line folding, `\` `;` `,` escaping, literal `\n`). The precedent already exists in-repo: `src/services/csvExport.ts:1` imports a **separate** `sanitizeCsvField`, not `sanitizeForSheetCell`. The `.ics` path follows that precedent with its own RFC-5545 escaper, and a `vitest` case asserts the Sheet sanitizer is **not** applied.
 
 **Soft (from the operator):**
-- Agent spend ≤ **USD 15/week**, resetting Monday 08:30. This is the *agent's* ledger, distinct from the app's `$0` runtime ledger.
+- Verification effort is bounded per session. This is the *agent's* ledger, distinct from the app's `$0` runtime ledger.
 - Toolchain present: Node v24.22.1, npm 11.19.1, Python 3.14.6, git 2.39.5. **Playwright is not installed** (no Python module, no browser cache) — a one-time setup cost.
 
 **Stack verified current (probed, not assumed):** `vite` 8.4.4, `vite-plugin-pwa` 2.0.0 (peer `vite ^3–^8`, `workbox-* ^7.4.1`, engines `node >=20.19.0`), `react` 19.3.x, `typescript` 7.0.x, `oxlint` 1.94.x, `vitest` 5.1.x. No version conflict blocks the work.
@@ -72,12 +72,12 @@ What would make this a failure **even if the features work**:
 *Rejected on F0's placement* — the bundling insight survived and is adopted. F0 belongs with the harness that can test it.
 
 **C — Pure engine first (F1b/F1c engine + UI), F0 deferred. — SELECTED.**
-Rationale: `cashflowInsights.ts` is a pure module. Sankey geometry, forecast arithmetic, and `.ics` escaping are all **deterministically testable at zero cost** with `vitest` — no browser, no network, no Google account. This is the highest ratio of verified-behaviour-per-dollar in the whole F0–F6 queue, which is exactly the right optimization under a weekly cap. F0 is deferred to Antigravity, which holds the live Sheet connection.
+Rationale: `cashflowInsights.ts` is a pure module. Sankey geometry, forecast arithmetic, and `.ics` escaping are all **deterministically testable at zero cost** with `vitest` — no browser, no network, no Google account. This is the highest ratio of verified-behaviour-per-dollar in the whole F0–F6 queue, which is exactly the right optimization under a bounded verification budget. F0 is deferred to Antigravity, which holds the live Sheet connection.
 
 **Decisions carried into the design from the conversation:**
 - Documentation split **(c)**: public feature spec in-repo; private operating model external.
-- A **dedicated Notion `Meridian` database**, not rows inside `Claude Code Config` (different entity type; blending would corrupt that DB's purpose).
-- Milestone Notion checkpoints are **proposed for approval**, never auto-written (repo's own M6 gate).
+- Public artifacts carry only the feature spec and verification records; personal workflow and memory tooling stay outside the repository.
+- Milestone checkpoints in external project notes are **proposed for approval**, never auto-written (repo's own M6 gate).
 
 ## 7. The Design
 
@@ -122,7 +122,7 @@ The requested skills were checked against the installed set and this project's a
 | `.agents/skills/security-sentinel` | **Use at checkpoint** | Wraps `security:check --strict`; run at milestone gates, not per edit. |
 | `.agents/skills/meridian-release-handoff` | **Use at checkpoint** | SHA-256-aware commit + doc-sync + handoff prompts. Exactly the release step. |
 | `context7` | **Use before code** | Per global rule: Vite 8 / Workbox 7 / React 19 / Vitest 5 APIs must be fetched, not recalled. |
-| `supermemory:index` | **Use at checkpoint** | Populates the memory layer (§7.5). |
+| Session memory | **Use at checkpoint** | Populates the session memory layer (§7.5). |
 
 **Recommended sequence:** `brainstorming` (done) → `writing-plans` → `tdd` on the three exports → `implement` for UI wiring → `meridian-qa-verify` + `security-sentinel` → `meridian-release-handoff`.
 
@@ -134,7 +134,7 @@ Fan-out is the primary spend lever, so it is bounded by three rules:
 2. **Fan out only where verification is local and deterministic.** The three pure exports and the two card components qualify. `financeStore.tsx` does **not** — its behaviour depends on live Sheet/bridge state that cannot be exercised here, so it stays single-threaded and hand-verified.
 3. **Reviewer subagents are dispatched fresh, without the implementer's conclusion.** Following this skill's builder-check discipline: the reviewer gets the document or diff, not the author's summary.
 
-**The subagent ledger is a first-class artifact.** `AGENT_LOGS.md` already carries a "Subagent Dispatch Ledger" with conversation IDs, scope, and status — that structure is reused, not reinvented, and becomes the input to the Notion layer (§7.5).
+**The subagent ledger is a first-class artifact.** `AGENT_LOGS.md` already carries a "Subagent Dispatch Ledger" with conversation IDs, scope, and status — that structure is reused, not reinvented, and becomes the input to the external project-notes layer (§7.5).
 
 ### 7.4 Checkpoint and budget model
 
@@ -146,7 +146,7 @@ Three tiers, deliberately asymmetric — this is the core of surviving the cap:
 | **Per-milestone** | each M-slice | + `npm run build`, `npm run security:check -- --strict`, PII grep | minutes |
 | **Per-checkpoint** | before push | + Playwright `e2e/run_qa.py` on port 4173, `390×844` Dark/Light screenshots, CI watch | **the expensive tier** |
 
-**Playwright is checkpoint-only, never per-edit.** It is 1108 lines coupled to a `vite preview` server on port `4173` and requires a one-time Python `playwright` install plus browser download. Treating it as a per-edit gate is the single most likely way to burn the weekly cap.
+**Playwright is checkpoint-only, never per-edit.** It is 1108 lines coupled to a `vite preview` server on port `4173` and requires a one-time Python `playwright` install plus browser download. Treating it as a per-edit gate is the single most likely way to burn the verification budget.
 
 **One-time setup cost, paid once:** install Python `playwright` + Chromium, then confirm 13/13 green on the untouched baseline *before* any feature work. A green baseline makes every later failure attributable.
 
@@ -164,10 +164,10 @@ Four layers, **one entity each**, no duplicated truth. The rule: a layer links *
 |---|---|---|---|
 | Repo log | `docs/EXECUTION_LOG.md` | Per-milestone verification records, exact command output | `meridian-release-handoff` |
 | Repo agent ledger | `AGENT_LOGS.md` | Subagent dispatch ledger, QA triage table | the agent, per checkpoint |
-| Notion | **new dedicated `Meridian` database** | Milestone checkpoints, decisions, next-action — human-facing | proposed for approval, then written |
-| supermemory | container `repo_meridian_budget_pwa__feffce7addf087fd` | Cross-session recall, non-obvious decisions & their why | `supermemory:index` / `add_memory` |
+| External project notes | Private workspace notes (outside this repo) | Milestone checkpoints, decisions, next-action — human-facing | proposed for approval, then written |
+| Session memory | Private cross-session memory (outside this repo) | Non-obvious decisions & their why | manual at checkpoint |
 
-`Claude Code Config` remains untouched — it records installed extensions and MCPs, a different entity type.
+Personal productivity and memory connectors stay outside this public repository.
 
 ### 7.6 What is left to the builder
 
@@ -184,17 +184,15 @@ Per `AGENTS.md` §3, with the tiering from §7.4. A milestone is not "done" unti
 
 | Risk | Mitigation |
 |---|---|
-| Weekly cap exhausted mid-slice | Playwright demoted to checkpoint-only; fan-out bounded; baseline measured first |
-| Playwright environment churn eats the budget | One-time setup before feature work; if setup fails, features still verify via `vitest` + screenshots and the gap is logged honestly |
+| Verification effort exhausted mid-slice | Playwright demoted to checkpoint-only; fan-out bounded; baseline measured first |
+| Playwright environment churn eats the schedule | One-time setup before feature work; if setup fails, features still verify via `vitest` + screenshots and the gap is logged honestly |
 | UI verified by unit tests alone | `390×844` Dark/Light screenshot audit is a checkpoint requirement, per repo gate |
 | Documentation layers drift | One entity per layer; links down, never restates |
-| Personal workflow text leaked to public repo | Operating model lives externally; only the feature spec is committed here |
+| Private workflow details leaked to public repo | Private operating notes live externally; only the feature spec is committed here |
 
 ## 10. Open Items (for the operator)
 
 1. **`.agents/skills/` is not Claude Code's convention.** These four skills load in Antigravity but are **not auto-discovered** in a Claude Code session (which reads `.claude/skills/`). Options: leave as-is and read by path; add thin `.claude/skills/` pointers; or symlink. Deferred — no decision needed for F1b/F1c, which use `superpowers` + `mattpocock-skills` instead.
 2. **`gh` CLI is not installed**, so GitHub issue/PR automation and CI-log inspection from this harness are unavailable. Feature work does not need it; release verification via Actions does.
-3. **F0 handoff:** the deferred F0 work should be recorded in the Notion `Meridian` DB as an explicit Antigravity-owned item so it is not silently lost.
-4. **Operating model delivery — RESOLVED: Notion.** Written 2026-12-18 at **Meridian — Agent Operating Model (F1b/F1c)**, a `Documents` row (`Category: Plan`, `Status: Draft`). This is the Guide's own policy, not merely a preference: the `Agent Operating Guide` forbids writing personal guidance into public code repos, and its `Documents` DB description reads "Private home for agent operating guides, plans, research briefs, and non-repo artifacts."
-
-   The Guide also corrected two earlier calls in this document: milestone checkpoints belong in the canonical `Memories` **Meridian Budget PWA** row (not a new dedicated database — that would be a third home for one entity and would contradict the Guide), and `Claude Code Config` stays untouched as a plugin/MCP/skill inventory.
+3. **F0 handoff:** the deferred F0 work should be recorded in external project notes as an explicit Antigravity-owned item so it is not silently lost.
+4. **Operating model delivery — RESOLVED: external notes.** Private operating guidance belongs in a private workspace document outside this public repository, following the repository's own policy. The feature specification and verification evidence remain here; personal workflow and memory metadata stay external.

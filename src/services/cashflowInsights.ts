@@ -4,7 +4,8 @@ import type {
   RecurringItem,
   Transaction,
 } from '../types/finance';
-import { advanceRecurringDate, getMonthTransactions } from '../utils/calculations';
+import { validateISODate } from '../security/validation';
+import { getMonthTransactions } from '../utils/calculations';
 
 export type SafeToSpendStatus = 'comfortable' | 'tight' | 'overspent' | 'closed';
 export type SafeToSpendMonthPeriod = 'past' | 'current' | 'future';
@@ -66,11 +67,27 @@ function addDaysIso(isoDate: string, deltaDays: number): string {
   return `${String(dt.getUTCFullYear()).padStart(4, '0')}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
 }
 
+function addAnchoredMonthsUtc(
+  anchorYear: number,
+  anchorMonth0: number,
+  anchorDay: number,
+  monthsToAdd: number,
+): string {
+  const totalMonths = anchorYear * 12 + anchorMonth0 + monthsToAdd;
+  const year = Math.floor(totalMonths / 12);
+  const month0 = ((totalMonths % 12) + 12) % 12;
+  const maxDay = daysInMonthUtc(year, month0 + 1);
+  const day = Math.min(anchorDay, maxDay);
+  return `${String(year).padStart(4, '0')}-${String(month0 + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 /**
  * Expands a recurring item's `nextDueDate` into every due date inside
- * `[windowStart, windowEnd]` inclusive, ascending. Capped at 400 iterations and
- * stops if a frequency ever fails to advance the cursor, so a malformed item
- * can never spin forever.
+ * `[windowStart, windowEnd]` inclusive, ascending. Monthly/Quarterly/Yearly
+ * steps are computed from the original anchor day (not the previous clamped
+ * date), so a bill anchored on the 31st lands on Feb 28 then Mar 31 rather
+ * than drifting to Mar 28. Capped at 400 iterations and stops if a frequency
+ * ever fails to advance the cursor, so a malformed item can never spin forever.
  */
 function expandOccurrences(
   item: RecurringItem,
@@ -78,14 +95,41 @@ function expandOccurrences(
   windowEnd: string,
 ): string[] {
   const occurrences: string[] = [];
-  let cursor = item.nextDueDate;
+  const anchor = item.nextDueDate.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(anchor);
+  if (!match || !validateISODate(anchor)) return occurrences;
+
+  const anchorYear = Number(match[1]);
+  const anchorMonth0 = Number(match[2]) - 1;
+  const anchorDay = Number(match[3]);
+
+  const atStep = (step: number): string | null => {
+    switch (item.frequency) {
+      case 'Weekly':
+        return addDaysIso(anchor, step * 7);
+      case 'Biweekly':
+        return addDaysIso(anchor, step * 14);
+      case 'Monthly':
+        return addAnchoredMonthsUtc(anchorYear, anchorMonth0, anchorDay, step);
+      case 'Quarterly':
+        return addAnchoredMonthsUtc(anchorYear, anchorMonth0, anchorDay, step * 3);
+      case 'Yearly':
+        return addAnchoredMonthsUtc(anchorYear, anchorMonth0, anchorDay, step * 12);
+      default:
+        return null;
+    }
+  };
+
+  let cursor = anchor;
+  let step = 0;
   let guard = 0;
 
   while (cursor <= windowEnd && guard < 400) {
     if (cursor >= windowStart && cursor <= windowEnd) {
       occurrences.push(cursor);
     }
-    const nextCursor = advanceRecurringDate(cursor, item.frequency);
+    step += 1;
+    const nextCursor = atStep(step);
     if (!nextCursor || nextCursor <= cursor) {
       break;
     }
@@ -348,7 +392,13 @@ function isUsableRecurringAmount(item: RecurringItem): boolean {
 }
 
 function isValidIsoDate(value: string | undefined): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+  return typeof value === 'string' && validateISODate(value.trim());
+}
+
+function normalizeHorizonDays(value: number | undefined, fallback: number): number {
+  const raw = value ?? fallback;
+  if (!Number.isFinite(raw)) return fallback;
+  return Math.min(366, Math.max(1, Math.trunc(raw)));
 }
 
 /**
@@ -364,7 +414,7 @@ export function buildCashflowForecast(
   const referenceDate = isValidIsoDate(input.referenceDate)
     ? input.referenceDate.trim()
     : getLocalTodayIso();
-  const horizonDays = input.horizonDays ?? 30;
+  const horizonDays = normalizeHorizonDays(input.horizonDays, 30);
   const thresholdSgd = Number.isFinite(input.thresholdSgd)
     ? (input.thresholdSgd as number)
     : 0;
@@ -395,7 +445,7 @@ export function buildCashflowForecast(
 
   const days: ForecastDay[] = [];
   let running = openingBalanceSgd;
-  let minBalanceSgd = openingBalanceSgd;
+  let minBalanceSgd = Number.POSITIVE_INFINITY;
   let minBalanceDate: string = windowStart;
   let firstBreachDate: string | null = null;
 
@@ -415,8 +465,13 @@ export function buildCashflowForecast(
     days.push({ date, balanceSgd: running, inflowSgd, outflowSgd });
   }
 
+  if (days.length === 0 || !Number.isFinite(minBalanceSgd)) {
+    minBalanceSgd = openingBalanceSgd;
+    minBalanceDate = windowStart;
+  }
+
   return {
-    horizonDays,
+    horizonDays: horizonDays as ForecastHorizonDays,
     openingBalanceSgd,
     days,
     minBalanceSgd: round2(minBalanceSgd),
@@ -442,23 +497,41 @@ export interface ExportRecurringToIcsInput {
  */
 function escapeIcsText(value: string): string {
   return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u2028\u2029]/g, '')
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
     .replace(/\r\n|\r|\n/g, '\\n');
 }
 
+/** Keeps UID tokens to a safe RFC-5545 token subset so ids cannot inject lines. */
+function sanitizeIcsUidPart(value: string): string {
+  return value.replace(/[^A-Za-z0-9._-]/g, '_') || 'recurring';
+}
+
+/** Formats an ISO or Date value as RFC-5545 compact UTC, falling back to now. */
+function toIcsUtcTimestamp(value?: string): string {
+  const parsed = value ? new Date(value) : new Date();
+  const dt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return dt
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
+}
+
 /** Folds a content line at 75 octets, continuing on a leading-space line. */
 function foldIcsLine(line: string): string {
+  // Defense in depth: assembled lines must never carry raw line breaks.
+  const safeLine = line.replace(/[\r\n]/g, '');
   const encoder = new TextEncoder();
-  if (encoder.encode(line).length <= 75) return line;
+  if (encoder.encode(safeLine).length <= 75) return safeLine;
 
   const parts: string[] = [];
   let current = '';
   let currentBytes = 0;
   let limit = 75;
 
-  for (const char of line) {
+  for (const char of safeLine) {
     const charBytes = encoder.encode(char).length;
     if (currentBytes + charBytes > limit) {
       parts.push(current);
@@ -492,9 +565,9 @@ export function exportRecurringToIcs(
   const referenceDate = isValidIsoDate(input.referenceDate)
     ? input.referenceDate.trim()
     : getLocalTodayIso();
-  const horizonDays = input.horizonDays ?? 90;
+  const horizonDays = normalizeHorizonDays(input.horizonDays, 90);
   const calendarName = input.calendarName ?? 'Meridian Bills';
-  const dtStamp = input.dtStampUtc ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const dtStamp = toIcsUtcTimestamp(input.dtStampUtc);
 
   const windowStart = referenceDate;
   const windowEnd = addDaysIso(referenceDate, horizonDays - 1);
@@ -516,7 +589,7 @@ export function exportRecurringToIcs(
       const sign = itemType === 'Income' ? '+' : '-';
       lines.push(
         'BEGIN:VEVENT',
-        `UID:${item.id}-${dueDate}@meridian`,
+        `UID:${sanitizeIcsUidPart(item.id)}-${dueDate}@meridian`,
         `DTSTAMP:${dtStamp}`,
         `DTSTART;VALUE=DATE:${toIcsDate(dueDate)}`,
         `SUMMARY:${escapeIcsText(item.name)}`,

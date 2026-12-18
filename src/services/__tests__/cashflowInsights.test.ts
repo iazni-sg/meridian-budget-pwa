@@ -466,6 +466,63 @@ describe('cashflowInsights.buildCashflowForecast', () => {
 
     expect(result.days.find((d) => d.date === '2026-12-20')?.inflowSgd).toBe(500);
   });
+
+  it('trims due dates and clamps extreme horizons from direct callers', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [rec({ amountSgd: 10, nextDueDate: ' 2026-12-20 ' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 1_000_000 as unknown as 30,
+    });
+
+    expect(result.horizonDays).toBe(366);
+    expect(result.days).toHaveLength(366);
+    expect(result.days.find((d) => d.date === '2026-12-20')?.outflowSgd).toBe(10);
+  });
+
+  it('preserves month-end anchors across shorter months instead of drifting', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 10000,
+      recurring: [
+        rec({ amountSgd: 100, frequency: 'Monthly', nextDueDate: '2027-01-31' }),
+      ],
+      referenceDate: '2027-01-01',
+      horizonDays: 90,
+    });
+
+    expect(
+      result.days.filter((d) => d.outflowSgd > 0).map((d) => d.date),
+    ).toEqual(['2027-01-31', '2027-02-28', '2027-03-31']);
+  });
+
+  it('reports the minimum from actual daily balances, not the pre-day-0 opening', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 500,
+      recurring: [
+        rec({ id: 'salary', type: 'Income', amountSgd: 6500, nextDueDate: '2026-12-18' }),
+        rec({ id: 'bill', amountSgd: 1800, nextDueDate: '2026-12-28' }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      thresholdSgd: 1000,
+    });
+
+    expect(result.days[0].balanceSgd).toBe(7000);
+    expect(result.minBalanceSgd).toBe(5200);
+    expect(result.minBalanceDate).toBe('2026-12-28');
+    expect(result.firstBreachDate).toBeNull();
+  });
+
+  it('ignores impossible calendar dates instead of silently dropping or mis-matching them', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [rec({ amountSgd: 50, nextDueDate: '2026-02-30' })],
+      referenceDate: '2026-01-01',
+      horizonDays: 90,
+    });
+
+    expect(result.days.every((d) => d.outflowSgd === 0)).toBe(true);
+  });
 });
 
 describe('cashflowInsights.exportRecurringToIcs', () => {
@@ -491,6 +548,7 @@ describe('cashflowInsights.exportRecurringToIcs', () => {
 
     expect(ics.startsWith('BEGIN:VCALENDAR')).toBe(true);
     expect(ics).toContain('END:VCALENDAR');
+    expect(ics).toContain('DTSTAMP:20261218T000000Z');
     expect((ics.match(/BEGIN:VEVENT/g) ?? []).length).toBe(3);
   });
 
@@ -518,5 +576,80 @@ describe('cashflowInsights.exportRecurringToIcs', () => {
     const summaryLine = lines.filter((l) => l.startsWith('SUMMARY:'))[0];
     expect(summaryLine.length).toBeLessThanOrEqual(75);
     expect(lines.some((l) => l.startsWith(' '))).toBe(true);
+  });
+
+  it('cannot be injected through recurring ids, names, or dtStampUtc', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [
+        bill({
+          id: 'r1\r\nURL:https://evil.example\r\nATTENDEE:mailto:x@y',
+          name: 'Rent\u0000\u2028Due',
+        }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z\r\nURL:https://evil.example',
+    });
+
+    expect(ics).toMatch(/DTSTAMP:\d{8}T\d{6}Z/);
+    expect(ics).not.toContain('DTSTAMP:2026-12-18T00:00:00Z');
+    expect(ics).not.toContain('URL:https://evil.example');
+    expect(ics).not.toContain('ATTENDEE:');
+    expect(ics).not.toContain('\u0000');
+    expect(ics).not.toContain('\u2028');
+    expect((ics.match(/BEGIN:VEVENT/g) ?? []).length).toBe(1);
+    expect(
+      ics.split('\r\n').every((line) => !line.includes('\r') && !line.includes('\n')),
+    ).toBe(true);
+  });
+
+  it('keeps uid tokens RFC-safe and normalizes dtStampUtc to compact UTC', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ id: 'r1\r\nURL:https://evil.example' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('DTSTAMP:20261218T000000Z');
+    expect(ics).not.toContain('\r\nURL:');
+    expect(ics).toMatch(/UID:[A-Za-z0-9._@-]+@meridian/);
+  });
+
+  it('emits a compact UTC DTSTAMP by default and trims due-date whitespace', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ nextDueDate: ' 2026-12-25 ' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    expect(ics).toMatch(/^DTSTAMP:\d{8}T\d{6}Z$/m);
+    expect(ics).toContain('DTSTART;VALUE=DATE:20261225');
+  });
+
+  it('keeps month-end anchor when exporting consecutive months', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ nextDueDate: '2027-01-31' })],
+      referenceDate: '2027-01-01',
+      horizonDays: 90,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270131');
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270228');
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270331');
+    expect(ics).not.toContain('DTSTART;VALUE=DATE:20270328');
+  });
+
+  it('emits no VEVENT for an impossible calendar date', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ nextDueDate: '2026-02-30' })],
+      referenceDate: '2026-01-01',
+      horizonDays: 90,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).not.toContain('BEGIN:VEVENT');
+    expect(ics).not.toContain('DTSTART');
   });
 });

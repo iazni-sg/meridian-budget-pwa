@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { buildCashflowSankeyData } from '../services/cashflowInsights';
 import type { MonthlySummary } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
-import '../styles/budget.css';
+import '../styles/wealth.css';
 
 export interface CashflowSankeyCardProps {
   monthlySummary: MonthlySummary;
@@ -110,12 +110,35 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
           rx={3}
         />
 
-        {laidOut.map((row) => {
-          const path = [
+        <path
+          className="sankey-ribbon sankey-ribbon-total"
+          data-sankey-flow="income-total"
+          d={[
             `M ${LEFT_X + NODE_W} ${PAD_Y}`,
-            `C ${MID_X - 110} ${PAD_Y}, ${MID_X - 110} ${row.y}, ${MID_X} ${row.y}`,
-            `L ${MID_X} ${row.y + row.height}`,
-            `C ${MID_X - 110} ${row.y + row.height}, ${MID_X - 110} ${PAD_Y + usableHeight}, ${LEFT_X + NODE_W} ${PAD_Y + usableHeight}`,
+            `C ${MID_X - 120} ${PAD_Y}, ${MID_X - 120} ${PAD_Y}, ${MID_X} ${PAD_Y}`,
+            `L ${MID_X} ${PAD_Y + usableHeight}`,
+            `C ${MID_X - 120} ${PAD_Y + usableHeight}, ${MID_X - 120} ${PAD_Y + usableHeight}, ${LEFT_X + NODE_W} ${PAD_Y + usableHeight}`,
+            'Z',
+          ].join(' ')}
+        />
+
+        <rect
+          className="sankey-node sankey-node-total"
+          x={MID_X}
+          y={PAD_Y}
+          width={NODE_W}
+          height={usableHeight}
+          rx={3}
+        />
+
+        {laidOut.map((row) => {
+          const sourceX = MID_X + NODE_W;
+          const targetX = RIGHT_X;
+          const path = [
+            `M ${sourceX} ${row.y}`,
+            `C ${sourceX + 60} ${row.y}, ${targetX - 60} ${row.y}, ${targetX} ${row.y}`,
+            `L ${targetX} ${row.y + row.height}`,
+            `C ${targetX - 60} ${row.y + row.height}, ${sourceX + 60} ${row.y + row.height}, ${sourceX} ${row.y + row.height}`,
             'Z',
           ].join(' ');
           return (
@@ -132,15 +155,6 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
             />
           );
         })}
-
-        <rect
-          className="sankey-node sankey-node-total"
-          x={MID_X}
-          y={PAD_Y}
-          width={NODE_W}
-          height={usableHeight}
-          rx={3}
-        />
 
         {laidOut.map((row) => (
           <g key={`node-${row.key}`}>
@@ -168,7 +182,7 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
               {row.label}
             </text>
             <text
-              className="sankey-label-amount"
+              className="sankey-label-amount stealth-value"
               x={RIGHT_X + NODE_W + 8}
               y={row.y + row.height / 2 + 15}
             >
