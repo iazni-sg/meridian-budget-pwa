@@ -1,4 +1,9 @@
-import type { MonthlySummary, RecurringItem, Transaction } from '../types/finance';
+import type {
+  BudgetBucket,
+  MonthlySummary,
+  RecurringItem,
+  Transaction,
+} from '../types/finance';
 import { advanceRecurringDate, getMonthTransactions } from '../utils/calculations';
 
 export type SafeToSpendStatus = 'comfortable' | 'tight' | 'overspent' | 'closed';
@@ -247,5 +252,65 @@ export function computeSafeToSpend({
     daysRemaining,
     dailyAllowanceSgd,
     status,
+  };
+}
+
+export interface SankeyBand {
+  bucket: BudgetBucket;
+  label: string;
+  actualSgd: number;
+  targetPct: number;
+  shareOfIncome: number;
+}
+
+export interface CashflowSankeyData {
+  hasIncome: boolean;
+  totalIncomeSgd: number;
+  bands: SankeyBand[];
+  remainingSgd: number;
+  remainingIsOverspend: boolean;
+}
+
+/**
+ * Shapes the active month's 50/30/20 flow for the Overview Sankey. Bands carry
+ * ACTUAL spend (where money went), never the budget target; `targetPct` is kept
+ * separately so the card can draw a target guide. `Remaining` may be negative —
+ * overspend is reported, never clamped, because a clamped chart would lie about
+ * the one case the user most needs to see.
+ */
+export function buildCashflowSankeyData(
+  monthlySummary: MonthlySummary,
+): CashflowSankeyData {
+  const totalIncomeSgd = Number.isFinite(monthlySummary.totalIncomeSgd)
+    ? monthlySummary.totalIncomeSgd
+    : 0;
+
+  if (totalIncomeSgd <= 0) {
+    return {
+      hasIncome: false,
+      totalIncomeSgd: 0,
+      bands: [],
+      remainingSgd: 0,
+      remainingIsOverspend: false,
+    };
+  }
+
+  const bands: SankeyBand[] = (monthlySummary.buckets ?? []).map((b) => ({
+    bucket: b.bucket,
+    label: `${b.bucket} ${b.targetPct}%`,
+    actualSgd: round2(b.actualSgd),
+    targetPct: b.targetPct,
+    shareOfIncome: b.actualSgd / totalIncomeSgd,
+  }));
+
+  const allocatedSgd = bands.reduce((sum, b) => sum + b.actualSgd, 0);
+  const remainingSgd = round2(totalIncomeSgd - allocatedSgd);
+
+  return {
+    hasIncome: true,
+    totalIncomeSgd,
+    bands,
+    remainingSgd,
+    remainingIsOverspend: remainingSgd < 0,
   };
 }

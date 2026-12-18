@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { computeMonthlySummary } from '../../utils/calculations';
-import type { BudgetCategory, RecurringItem, Transaction } from '../../types/finance';
+import type {
+  BudgetCategory,
+  MonthlySummary,
+  RecurringItem,
+  Transaction,
+} from '../../types/finance';
 import { createStarterSingaporeData } from '../demoData';
-import { computeSafeToSpend } from '../cashflowInsights';
+import { buildCashflowSankeyData, computeSafeToSpend } from '../cashflowInsights';
 
 describe('cashflowInsights.computeSafeToSpend', () => {
   it('computes active-month Safe-to-Spend for demo data including overdue-in-month bills and daily allowance', () => {
@@ -326,5 +331,48 @@ describe('cashflowInsights.computeSafeToSpend', () => {
     ]);
     expect(futureRes.unpaidBills.every((b) => !b.overdue)).toBe(true);
     expect(futureRes.unpaidBillsSgd).toBeCloseTo(2821.98, 2);
+  });
+});
+
+describe('cashflowInsights.buildCashflowSankeyData', () => {
+  it('uses ACTUAL bucket spend, not budgeted, and derives remaining', () => {
+    const summary = {
+      totalIncomeSgd: 6500,
+      buckets: [
+        { bucket: 'Needs', targetPct: 50, actualPctOfIncome: 41, budgetedSgd: 3250, actualSgd: 2665, remainingSgd: 585, status: 'ok' },
+        { bucket: 'Wants', targetPct: 30, actualPctOfIncome: 22, budgetedSgd: 1950, actualSgd: 1430, remainingSgd: 520, status: 'ok' },
+        { bucket: 'Savings', targetPct: 20, actualPctOfIncome: 15, budgetedSgd: 1300, actualSgd: 975, remainingSgd: 325, status: 'ok' },
+      ],
+    } as unknown as MonthlySummary;
+
+    const result = buildCashflowSankeyData(summary);
+
+    expect(result.bands.map((b) => b.actualSgd)).toEqual([2665, 1430, 975]);
+    expect(result.remainingSgd).toBe(1430);
+    expect(result.remainingIsOverspend).toBe(false);
+    expect(result.hasIncome).toBe(true);
+  });
+
+  it('returns an explicit empty state for a zero-income month instead of NaN', () => {
+    const result = buildCashflowSankeyData({
+      totalIncomeSgd: 0,
+      buckets: [],
+    } as unknown as MonthlySummary);
+
+    expect(result.hasIncome).toBe(false);
+    expect(result.bands).toEqual([]);
+    expect(Number.isNaN(result.remainingSgd)).toBe(false);
+  });
+
+  it('reports negative remaining as overspend rather than clamping it', () => {
+    const result = buildCashflowSankeyData({
+      totalIncomeSgd: 1000,
+      buckets: [
+        { bucket: 'Needs', targetPct: 50, actualPctOfIncome: 120, budgetedSgd: 500, actualSgd: 1200, remainingSgd: -700, status: 'over' },
+      ],
+    } as unknown as MonthlySummary);
+
+    expect(result.remainingSgd).toBe(-200);
+    expect(result.remainingIsOverspend).toBe(true);
   });
 });
