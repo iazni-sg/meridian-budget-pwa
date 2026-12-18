@@ -36,8 +36,11 @@ export const TAB_CARD_DEFINITIONS: Record<
   overview: [
     { id: 'overview-summary', label: 'Net Worth & Monthly Cashflow' },
     { id: 'overview-allocation', label: '50 / 30 / 20 Allocation' },
-    { id: 'overview-sankey', label: 'Cashflow Sankey' },
     { id: 'overview-categories', label: 'Category Caps & Search' },
+    // Placed last on purpose: the sticky date/Quick-Add bar can only overlap
+    // content scrolled past it, so a card inserted earlier pushes
+    // #overview-safe-to-spend up under the bar at <=480px.
+    { id: 'overview-sankey', label: 'Cashflow Sankey' },
   ],
   activity: [
     { id: 'activity-filters', label: 'Search & Filters' },

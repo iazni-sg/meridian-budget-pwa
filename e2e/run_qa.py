@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import urllib.request
 from playwright.sync_api import sync_playwright
@@ -25,11 +26,16 @@ def main() -> int:
     page_errors = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            executable_path="/usr/bin/google-chrome",
-            headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage"],
-        )
+        # Prefer a system Chrome when present (the Linux CI/VM image ships one);
+        # otherwise fall back to Playwright's bundled Chromium so the suite also
+        # runs on macOS developer machines.
+        launch_kwargs = {
+            "headless": True,
+            "args": ["--no-sandbox", "--disable-dev-shm-usage"],
+        }
+        if os.path.exists("/usr/bin/google-chrome"):
+            launch_kwargs["executable_path"] = "/usr/bin/google-chrome"
+        browser = p.chromium.launch(**launch_kwargs)
 
         context = browser.new_context(
             viewport={"width": 390, "height": 844},

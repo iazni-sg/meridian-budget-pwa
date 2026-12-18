@@ -35,6 +35,14 @@ describe('layoutConfig new card registration', () => {
     ]);
   });
 
+  it('keeps overview-sankey last so the sticky mobile bar cannot cover Safe-to-Spend', () => {
+    const cfg = createDefaultLayoutConfig();
+
+    expect(cfg.cardOrder.overview[cfg.cardOrder.overview.length - 1]).toBe(
+      'overview-sankey',
+    );
+  });
+
   it('never allows hiding every card on a tab', () => {
     const cfg = createDefaultLayoutConfig();
     const allIds = TAB_CARD_DEFINITIONS.overview.map((c) => c.id);
