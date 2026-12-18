@@ -24,9 +24,43 @@ This guide tells future AI coding harnesses (Antigravity, Claude Code, Codex, Cu
 
 ---
 
-## 2. Mandatory Verification Gates
+## 2. Skills, Recommended Plugins & Pragmatic Superpowers Workflow
 
-Every code change must pass these checks before merging or pushing:
+### Workspace Skills (`.agents/skills/`)
+
+Load these project-local `SKILL.md` runbooks whenever relevant across Antigravity, Claude Code, Codex, or Cursor:
+
+| Skill | Path | Purpose |
+| --- | --- | --- |
+| `security-sentinel` | [`.agents/skills/security-sentinel/SKILL.md`](./.agents/skills/security-sentinel/SKILL.md) | Automated CVE / CISA KEV / PQC CBOM / CI supply-chain audit (`security:check --strict`) |
+| `meridian-qa-verify` | [`.agents/skills/meridian-qa-verify/SKILL.md`](./.agents/skills/meridian-qa-verify/SKILL.md) | Full gate (`tsc -b`, `oxlint`, `vitest`, `build`, PII grep, Playwright E2E on port `4173`, `390×844` visual audit, CI watch) |
+| `meridian-release-handoff` | [`.agents/skills/meridian-release-handoff/SKILL.md`](./.agents/skills/meridian-release-handoff/SKILL.md) | Quota-safe milestone commits (SHA-256 Git aware), `EXECUTION_LOG`/`ROADMAP`/`QA_REPORT` sync, handoff prompts |
+| `meridian-parser-tdd` | [`.agents/skills/meridian-parser-tdd/SKILL.md`](./.agents/skills/meridian-parser-tdd/SKILL.md) | Red-Green TDD workflow for SG bank/IBKR parsers using synthetic fixtures & OWASP sanitization |
+
+### Recommended `$0` Harness Plugins
+
+When using Antigravity (or equivalent plugin-capable harnesses), these free plugins pair best with this repository:
+- **`superpowers`** (`obra/superpowers`) — Planning, TDD, systematic debugging, review, and completion verification discipline
+- **`context7`** — Version-exact docs lookup for React 19, Vite, Workbox, Vitest, `pdfjs-dist`, and Playwright
+- **`modern-web-guidance-plugin`** — Google Chrome PWA, modern CSS, HTML, and accessibility patterns
+- **`chrome-devtools-plugin`** — LCP/performance telemetry, ARIA debugging, and DOM/layout inspection
+- **`github`** — Native GitHub PR, Actions log inspection, and release operations
+
+*(Keep any personal productivity/memory connectors, private notes, or private workspace links strictly outside this public repository.)*
+
+### Pragmatic Superpowers Calibration
+
+Use the `superpowers` methodology calibrated for Meridian's PWA architecture and cloud VM constraints:
+- **Multi-file features & architecture changes:** Follow `brainstorming` → `writing-plans` → strict Red-Green TDD (`test-driven-development`) for pure domain modules (`src/services/`, `src/security/`, `src/utils/`, and statement parsers), paired with Playwright E2E + `390×844` mobile screenshot verification via `meridian-qa-verify` and `verification-before-completion`.
+- **Bugs & regressions:** Run `systematic-debugging` to confirm root cause before editing code, then lock in a failing-then-passing regression test.
+- **Remote cloud VM workspace rule:** Skip `using-git-worktrees` in environments supporting inherited workspaces only; deliver work in verified milestone commits on `main` (shell harnesses) or feature branches + PRs (mandatory in shell-less GitHub MCP harnesses).
+- **Fast-track rule:** Tiny 1–2 file copy, styling, or doc fixes may skip `brainstorming` / `writing-plans` while still passing the full `meridian-qa-verify` gate.
+
+---
+
+## 3. Mandatory Verification Gates
+
+Every code change must pass these checks before merging or pushing (see `meridian-qa-verify`):
 
 ```bash
 npm run typecheck                  # tsc -b --noEmit (0 errors)
@@ -46,11 +80,11 @@ npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 sleep 2 && python3 e2e/run_qa.py
 ```
 
-Stop any background preview daemon cleanly once Playwright completes.
+Stop any background preview daemon cleanly once Playwright completes and verify port `4173` is released.
 
 ---
 
-## 3. Continuing on Another Harness (GitHub MCP vs. Terminal / IDE)
+## 4. Continuing on Another Harness (GitHub MCP vs. Terminal / IDE)
 
 Choose your shipping workflow based on the tools available in your harness:
 
@@ -60,15 +94,15 @@ Choose your shipping workflow based on the tools available in your harness:
 - **Limitation:** GitHub MCP cannot execute Playwright (`e2e/run_qa.py`), inspect mobile screenshots, or run interactive TypeScript checks before pushing. If CI fails on your PR, inspect workflow logs via GitHub MCP and push fixes to the PR branch before merging.
 
 ### B. Harness with Local / Cloud Terminal or IDE (Full Shell)
-- **Required Workflow:** Run the full verification gate + `python3 e2e/run_qa.py` locally before committing.
+- **Required Workflow:** Run the full `meridian-qa-verify` gate + `python3 e2e/run_qa.py` locally before committing.
 - Staged direct pushes to `main` (in milestone commits so progress survives session interruptions) **or** feature-branch PRs are both allowed once all gates pass.
-- Update [`docs/EXECUTION_LOG.md`](./docs/EXECUTION_LOG.md) (and [`docs/ROADMAP.md`](./docs/ROADMAP.md) if completing a future track) after every pushed milestone.
+- Update [`docs/EXECUTION_LOG.md`](./docs/EXECUTION_LOG.md) (and [`docs/ROADMAP.md`](./docs/ROADMAP.md) / [`docs/EXECUTION_PLAN.md`](./docs/EXECUTION_PLAN.md) if completing a future track) after every pushed milestone via `meridian-release-handoff`.
 
 ---
 
-## 4. Non-Negotiable Architecture & Security Invariants
+## 5. Non-Negotiable Architecture & Security Invariants
 
-1. **Zero Real PII in the Repository:** Never commit real bank/brokerage account numbers (`U...`), statement excerpts, personal email addresses, phone numbers, or real private Google Sheet IDs in code, fixtures, screenshots, or documentation. Always run a PII grep check before committing.
+1. **Zero Real PII in the Repository:** Never commit real bank/brokerage account numbers, statement excerpts, personal email addresses, phone numbers, private workspace links, or real private Google Sheet IDs in code, fixtures, skills, screenshots, or documentation. Always run a PII grep check before committing.
 2. **Read-Only Reference Sheets:** Never modify, test-write, or clear any personal/production Google Sheet URL mentioned during planning. Use synthetic test data, Playwright Demo Mode, or a dedicated scratch sheet for live tests.
 3. **Google Finance & Cloud APIs:** All portfolio holdings, FX pairs (`CURRENCY:USDSGD`, `CURRENCY:GBPSGD`), and benchmarks (`LON:CSPX`, `LON:CNDX`, `LON:VWRA`, `LON:VALU`) evaluate inside the Google Sheet via `=GOOGLEFINANCE(...)` formulas read through **Google Sheets API v4** (`https://www.googleapis.com/auth/spreadsheets`). Google Cloud requires **no** separate Google Finance API.
 4. **Memory-Only Credentials:** Google OAuth access tokens (`googleAuth.ts`) and optional Twelve Data / EODHD backfill API keys (`PerformanceChart.tsx`) must stay strictly in JS memory — never persist them to `localStorage`, `sessionStorage`, `IndexedDB`, Service Worker caches, or git.
@@ -78,14 +112,15 @@ Choose your shipping workflow based on the tools available in your harness:
 
 ---
 
-## 5. Key Files Map
+## 6. Key Files Map
 
 | Area | Key Modules |
 | --- | --- |
+| Workflow Skills | `.agents/skills/` (`security-sentinel`, `meridian-qa-verify`, `meridian-release-handoff`, `meridian-parser-tdd`) |
 | Vault Security & Face ID | `src/security/crypto.ts`, `src/security/pinLock.ts`, `src/security/passkey.ts`, `src/components/PinLockScreen.tsx` |
-| Store & Auto-Sync | `src/store/financeStore.tsx`, `src/services/googleAuth.ts` |
+| Store, Bridge & Auto-Sync | `src/store/financeStore.tsx`, `src/services/appsScriptBridge.ts`, `src/services/googleAuth.ts` |
 | Google Sheets Schema & Repair | `src/services/sheetsSchema.ts`, `src/services/sheetsApi.ts`, `src/services/sheetDoctor.ts` |
 | Bank & IBKR Importers | `src/services/bankStatementParser.ts`, `src/services/ibkrParser.ts`, `src/services/recurringDetector.ts` |
 | Portfolio Performance & Benchmarks | `src/services/priceHistory.ts`, `src/services/portfolioPerformance.ts`, `src/components/PerformanceChart.tsx` |
 | E2E & Security Scanner | `e2e/run_qa.py`, `scripts/security-check.mjs`, `.github/workflows/` |
-| Documentation & Backlog | [`README.md`](./README.md), [`SETUP.md`](./SETUP.md), [`SECURITY.md`](./SECURITY.md), [`docs/SHEETS_SCHEMA.md`](./docs/SHEETS_SCHEMA.md), [`docs/ROADMAP.md`](./docs/ROADMAP.md) |
+| Documentation & Backlog | [`README.md`](./README.md), [`SETUP.md`](./SETUP.md), [`SECURITY.md`](./SECURITY.md), [`docs/SHEETS_SCHEMA.md`](./docs/SHEETS_SCHEMA.md), [`docs/EXECUTION_PLAN.md`](./docs/EXECUTION_PLAN.md), [`docs/ROADMAP.md`](./docs/ROADMAP.md) |

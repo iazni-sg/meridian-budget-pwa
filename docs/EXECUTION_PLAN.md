@@ -72,3 +72,52 @@
 - **Stage 6 (Push 6 — Full iOS Visual QA, Retaken Demo Screenshots & Docs Sync):**
   - Expand `e2e/run_qa.py` to test every new workflow at `390×844` (Dark, Light, Compact, Auto-unlock, Layout Editor, Overview charts, Accounts, Bank Import, Recurring suggestions, IBKR merge, Performance charts).
   - Retake clean Demo Mode mobile screenshots into `docs/screenshots/`, visually inspect all 6 PNGs for zero overlap/clipping/PII, update `README.md`, `SECURITY.md`, `docs/SHEETS_SCHEMA.md`, `docs/BANK_IMPORT_GUIDE.md`, `docs/IBKR_IMPORT_GUIDE.md`, `docs/ACCOUNTS_GUIDE.md`, `docs/QA_REPORT.md`, confirm GitHub Actions CI & Pages green, and mark `EXECUTION_LOG.md` `COMPLETE`.
+
+---
+
+## v2 Execution Plan — Track F0 (Multi-User Readiness) + Track F1 (Safe-to-Spend, Cashflow Sankey & 30/60/90-Day Bill Calendar)
+
+### Multi-User Readiness Audit Findings
+1. **Pure Zero-Owner Codebase:** `src/` contains zero hardcoded personal emails, real Spreadsheet IDs, or owner OAuth Client IDs.
+2. **External Gmail Sign-In Reality (`$0` Tier):** A free Google Cloud OAuth Consent Screen in *Testing* mode limits OAuth tokens to 100 manually added Gmail test users, while Production verification for `spreadsheets` + `drive.readonly` scopes requires paid third-party CASA security assessment. Therefore, Meridian's public tester paths are:
+   - **Instant Zero-Login Demo Mode** (`createStarterSingaporeData()`),
+   - **2-Minute Private Apps Script Bridge (`sheets.new`)** — works with **any Gmail account** at `$0/month` with zero Google Cloud Console setup, and
+   - **Self-Hosted Fork / BYO OAuth Client ID**.
+3. **3 Concrete Onboarding Blockers Identified to Fix in Track F0:**
+   - Connecting a brand-new blank `sheets.new` workbook (`["Sheet1"]`, missing all `REQUIRED_TABS`) via `configureAppsScriptBridge` pulls empty data instead of auto-bootstrapping the 8 tabs + formulas; `syncWorkbookViaBridge` only ensures `OPTIONAL_V2_TABS` instead of `ALL_WORKBOOK_TABS`; and `createFreshSheet` checks only OAuth (`getValidToken()`), ignoring `bridgeConfigRef.current`.
+   - `SheetsVaultTab.tsx` displays a hardcoded origin string in OAuth setup hints instead of dynamic `window.location.origin`.
+   - `README.md` and `SETUP.md` read like single-owner repo docs rather than 2-minute public quickstart guides.
+
+### Locked Track F1 Product Specs (`/grill-me` Approved)
+- **Zero Google Sheets Schema Changes:** Everything computes client-side from existing `Transactions`, `Budgets`, `Recurring`, and `Accounts`.
+- **Safe-to-Spend Formula (PocketGuard Monthly "In My Pocket"):**
+  - Active month `Income` − `Spent` − `Saved` − **remaining unpaid active Recurring bills due within that active month** (`dueDate` after reference date or not yet paid in the month's transactions, converted to SGD).
+  - Divide remaining disposable Safe-to-Spend by remaining days in the active month (`>= 1`) to surface `S$/day` daily allowance alongside positive/tight status framing.
+- **Cashflow Sankey Diagram (`overview-sankey`):** Interactive 3-column SVG flow (`Income` -> `Total Cash` -> `Needs 50%` / `Wants 30%` / `Savings 20%` / `Remaining`) honoring Stealth Mode privacy blur and explicit theme hex colors (`#00C896` Dark / `#047857` Light Emerald, `#F43F5E` / `#BE123C` Coral, `#38BDF8` Sky).
+- **30/60/90-Day Bill Calendar (`recurring-calendar`):** Forecasts upcoming `Recurring` inflows/outflows over `30`, `60`, or `90` days starting from current liquid cash balance, renders an interactive SVG balance runway chart with configurable low-balance alert threshold, lists scheduled dates cleanly, and provides a one-tap `.ics` RFC-5545 calendar export (fulfilling Track D2).
+- **Overview FAB Clearance (`<=480px`):** Fix mobile padding/layout so `#fab-quick-add` never overlaps `Unallocated Cashflow` on `390×844` screens (resolving Track E1).
+
+### Track F0 + F1 Staged 6-Milestone Blueprint
+
+- [ ] **Milestone M1 — Multi-User Bridge Auto-Bootstrap & Dynamic Origin:**
+  - Update `syncWorkbookViaBridge` in `src/services/appsScriptBridge.ts` to ensure `ALL_WORKBOOK_TABS` instead of only `OPTIONAL_V2_TABS`.
+  - Export `initializeWorkbookViaBridge(cfg, cleanData, settings?)` in `src/services/appsScriptBridge.ts` ensuring `ALL_WORKBOOK_TABS` + optional `Settings` / `NetWorth_Log` / `Price_History` + `Budgets` & `Holdings` formulas via `repairWorkbook`.
+  - Update `configureAppsScriptBridge` in `src/store/financeStore.tsx` to detect blank uninitialized sheets missing all `REQUIRED_TABS` and auto-bootstrap them via `initializeWorkbookViaBridge`; update `createFreshSheet` to support Bridge-connected live resets/creations without requiring OAuth.
+  - Update `src/components/SheetsVaultTab.tsx` to display dynamic `window.location.origin`, document blank `sheets.new` auto-bootstrap in `#bridge-setup-guide`, and adjust `#btn-create-fresh-sheet` copy when connected via Bridge.
+- [ ] **Milestone M2 — Pure Engine (`src/services/cashflowInsights.ts`, Strict Red-Green TDD):**
+  - Implement and unit-test `computeSafeToSpend`, `buildCashflowSankeyData`, `buildCashflowForecast`, and `exportRecurringToIcs` (strictly using `sanitizeForSheetCell` / RFC-5545 escaping).
+- [ ] **Milestone M3 — Interactive UI Cards, Layout Wiring & Overview FAB Clearance:**
+  - Add `'overview-sankey'` and `'recurring-calendar'` in `src/services/layoutConfig.ts`.
+  - Build `src/components/CashflowSankeyCard.tsx` (`#card-overview-sankey`, `#sankey-focus-readout`, Stealth Mode support).
+  - Update `src/components/OverviewTab.tsx` (add `#overview-safe-to-spend`, render `<CashflowSankeyCard />`) and `src/styles/budget.css` (Safe-to-Spend & Sankey layout + `<=480px` FAB clearance fix).
+  - Build `src/components/RecurringCalendarCard.tsx` (`#card-recurring-calendar`, `30d`/`60d`/`90d` toggle, `#input-forecast-threshold`, `#forecast-balance-svg`, daily bill timeline, `#btn-export-recurring-ics`), wire into `src/components/RecurringTab.tsx`, and add theme-aware CSS in `src/styles/wealth.css`.
+- [ ] **Milestone M4 — Tests, Playwright E2E & Mobile Visual Audit:**
+  - Create `src/services/__tests__/cashflowInsights.test.ts` and extend `src/services/__tests__/appsScriptBridge.test.ts`.
+  - Extend `e2e/run_qa.py` for `#overview-safe-to-spend`, `#card-overview-sankey` SVG & tap readout, `#card-recurring-calendar` `30d`/`60d`/`90d` + threshold + `.ics` download, Scenario 13 blank `"Sheet1"` Bridge bootstrap, and zero FAB/cashflow overlap assertion at `390×844`.
+  - Run `meridian-qa-verify` + retake and visually inspect `390×844` Dark Demo Mode screenshots (`docs/screenshots/2-overview.png`, `4-recurring.png`, etc.).
+- [ ] **Milestone M5 — Public Tester Documentation & Logs:**
+  - Rewrite `README.md` ("Try Meridian in 3 Ways" quickstart + screenshot tour) and `SETUP.md` (any-Gmail `sheets.new` Apps Script Bridge quickstart first, followed by self-hosted OAuth).
+  - Update `docs/QA_REPORT.md`, `docs/ROADMAP.md` (mark F0/F1 `COMPLETE`, prompt next for `Track F2`), `docs/EXECUTION_PLAN.md`, and `docs/EXECUTION_LOG.md`.
+- [ ] **Milestone M6 — Final Gates, PII Audit, Push & CI Watch:**
+  - Run final `meridian-qa-verify` + PII grep (`PII_CLEAN`), push milestone commit(s) to `main`, verify `CI`, `Security Sentinel`, and `Deploy PWA to GitHub Pages` all green, and propose the canonical Notion `Memories` checkpoint update for user approval (via `meridian-notion-sync` when Notion MCP is active).
+

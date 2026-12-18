@@ -1,48 +1,87 @@
 # Meridian PWA — Prioritized Future Roadmap & Prompt Backlog
 
-All core upgrade stages (Stages 0–6, including the CI `tsc -b` build fixes, auto-Face ID launch unlock, interactive benchmarks via `GOOGLEFINANCE`, IBKR Smart Merge, SG bank PDF/CSV importers, and mobile QA) are **complete** on `main` (`https://iazni-sg.github.io/meridian-budget-pwa/`).
+All v1 core upgrade stages (`Stages 0–6`), **Track B** (Google Drive Statement Folder Linking), and the **Seamless Apps Script Bridge / SG Bank Recurring Overlap Merge / Emerald Invest Chart** release are **COMPLETE** on `main` (`https://iazni-sg.github.io/meridian-budget-pwa/`).
 
-Use this backlog whenever picking up Meridian on a new session or coding harness. Read [`AGENTS.md`](../AGENTS.md) first for required checks, GitHub MCP vs. terminal workflows, and privacy invariants.
+Use this backlog whenever picking up Meridian on a new session or coding harness. Read [`AGENTS.md`](../AGENTS.md) and `.agents/skills/` (`meridian-qa-verify`, `meridian-release-handoff`, `meridian-parser-tdd`, `security-sentinel`) first for verification gates, Pragmatic Superpowers calibration, and privacy invariants.
 
 ---
 
-## Prioritized Future Tracks
+## 2026 App Store Finance Competitor Benchmark (`$0/mo` Adaptation)
 
-### Track A — Additional Singapore Bank & Broker Parsers (Priority: High)
-Expand on-device parsing beyond UOB PDF, Check-MCC CSV, and DBS/OCBC CSV without sending files to any server:
-1. **DBS / POSB & OCBC Native eStatement PDF Workers:** Harden column-coordinate extraction in `src/services/bankStatementParser.ts` (multi-page credit card & Multiplier/360 savings PDFs with password prompt support).
-2. **Citibank SG & HSBC SG Statements:** Support CSV and eStatement PDF formats (cashback/miles card billing cycles + repayment `Transfer` auto-tagging).
-3. **Moomoo SG, Syfe & Endowus Importers:** Parse trade/contribution/dividend CSVs into `InvestmentTxn` + `4-Bucket Human Confirmation Diff` with exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and `Import_Log` deduplication.
+Audited leading iOS & open-source personal finance tools to select high-impact workflows that run **100% client-side at `$0/month`** using only the user's own Google Sheet & browser Vault:
 
-### Track B — Google Drive Statement Folder Linking & Semi-Automated Watch (COMPLETE)
-Implemented on `main` across `src/services/driveStatements.ts`, `src/services/googleAuth.ts`, `src/security/validation.ts`, `src/store/financeStore.tsx`, `src/components/SheetsVaultTab.tsx`, `src/components/OverviewTab.tsx`, `BankImportModal.tsx`, and `IbkrImportModal.tsx`:
-1. **Immutable Folder ID Linking:** Links any Google Drive folder by its immutable Folder ID (`extractDriveFolderId` allowlist) synced via the Sheets `Settings` tab (`drive_statement_folder`), automatically refreshing renamed/moved folder names on scan.
-2. **Opt-In Incremental Read-Only Scope (`drive.readonly`):** Uses incremental opt-in `https://www.googleapis.com/auth/drive.readonly` only when the user authorizes Drive folder scanning (because `drive.file` cannot list PDFs/CSVs uploaded manually via the iPhone/Web Google Drive app), while preserving default `spreadsheets`-only Sheets sign-in, zero Drive write/delete permissions, memory-only OAuth tokens, and Workbox `NetworkOnly`.
-3. **Foreground New-File Scan & Human Review:** Automatically scans on unlock/foreground resume (15-min throttle) or on tap (**Scan Folder Now** / **Scan Demo Folder**), surfaces an **Overview** new-statements banner, deduplicates via `md5Checksum`/`modifiedTime` (`seenFiles` capped at 200), and pre-loads Bank PDF/CSV and IBKR statements into their **4-Bucket Human Confirmation Diff** modals before editing Sheets (iOS standalone PWAs suspend background execution, so true background polling is intentionally not promised without a server).
+| Competitor / App | Standout UX / Feature Strength | How Meridian Adapts It (`$0/mo`, Zero Backend) | Target Track |
+| --- | --- | --- | --- |
+| **PocketGuard** | "In My Pocket" disposable daily/monthly allowance after upcoming bills | Monthly **Safe-to-Spend** (`Income - Spent - Saved - Unpaid Due Bills` + `S$/day`) on Overview | **Track F1** |
+| **Monarch Money** | Cashflow **Sankey diagram**, Flex Budgeting, Spend from a Goal, Calendar | Interactive SVG **Cashflow Sankey**, Flex toggle + Rollover envelopes, Goal drawdowns | **Track F1–F3** |
+| **Rocket Money** | Interactive upcoming bills timeline & subscription price-hike radar | **30/60/90-Day Bill Calendar** + runway SVG + `.ics` calendar export; hike alerts | **Track F1 / F5** |
+| **YNAB** | Savings Targets (monthly auto-pacing), Loan Payoff Simulator, **Age of Money** | Target-date savings pacing, Snowball vs. Avalanche debt calculator, FIFO cash age | **Track F2–F3** |
+| **Copilot Money** | Live cashflow pacing / velocity sparklines & effortless transaction review | Cumulative daily spending velocity sparkline + recurring mismatch detection | **Track F3 / F5** |
+| **NerdWallet / DBS / Dobin / Spendee** | Instant 50/30/20 breakdown, SG multi-bank coverage & low-friction onboarding | Already ships 50/30/20 + UOB/DBS/OCBC/IBKR; adding 2-min any-Gmail Bridge & CPF/SRS | **Track F0 / F4 / F6** |
+| **Actual Budget** | Privacy-first local data sovereignty with clean budget rollovers | PBKDF2-600k + AES-256-GCM local vault + Google Sheets user ownership | **Shipped + F3** |
 
-### Track C — Portfolio & Wealth Upgrades (Priority: Medium)
-1. **CPF OA / SA / MA / RA Account Support:** Dedicated CPF account kinds / contribution projections and Singapore tax/relief notes integrated into Net Worth without distorting liquid cashflow.
-2. **Custom User Benchmarks:** Allow users to enter any custom `EXCHANGE:TICKER` benchmark in `Price_History` alongside `LON:CSPX`, `LON:CNDX`, `LON:VWRA`, and `LON:VALU` (via `GOOGLEFINANCE` — zero extra Google Cloud APIs required).
-3. **Dividend Calendar & Yield View:** Monthly/annual dividend heatmap derived from `Investment_Txns` (`action === 'DIVIDEND'`) plus projected yield-on-cost.
-4. **Native Multi-Currency Cash Accounts:** Hold USD/GBP/EUR cash balances in `Accounts` converted via live `CURRENCY:*SGD` rates alongside IBKR brokerage cash sweep balances.
+---
 
-### Track D — Family & Multi-Device Polish (Priority: Medium)
-1. **Shared Household Sheet View:** Optional `Owner` / `Member` tag filter across Overview & Activity so two family members sharing one Master Sheet can filter personal vs. joint spend while keeping per-user card layouts in `Settings`.
-2. **Bill Reminders (Calendar ICS / Local Notifications):** One-tap `.ics` calendar export for upcoming Recurring bills (`RecurringTab.tsx`) plus optional local notification reminders when supported.
-3. **Offline Conflict Resolution Banner:** Surface a clean diff modal if offline local edits diverge from remote Sheet rows on reconnect, backed by an automatic pre-merge local Snapshot.
+## v2 `$0/month` Feature Roadmap (Tracks F0–F6)
 
-### Track E — iOS PWA UX Polish (Priority: Low / Ongoing)
-1. **Overview Hero FAB Clearance:** Adjust padding/layout in `OverviewTab.tsx` / `wealth.css` so the floating `+` Quick Add button never overlaps the bottom-right `Unallocated Cashflow` pill at initial scroll position on `390×844` iPhones (noted in `docs/QA_REPORT.md`).
-2. **Light Mode Full Visual Audit:** Run automated `390×844` light-scheme screenshot inspection across all 5 tabs and modals.
-3. **iOS Shortcuts Quick-Add URL Scheme:** Parse `?quickAdd=1&amount=...&note=...` query parameters on launch so Apple Shortcuts "Back Tap" opens Quick Add pre-filled before unlocking/saving.
-4. **Activity Swipe Gestures & Keyboard Shortcuts:** Optional swipe-to-duplicate / delete on touchscreens with undo toast.
+> Legacy backlog tracks (`Track A`–`Track E`) are integrated directly into the prioritized v2 roadmap below so milestones stay unified and cleanly numbered.
+
+### Track F0 — Multi-User Tester Readiness & Public Quickstarts `[PLANNED — Next Up]`
+Make Meridian immediately testable by **anyone with any Gmail account** at `$0/month` without Google Cloud Console OAuth barriers (free Google Cloud OAuth apps in *Testing* mode cap at 100 manually added Gmail test users, whereas the personal Apps Script Bridge works with any Gmail account out-of-the-box):
+- [ ] **Milestone M1a — Blank `sheets.new` Auto-Bootstrap (`appsScriptBridge.ts`, `financeStore.tsx`):** Update `syncWorkbookViaBridge` to ensure `ALL_WORKBOOK_TABS`; add `initializeWorkbookViaBridge(cfg, cleanData, settings)` to seed all 8 tabs + live `Budgets`/`Holdings` formulas + `Settings`/`NetWorth_Log`/`Price_History` when connecting a brand-new blank `sheets.new` workbook (no `REQUIRED_TABS` found); support Bridge-connected **Start Fresh Sheet (Starter / Blank)** resets without requiring OAuth.
+- [ ] **Milestone M1b — Dynamic Origin & Public Quickstarts (`SheetsVaultTab.tsx`, `README.md`, `SETUP.md`):** Replace hardcoded origin examples with dynamic `window.location.origin` in `SheetsVaultTab.tsx`; rewrite `README.md` and `SETUP.md` with **"Try Meridian in 3 Ways"** (`1` Instant 1-Tap Demo Mode -> `2` 2-Min Any-Gmail Apps Script Bridge -> `3` Optional Self-Hosted BYO OAuth).
+- **Checkpoint Gate:** Playwright Scenario 13 verifies blank `"Sheet1"` Bridge auto-bootstrap; full `meridian-qa-verify` + CI green.
+
+### Track F1 — Cashflow Sankey, Safe-to-Spend & 30/60/90-Day Bill Calendar `[PLANNED — Paired with F0]`
+**Zero Google Sheets schema changes** — pure client-side intelligence built on existing `Transactions`, `Budgets`, `Recurring`, and `Accounts`:
+- [ ] **Milestone M2 — Pure Insights Engine (`src/services/cashflowInsights.ts`):** Export `computeSafeToSpend` (PocketGuard-style Monthly Safe-to-Spend: active month `Income - Spent - Saved - remaining unpaid Recurring bills due this month` + `S$/day` daily allowance), `buildCashflowSankeyData`, `buildCashflowForecast` (`30`/`60`/`90` day balance runway & low-balance warnings), and RFC-5545 `exportRecurringToIcs` (satisfies legacy **Track D2**).
+- [ ] **Milestone M3 — Interactive Overview & Recurring Cards + FAB Clearance:** Add `#overview-safe-to-spend` widget, interactive `<CashflowSankeyCard />` (`overview-sankey` + Stealth Mode support), fix `<=480px` `#fab-quick-add` clearance over `Unallocated Cashflow` (resolves legacy **Track E1**), and add `<RecurringCalendarCard />` (`recurring-calendar`) with `30d`/`60d`/`90d` toggle, low-balance threshold input, balance runway SVG chart, daily timeline, and **Export .ICS Calendar** button.
+- **Checkpoint Gate:** Unit tests (`cashflowInsights.test.ts`), Playwright E2E assertions across desktop/tablet/mobile, retaken `390×844` dark screenshots visually confirming zero FAB overlap, clean Sankey links, and crisp calendar chart strokes.
+
+### Track F2 — Savings Goals, Sinking Funds & Debt Payoff Planner `[PLANNED]`
+- [ ] Optional schema-compatible `Goals` workbook tab (target amount, target date, monthly contribution pace, linked account/sinking fund).
+- [ ] YNAB-style monthly pacing badges (`On Track`, `Add S$X more this month`) + Monarch-style **"Spend from a Goal"** drawdown logging without skewing monthly operating budgets.
+- [ ] **Emergency Fund Runway** (months of core Needs expenses covered by liquid cash accounts) + **Debt Snowball vs. Avalanche** payoff simulator.
+
+### Track F3 — Flex Budgeting, Rollover Envelopes & Age of Money `[PLANNED]`
+- [ ] Optional **Flex Mode** view (`Fixed Bills` / `Non-Monthly Sinking` / `Flexible Safe-to-Spend`) toggleable alongside classic **50 / 30 / 20**.
+- [ ] Category **Rollover Unspent Balance** flag (`on/off` per category) carrying surplus/overspend across months cleanly.
+- [ ] FIFO **Age of Money** metric + cumulative monthly **Spending Pace Sparkline** vs. linear daily budget ceiling.
+
+### Track F4 — Singapore Wealth & Household Insights `[PLANNED]` *(Includes Tracks C1–C4, D1)*
+- [ ] **CPF OA / SA / MA / RA & SRS Support (Track C1):** Dedicated CPF/SRS account kinds, monthly contribution split estimation, and Singapore tax-relief tracker kept distinct from liquid cashflow.
+- [ ] **Custom Benchmarks & Dividend Calendar (Tracks C2–C3):** User-defined `EXCHANGE:TICKER` benchmarks in `Price_History` + monthly/annual dividend heatmap & yield-on-cost from `Investment_Txns`.
+- [ ] **Native Multi-Currency Cash & Shared Household Filter (Tracks C4 & D1):** USD/GBP/EUR cash balances converted via live `CURRENCY:*SGD` rates + optional `Owner` / `Member` tag filter for shared family sheets + offline merge conflict resolution banner (**Track D3**).
+
+### Track F5 — Smart Local Automation & Power UX `[PLANNED]` *(Includes Tracks E2–E4)*
+- [ ] **Split Transactions & Merchant Refund Linking** (automatically nets reimbursements/refunds back against original spending categories).
+- [ ] **Subscription Price-Hike & Anomaly Alerts** when recurring charges drift upward across consecutive bank statements.
+- [ ] **Power UX & iOS Polish (Tracks E2–E4):** Automated `390×844` Light Mode full visual screenshot audit, iOS Shortcuts `?quickAdd=1` URL pre-fill scheme, and optional touch swipe actions on Activity rows.
+
+### Track F6 — Expanded SG Bank/Broker Parsers & Anonymized AI Export `[PLANNED]` *(Includes Track A)*
+- [ ] **DBS / POSB & OCBC Native PDF Extractors** + **Citibank SG & HSBC SG** PDF/CSV support via `meridian-parser-tdd`.
+- [ ] **Moomoo SG, Syfe & Endowus Importers** with exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and `Import_Log` deduplication.
+- [ ] **Anonymized AI Snapshot Export:** One-tap client-side redaction & export of category ratios, cashflow trends, and allocation metrics into Markdown/JSON (zero merchant names, account IDs, or exact balances unless opted in).
+
+---
+
+## Completed Release History
+
+- **Stages 0–6 (v1 Core Upgrade):** Header clearance fix, 6-digit auto-unlock PIN + auto-Face ID Passkey, Auto/Dark/Light theme, Compact density, raised centre Overview nav, customizable synced layout, `NetWorthCard` & Monthly Cashflow deltas, `Accounts` guide, `TemplateCleanupModal`, SG subcategories, Check-MCC/UOB PDF importer + Mass CSV export + Recurring Income, IBKR Smart Merge + `Price_History` benchmarks (`LON:CSPX`, `LON:CNDX`, `LON:VWRA`, `LON:VALU`).
+- **Track B (`COMPLETE`):** Google Drive Statement Folder Linking & Foreground Scan (`driveStatements.ts`, incremental `drive.readonly` scope, MD5/mtime dedup, 4-Bucket confirmation preload).
+- **Zero-Tap Seamless Bridge, Recurring Overlap Sync & Emerald Invest Charts (`COMPLETE`):** AES-256-GCM encrypted Apps Script Bridge sync & Drive proxy, 1-to-1 recurring overlap merge without double-advance, Emerald/Coral SVG chart fixes.
+- **Workflow & Planning Milestone (`COMPLETE`):** Workspace skills (`.agents/skills/meridian-qa-verify`, `meridian-release-handoff`, `meridian-parser-tdd`), Pragmatic Superpowers calibration in `AGENTS.md`, and this unified v2 roadmap.
 
 ---
 
 ## Ready-to-Paste Continuation Prompts
 
-### 1. For a Terminal / Cloud Sandbox Harness (CLI Agent / Antigravity / IDE)
-> Read `AGENTS.md`, `docs/EXECUTION_LOG.md`, and `docs/ROADMAP.md`. Pick up **[Track X: e.g., Track A DBS/OCBC PDF parsers]** from `docs/ROADMAP.md`. Stay strictly read-only toward any personal user Google Sheet and never commit real PII. Work in small verified stages, passing `npm run typecheck && npm run lint && npm test && npm run build && npm run security:check -- --strict` and `python3 e2e/run_qa.py` before pushing each milestone commit to `main`, and update `docs/EXECUTION_LOG.md` and `docs/ROADMAP.md`.
+### 1. Start Fresh Session with Superpowers & Notion (Execute Track F0 + Track F1)
+> Run your session startup skills (`notion-context-sync` + `superpowers` + `meridian-qa-verify` + `meridian-release-handoff`), and also check `context7`, `modern-web-guidance-plugin`, and `chrome-devtools-plugin` when helpful. Read `AGENTS.md`, `docs/EXECUTION_LOG.md`, `docs/EXECUTION_PLAN.md`, and `docs/ROADMAP.md`. Execute the locked **v2 Execution Plan (Track F0 Multi-User Readiness + Track F1 Safe-to-Spend, Cashflow Sankey, 30/60/90-Day Bill Calendar + Overview FAB clearance fix)** using Pragmatic Superpowers (strict Red-Green TDD for `appsScriptBridge` & `cashflowInsights.ts`, unit tests + Playwright E2E + `390×844` Dark/Light screenshot audit). Stay strictly read-only toward any personal Google Sheet, pass zero-warning lint, zero-PII audit, `security:check --strict`, push verified milestone commits to `main`, verify CI green, update repo docs, and propose a checkpoint update to my canonical Meridian row in Notion Memories for approval before editing Notion.
 
-### 2. For a Chat-Only Harness Using GitHub MCP (No Local Shell)
-> Read `AGENTS.md` and `docs/ROADMAP.md` in `iazni-sg/meridian-budget-pwa`. Remember this repo uses SHA-256 Git objects and `npm run typecheck` runs `tsc -b --noEmit`. Implement **[specific scoped task from Track X]** on a **new feature branch** and open a **Pull Request** against `main` (do not push directly to `main` without a local shell). Keep OAuth tokens memory-only, pass `sanitizeForSheetCell` on all Sheet outputs, wait for the `CI` and `Security Sentinel` GitHub Actions workflows on the PR to pass green, and fix any CI errors before merging.
+### 2. Continue Next Track (Track F2 — Savings Goals, Sinking Funds & Debt Planner)
+> Run `notion-context-sync`, `superpowers`, `meridian-qa-verify`, and `meridian-release-handoff`. Read `AGENTS.md`, `docs/EXECUTION_LOG.md`, and `docs/ROADMAP.md`. Implement **Track F2 — Savings Goals, Sinking Funds & Debt Payoff Planner** (optional backward-compatible `Goals` tab, target-date monthly auto-pacing, "Spend from a Goal", emergency fund runway, and Snowball vs. Avalanche simulator). Follow Red-Green TDD for schema/calculations, run the full QA + Playwright + `390×844` visual verification gate, push to `main` (or PR if shell-less), verify CI green, and propose the Notion Memories checkpoint update for approval.
+
+### 3. For a Chat-Only Harness Using GitHub MCP (No Local Shell)
+> Read `AGENTS.md`, `docs/EXECUTION_LOG.md`, and `docs/ROADMAP.md` in `iazni-sg/meridian-budget-pwa`. Remember this repo uses SHA-256 Git objects and `npm run typecheck` runs `tsc -b --noEmit`. Implement **[specific scoped task from Track F2–F6]** on a **new feature branch** and open a **Pull Request** against `main` (never push directly to `main` without a local shell). Keep OAuth/bridge secrets safe, pass `sanitizeForSheetCell` on all Sheet outputs, wait for `CI` and `Security Sentinel` workflows on the PR to pass green, and fix any CI errors before merging.
+

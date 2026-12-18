@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: COMPLETE
-LAST_COMPLETED_STAGE: Stage 6
-NEXT_STAGE: NONE
-RESUME_FROM: NONE
+CURRENT_STAGE: READY_FOR_V2_TRACK_F0_F1
+LAST_COMPLETED_STAGE: Workflow & Planning Milestone (Skills, Pragmatic Superpowers & v2 Roadmap)
+NEXT_STAGE: Track F0 + Track F1 (Multi-User Bridge Bootstrap, Safe-to-Spend, Cashflow Sankey & Bill Calendar)
+RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -163,3 +163,18 @@ READONLY_USER_SHEET_ENFORCED: true
   - Playwright `e2e/run_qa.py`: `13/13` scenarios passed across `390×844`, `820×1180`, and `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
   - Visual screenshot inspection (`docs/screenshots/1-login.png` – `6-sheets.png`): all 6 retaken `390×844` (`2x`) dark Demo Mode screenshots inspected cleanly (`5-invest.png` Emerald 1Y chart, `6-sheets.png` Seamless Bridge panel).
 - **Next Action:** NONE.
+
+---
+
+## Workflow & Planning Milestone — Meridian Skills Stack, Pragmatic Superpowers Calibration & v2 Roadmap Plan
+- **Timestamp:** `2026-12-18T13:33:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Public-Safe Workspace Skills (`.agents/skills/`):** Added `meridian-qa-verify`, `meridian-release-handoff`, and `meridian-parser-tdd` alongside `security-sentinel` for cross-harness verification (`tsc -b`, `oxlint`, Vitest, `security:check --strict`, PII audit, Playwright port `4173`, `390×844` visual audit, CI watch, milestone commits, and synthetic-fixture Red-Green parser TDD).
+  - **Agent & Superpowers Calibration (`AGENTS.md`):** Documented workspace skills, recommended `$0` plugins (`superpowers`, `context7`, `modern-web-guidance-plugin`, `chrome-devtools-plugin`, `github`), and **Pragmatic Superpowers** rules (brainstorming -> plan -> strict TDD on pure services/parsers/security; Playwright + mobile visual checks for UI; skip `using-git-worktrees` in inherited cloud VM workspaces). Kept all personal memory tooling & private notes strictly external to the public repo.
+  - **v2 `$0/mo` Roadmap & Track F0/F1 Blueprint (`docs/ROADMAP.md`, `docs/EXECUTION_PLAN.md`):** Documented the 2026 finance app competitor benchmark (PocketGuard, Monarch, Rocket Money, YNAB, Copilot, NerdWallet, Actual Budget, Dobin/Spendee/DBS), the 6-track `$0/month` v2 roadmap (`F0`–`F6`), multi-user Bridge auto-bootstrap audit findings, locked Monthly Safe-to-Spend / Cashflow Sankey / 30-60-90-Day Bill Calendar specs (`M1`–`M6`), and fresh session continuation prompts.
+- **Verification Summary (Docs & Skills Milestone):**
+  - Cleanly reverted 1-line partial pre-edit in `src/services/appsScriptBridge.ts` before committing docs & skills milestone independently (`src/` unmodified).
+  - `npm run typecheck`: `0` errors · `npm run lint`: `0` warnings / `0` errors (`68` files, `116` rules) · `npm test`: `9` files, `115/115` passed · `npm run build`: PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: exit `0` (`501` packages audited, `0` KEV matches) · PII & Notion-leakage grep: `PII_CLEAN`.
+- **Next Action:** Connect 5 Antigravity plugins -> Start fresh session -> Execute **Track F0 + Track F1** starting at `docs/EXECUTION_PLAN.md` (`Milestone M1`).
+
