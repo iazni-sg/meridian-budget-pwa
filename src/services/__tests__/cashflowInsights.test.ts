@@ -11,6 +11,7 @@ import {
   buildCashflowForecast,
   buildCashflowSankeyData,
   computeSafeToSpend,
+  exportRecurringToIcs,
 } from '../cashflowInsights';
 
 describe('cashflowInsights.computeSafeToSpend', () => {
@@ -464,5 +465,58 @@ describe('cashflowInsights.buildCashflowForecast', () => {
     });
 
     expect(result.days.find((d) => d.date === '2026-12-20')?.inflowSgd).toBe(500);
+  });
+});
+
+describe('cashflowInsights.exportRecurringToIcs', () => {
+  const bill = (over: Partial<RecurringItem> = {}): RecurringItem => ({
+    id: 'r1',
+    name: 'Rent',
+    category: 'Housing',
+    amountSgd: 2000,
+    frequency: 'Monthly',
+    nextDueDate: '2026-12-25',
+    active: true,
+    type: 'Expense',
+    ...over,
+  });
+
+  it('emits a well-formed VCALENDAR with one VEVENT per occurrence', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill()],
+      referenceDate: '2026-12-18',
+      horizonDays: 90,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics.startsWith('BEGIN:VCALENDAR')).toBe(true);
+    expect(ics).toContain('END:VCALENDAR');
+    expect((ics.match(/BEGIN:VEVENT/g) ?? []).length).toBe(3);
+  });
+
+  it('escapes ICS-reserved characters and does NOT apply the Sheet formula guard', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ name: 'A; B, C\\D' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('SUMMARY:A\\; B\\, C\\\\D');
+    expect(ics).not.toContain("SUMMARY:'");
+  });
+
+  it('folds lines at 75 octets', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ name: 'X'.repeat(200) })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    const lines = ics.split('\r\n');
+    const summaryLine = lines.filter((l) => l.startsWith('SUMMARY:'))[0];
+    expect(summaryLine.length).toBeLessThanOrEqual(75);
+    expect(lines.some((l) => l.startsWith(' '))).toBe(true);
   });
 });

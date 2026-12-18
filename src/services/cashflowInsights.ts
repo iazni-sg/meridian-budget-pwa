@@ -425,3 +425,110 @@ export function buildCashflowForecast(
     thresholdSgd,
   };
 }
+
+export interface ExportRecurringToIcsInput {
+  recurring: RecurringItem[];
+  referenceDate?: string;
+  horizonDays?: ForecastHorizonDays;
+  calendarName?: string;
+  dtStampUtc?: string;
+}
+
+/**
+ * RFC 5545 text escaping. Deliberately separate from sanitizeForSheetCell,
+ * which prefixes formula triggers with an apostrophe and strips control
+ * characters — applied to ICS text it would corrupt the calendar. Mirrors the
+ * csvExport precedent of a format-specific sanitizer.
+ */
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r\n|\r|\n/g, '\\n');
+}
+
+/** Folds a content line at 75 octets, continuing on a leading-space line. */
+function foldIcsLine(line: string): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(line).length <= 75) return line;
+
+  const parts: string[] = [];
+  let current = '';
+  let currentBytes = 0;
+  let limit = 75;
+
+  for (const char of line) {
+    const charBytes = encoder.encode(char).length;
+    if (currentBytes + charBytes > limit) {
+      parts.push(current);
+      current = char;
+      currentBytes = charBytes;
+      limit = 74; // continuation lines carry a leading space
+    } else {
+      current += char;
+      currentBytes += charBytes;
+    }
+  }
+  if (current) parts.push(current);
+
+  return parts[0] + parts.slice(1).map((p) => `\r\n ${p}`).join('');
+}
+
+function toIcsDate(isoDate: string): string {
+  return isoDate.replace(/-/g, '');
+}
+
+/**
+ * Generates an RFC 5545 calendar of upcoming recurring bills so the user can
+ * import it into any calendar app. Emits scheduled occurrences regardless of
+ * whether they have been paid — this is a forward-looking planner, not a
+ * ledger — which is also why it does not need the paid/unpaid matching that
+ * computeSafeToSpend performs.
+ */
+export function exportRecurringToIcs(
+  input: ExportRecurringToIcsInput,
+): string {
+  const referenceDate = isValidIsoDate(input.referenceDate)
+    ? input.referenceDate.trim()
+    : getLocalTodayIso();
+  const horizonDays = input.horizonDays ?? 90;
+  const calendarName = input.calendarName ?? 'Meridian Bills';
+  const dtStamp = input.dtStampUtc ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+  const windowStart = referenceDate;
+  const windowEnd = addDaysIso(referenceDate, horizonDays - 1);
+
+  const lines: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Meridian//Bills//EN',
+    'CALSCALE:GREGORIAN',
+    `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
+  ];
+
+  for (const item of input.recurring) {
+    if (!isUsableRecurringAmount(item)) continue;
+    if (!isValidIsoDate(item.nextDueDate)) continue;
+
+    for (const dueDate of expandOccurrences(item, windowStart, windowEnd)) {
+      const itemType = item.type ?? 'Expense';
+      const sign = itemType === 'Income' ? '+' : '-';
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${item.id}-${dueDate}@meridian`,
+        `DTSTAMP:${dtStamp}`,
+        `DTSTART;VALUE=DATE:${toIcsDate(dueDate)}`,
+        `SUMMARY:${escapeIcsText(item.name)}`,
+        `DESCRIPTION:${escapeIcsText(
+          `${item.category} · ${sign}S$${round2(item.amountSgd).toFixed(2)}`,
+        )}`,
+        'END:VEVENT',
+      );
+    }
+  }
+
+  lines.push('END:VCALENDAR');
+
+  return lines.map(foldIcsLine).join('\r\n') + '\r\n';
+}
