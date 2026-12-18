@@ -20,13 +20,28 @@ const VIEW_H = 180;
 const PAD = 16;
 
 function triggerDownload(ics: string, referenceDate: string): void {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return;
+  }
   const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
+  const href = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  anchor.href = url;
+  anchor.href = href;
   anchor.download = `meridian-bills-${referenceDate}.ics`;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(anchor);
+  // Defer revoke: revoking synchronously after click() can cancel the download
+  // in some engines, and this PWA targets mobile Safari. Matches the existing
+  // hardened helpers in BankImportModal and financeStore.
+  setTimeout(() => {
+    URL.revokeObjectURL(href);
+  }, 1000);
 }
 
 export function RecurringCalendarCard({

@@ -50,3 +50,30 @@ describe('CashflowSankeyCard', () => {
     expect(document.querySelector('[data-sankey-overspend="true"]')).toBeInTheDocument();
   });
 });
+
+describe('CashflowSankeyCard magnitude encoding', () => {
+  it('shows the actual SGD spent per bucket, not just the target percentage', () => {
+    render(<CashflowSankeyCard monthlySummary={summary({})} />);
+
+    const card = document.querySelector('#card-overview-sankey') as HTMLElement;
+    // Fixture actuals: Needs 2665, Wants 1430, Savings 975
+    expect(card.textContent).toContain('S$2,665.00');
+    expect(card.textContent).toContain('S$1,430.00');
+    expect(card.textContent).toContain('S$975.00');
+  });
+
+  it('scales ribbon thickness to actual spend so a bigger bucket draws thicker', () => {
+    render(<CashflowSankeyCard monthlySummary={summary({})} />);
+
+    const heightOf = (bucket: string) =>
+      Number(
+        document
+          .querySelector(`[data-sankey-band="${bucket}"]`)
+          ?.getAttribute('data-band-height'),
+      );
+
+    // Needs (2665) must be visibly thicker than Savings (975).
+    expect(heightOf('Needs')).toBeGreaterThan(heightOf('Savings'));
+    expect(heightOf('Needs')).toBeCloseTo(heightOf('Wants') * (2665 / 1430), 0);
+  });
+});

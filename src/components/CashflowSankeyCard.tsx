@@ -66,12 +66,20 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
   const rowHeight = Math.max(20, (usableHeight - totalGap) / rows.length);
   const maxSgd = Math.max(1, ...rows.map((r) => r.sgd));
 
-  // Every node fills its row so the right-hand rail reads as one continuous
-  // column; magnitude is conveyed by the ribbon colour and the amount labels
-  // rather than by node height, which left small flows floating mid-row.
+  // Ribbon thickness ENCODES actual spend: a Sankey whose bands are all equal
+  // height shows nothing about where money went. Each band is centred in its
+  // row so the rail still reads as aligned rather than floating.
   const laidOut = rows.map((row, index) => {
-    const y = PAD_Y + index * (rowHeight + rowGap);
-    return { ...row, y, height: rowHeight, share: row.sgd / maxSgd };
+    const rowY = PAD_Y + index * (rowHeight + rowGap);
+    const share = Math.max(0, Math.min(1, row.sgd / maxSgd));
+    // Keep a visible floor so a tiny-but-real flow is not drawn as nothing.
+    const height = Math.max(6, share * rowHeight);
+    return {
+      ...row,
+      y: rowY + (rowHeight - height) / 2,
+      height,
+      share,
+    };
   });
 
 
@@ -115,7 +123,10 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
               key={`ribbon-${row.key}`}
               {...(row.isRemaining
                 ? {}
-                : { 'data-sankey-band': row.key })}
+                : {
+                    'data-sankey-band': row.key,
+                    'data-band-height': row.height.toFixed(2),
+                  })}
               className={`sankey-ribbon sankey-ribbon-${row.tone}`}
               d={path}
             />
@@ -149,9 +160,19 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
             <text
               className={`sankey-label${row.isRemaining ? ' sankey-label-muted' : ''}`}
               x={RIGHT_X + NODE_W + 8}
-              y={row.y + row.height / 2 + 4}
+              y={row.y + row.height / 2 - 1}
+              // The label carries the ACTUAL amount: the target percentage is
+              // already shown by the Allocation card, and a Sankey that only
+              // repeats it says nothing about where money went.
             >
               {row.label}
+            </text>
+            <text
+              className="sankey-label-amount"
+              x={RIGHT_X + NODE_W + 8}
+              y={row.y + row.height / 2 + 15}
+            >
+              {formatCurrency(row.sgd)}
             </text>
           </g>
         ))}

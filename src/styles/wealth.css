@@ -2628,6 +2628,13 @@
   fill: var(--text-muted, #94a3b8);
 }
 
+.sankey-label-amount {
+  fill: var(--text-primary, #f8fafc);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .sankey-readout {
   display: flex;
   flex-wrap: wrap;
