@@ -2558,3 +2558,77 @@
 
 
 
+
+/* ── Cashflow Sankey (Track F1b) ────────────────────────────────────── */
+.sankey-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sankey-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sankey-subtitle {
+  font-size: 0.8125rem;
+  color: var(--text-muted, #94a3b8);
+  font-variant-numeric: tabular-nums;
+}
+
+.sankey-empty {
+  margin: 0;
+  padding: 1.5rem 0;
+  text-align: center;
+  color: var(--text-muted, #94a3b8);
+  font-size: 0.875rem;
+}
+
+.sankey-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.sankey-node {
+  fill: var(--accent-sky, #38bdf8);
+  opacity: 0.9;
+}
+
+.sankey-node-income,
+.sankey-node-total {
+  fill: var(--accent-sky, #38bdf8);
+}
+
+.sankey-node-0 { fill: var(--accent-emerald, #00c896); }
+.sankey-node-1 { fill: var(--accent-sky, #38bdf8); }
+.sankey-node-2 { fill: var(--accent-violet, #a78bfa); }
+
+.sankey-node-remaining { fill: var(--accent-emerald, #00c896); opacity: 0.55; }
+.sankey-node-over { fill: var(--accent-coral, #f43f5e); }
+
+.sankey-ribbon { opacity: 0.32; }
+.sankey-ribbon-0 { fill: var(--accent-emerald, #00c896); }
+.sankey-ribbon-1 { fill: var(--accent-sky, #38bdf8); }
+.sankey-ribbon-2 { fill: var(--accent-violet, #a78bfa); }
+
+.sankey-label {
+  fill: var(--text-muted, #94a3b8);
+  font-size: 12px;
+}
+
+.sankey-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sankey-remaining {
+  font-weight: 600;
+}

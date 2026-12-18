@@ -28,6 +28,7 @@ import {
   shiftYearMonth,
 } from '../utils/calculations';
 import AccountsModal from './AccountsModal';
+import { CashflowSankeyCard } from './CashflowSankeyCard';
 import CategoryModal from './CategoryModal';
 import NetWorthCard from './NetWorthCard';
 import QuickAddModal, { type SplitPrefillData } from './QuickAddModal';
@@ -428,6 +429,10 @@ export function OverviewTab({
       ) : null}
 
       {orderedCards.map((cardId) => {
+        if (cardId === 'overview-sankey') {
+          return <CashflowSankeyCard key={cardId} monthlySummary={monthlySummary} />;
+        }
+
         if (cardId === 'overview-summary') {
           return (
             <div key={cardId} className="overview-hero-grid">
