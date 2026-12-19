@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { validateISODate, validatePositiveNumber } from '../security/validation';
+import { RecurringCalendarCard } from './RecurringCalendarCard';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import {
   detectRecurringSuggestions,
@@ -109,6 +110,7 @@ function loadDismissedSuggestionKeys(): string[] {
 export function RecurringTab() {
   const {
     data,
+    netWorth,
     monthlyRecurringTotalSgd,
     userLayoutConfig,
     addRecurring,
@@ -437,6 +439,16 @@ export function RecurringTab() {
       </header>
 
       {orderedCards.map((cardId) => {
+        if (cardId === 'recurring-calendar') {
+          return (
+            <RecurringCalendarCard
+              key={cardId}
+              openingBalanceSgd={netWorth.cashAndSavingsSgd}
+              recurring={data.recurring}
+            />
+          );
+        }
+
         if (cardId === 'recurring-summary') {
           return (
             <div key={cardId} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

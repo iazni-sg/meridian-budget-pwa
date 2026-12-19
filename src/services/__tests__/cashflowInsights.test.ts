@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { computeMonthlySummary } from '../../utils/calculations';
-import type { BudgetCategory, RecurringItem, Transaction } from '../../types/finance';
+import type {
+  BudgetCategory,
+  MonthlySummary,
+  RecurringItem,
+  Transaction,
+} from '../../types/finance';
 import { createStarterSingaporeData } from '../demoData';
-import { computeSafeToSpend } from '../cashflowInsights';
+import {
+  buildCashflowForecast,
+  buildCashflowSankeyData,
+  computeSafeToSpend,
+  exportRecurringToIcs,
+} from '../cashflowInsights';
 
 describe('cashflowInsights.computeSafeToSpend', () => {
   it('computes active-month Safe-to-Spend for demo data including overdue-in-month bills and daily allowance', () => {
@@ -326,5 +336,409 @@ describe('cashflowInsights.computeSafeToSpend', () => {
     ]);
     expect(futureRes.unpaidBills.every((b) => !b.overdue)).toBe(true);
     expect(futureRes.unpaidBillsSgd).toBeCloseTo(2821.98, 2);
+  });
+});
+
+describe('cashflowInsights.buildCashflowSankeyData', () => {
+  it('uses ACTUAL bucket spend, not budgeted, and derives remaining', () => {
+    const summary = {
+      totalIncomeSgd: 6500,
+      buckets: [
+        { bucket: 'Needs', targetPct: 50, actualPctOfIncome: 41, budgetedSgd: 3250, actualSgd: 2665, remainingSgd: 585, status: 'ok' },
+        { bucket: 'Wants', targetPct: 30, actualPctOfIncome: 22, budgetedSgd: 1950, actualSgd: 1430, remainingSgd: 520, status: 'ok' },
+        { bucket: 'Savings', targetPct: 20, actualPctOfIncome: 15, budgetedSgd: 1300, actualSgd: 975, remainingSgd: 325, status: 'ok' },
+      ],
+    } as unknown as MonthlySummary;
+
+    const result = buildCashflowSankeyData(summary);
+
+    expect(result.bands.map((b) => b.actualSgd)).toEqual([2665, 1430, 975]);
+    expect(result.remainingSgd).toBe(1430);
+    expect(result.remainingIsOverspend).toBe(false);
+    expect(result.hasIncome).toBe(true);
+  });
+
+  it('returns an explicit empty state for a zero-income month instead of NaN', () => {
+    const result = buildCashflowSankeyData({
+      totalIncomeSgd: 0,
+      buckets: [],
+    } as unknown as MonthlySummary);
+
+    expect(result.hasIncome).toBe(false);
+    expect(result.bands).toEqual([]);
+    expect(Number.isNaN(result.remainingSgd)).toBe(false);
+  });
+
+  it('reports negative remaining as overspend rather than clamping it', () => {
+    const result = buildCashflowSankeyData({
+      totalIncomeSgd: 1000,
+      buckets: [
+        { bucket: 'Needs', targetPct: 50, actualPctOfIncome: 120, budgetedSgd: 500, actualSgd: 1200, remainingSgd: -700, status: 'over' },
+      ],
+    } as unknown as MonthlySummary);
+
+    expect(result.remainingSgd).toBe(-200);
+    expect(result.remainingIsOverspend).toBe(true);
+  });
+});
+
+describe('cashflowInsights.buildCashflowForecast', () => {
+  const rec = (over: Partial<RecurringItem>): RecurringItem => ({
+    id: 'r1',
+    name: 'Rent',
+    category: 'Housing',
+    amountSgd: 2000,
+    frequency: 'Monthly',
+    nextDueDate: '2026-12-25',
+    active: true,
+    type: 'Expense',
+    ...over,
+  });
+
+  it('projects a monthly bill and reports the first threshold breach only', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 3000,
+      recurring: [rec({})],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      thresholdSgd: 1500,
+    });
+
+    expect(result.firstBreachDate).toBe('2026-12-25');
+    expect(result.minBalanceSgd).toBe(1000);
+    expect(result.days).toHaveLength(30);
+  });
+
+  it('does not flag a breach when the balance lands exactly on the threshold', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 3000,
+      recurring: [rec({})],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      thresholdSgd: 1000,
+    });
+
+    expect(result.minBalanceSgd).toBe(1000);
+    expect(result.firstBreachDate).toBeNull();
+  });
+
+  it('skips recurring rows with zero, negative, or NaN amounts', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [
+        rec({ id: 'a', amountSgd: 0 }),
+        rec({ id: 'b', amountSgd: -50 }),
+        rec({ id: 'c', amountSgd: NaN }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    expect(result.days.every((d) => Number.isFinite(d.balanceSgd))).toBe(true);
+    expect(result.minBalanceSgd).toBe(1000);
+  });
+
+  it('expands Weekly bills across a 90-day window without drift or double-count', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [
+        rec({ amountSgd: 10, frequency: 'Weekly', nextDueDate: '2026-12-21' }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 90,
+    });
+
+    const outflows = result.days.filter((d) => d.outflowSgd > 0).length;
+    expect(outflows).toBeGreaterThanOrEqual(12);
+    expect(outflows).toBeLessThanOrEqual(14);
+    expect(result.minBalanceSgd).toBe(1000 - outflows * 10);
+  });
+
+  it('includes Income recurring items as inflows', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 0,
+      recurring: [
+        rec({ amountSgd: 500, type: 'Income', nextDueDate: '2026-12-20' }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    expect(result.days.find((d) => d.date === '2026-12-20')?.inflowSgd).toBe(500);
+  });
+
+  it('trims due dates and clamps extreme horizons from direct callers', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [rec({ amountSgd: 10, nextDueDate: ' 2026-12-20 ' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 1_000_000 as unknown as 30,
+    });
+
+    expect(result.horizonDays).toBe(366);
+    expect(result.days).toHaveLength(366);
+    expect(result.days.find((d) => d.date === '2026-12-20')?.outflowSgd).toBe(10);
+  });
+
+  it('preserves month-end anchors across shorter months instead of drifting', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 10000,
+      recurring: [
+        rec({ amountSgd: 100, frequency: 'Monthly', nextDueDate: '2027-01-31' }),
+      ],
+      referenceDate: '2027-01-01',
+      horizonDays: 90,
+    });
+
+    expect(
+      result.days.filter((d) => d.outflowSgd > 0).map((d) => d.date),
+    ).toEqual(['2027-01-31', '2027-02-28', '2027-03-31']);
+  });
+
+  it('reports the minimum from actual daily balances, not the pre-day-0 opening', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 500,
+      recurring: [
+        rec({ id: 'salary', type: 'Income', amountSgd: 6500, nextDueDate: '2026-12-18' }),
+        rec({ id: 'bill', amountSgd: 1800, nextDueDate: '2026-12-28' }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      thresholdSgd: 1000,
+    });
+
+    expect(result.days[0].balanceSgd).toBe(7000);
+    expect(result.minBalanceSgd).toBe(5200);
+    expect(result.minBalanceDate).toBe('2026-12-28');
+    expect(result.firstBreachDate).toBeNull();
+  });
+
+  it('ignores impossible calendar dates instead of silently dropping or mis-matching them', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 1000,
+      recurring: [rec({ amountSgd: 50, nextDueDate: '2026-02-30' })],
+      referenceDate: '2026-01-01',
+      horizonDays: 90,
+    });
+
+    expect(result.days.every((d) => d.outflowSgd === 0)).toBe(true);
+  });
+});
+
+describe('cashflowInsights.exportRecurringToIcs', () => {
+  const bill = (over: Partial<RecurringItem> = {}): RecurringItem => ({
+    id: 'r1',
+    name: 'Rent',
+    category: 'Housing',
+    amountSgd: 2000,
+    frequency: 'Monthly',
+    nextDueDate: '2026-12-25',
+    active: true,
+    type: 'Expense',
+    ...over,
+  });
+
+  it('emits a well-formed VCALENDAR with one VEVENT per occurrence', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill()],
+      referenceDate: '2026-12-18',
+      horizonDays: 90,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics.startsWith('BEGIN:VCALENDAR')).toBe(true);
+    expect(ics).toContain('END:VCALENDAR');
+    expect(ics).toContain('DTSTAMP:20261218T000000Z');
+    expect((ics.match(/BEGIN:VEVENT/g) ?? []).length).toBe(3);
+  });
+
+  it('escapes ICS-reserved characters and does NOT apply the Sheet formula guard', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ name: 'A; B, C\\D' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('SUMMARY:A\\; B\\, C\\\\D');
+    expect(ics).not.toContain("SUMMARY:'");
+  });
+
+  it('folds lines at 75 octets', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ name: 'X'.repeat(200) })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    const lines = ics.split('\r\n');
+    const summaryLine = lines.filter((l) => l.startsWith('SUMMARY:'))[0];
+    expect(summaryLine.length).toBeLessThanOrEqual(75);
+    expect(lines.some((l) => l.startsWith(' '))).toBe(true);
+  });
+
+  it('cannot be injected through recurring ids, names, or dtStampUtc', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [
+        bill({
+          id: 'r1\r\nURL:https://evil.example\r\nATTENDEE:mailto:x@y',
+          name: 'Rent\u0000\u2028Due',
+        }),
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z\r\nURL:https://evil.example',
+    });
+
+    expect(ics).toMatch(/DTSTAMP:\d{8}T\d{6}Z/);
+    expect(ics).not.toContain('DTSTAMP:2026-12-18T00:00:00Z');
+    expect(ics).not.toContain('URL:https://evil.example');
+    expect(ics).not.toContain('ATTENDEE:');
+    expect(ics).not.toContain('\u0000');
+    expect(ics).not.toContain('\u2028');
+    expect((ics.match(/BEGIN:VEVENT/g) ?? []).length).toBe(1);
+    expect(
+      ics.split('\r\n').every((line) => !line.includes('\r') && !line.includes('\n')),
+    ).toBe(true);
+  });
+
+  it('keeps uid tokens RFC-safe and normalizes dtStampUtc to compact UTC', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ id: 'r1\r\nURL:https://evil.example' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('DTSTAMP:20261218T000000Z');
+    expect(ics).not.toContain('\r\nURL:');
+    expect(ics).toMatch(/UID:[A-Za-z0-9._@-]+@meridian/);
+  });
+
+  it('emits a compact UTC DTSTAMP by default and trims due-date whitespace', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ nextDueDate: ' 2026-12-25 ' })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    expect(ics).toMatch(/^DTSTAMP:\d{8}T\d{6}Z$/m);
+    expect(ics).toContain('DTSTART;VALUE=DATE:20261225');
+  });
+
+  it('keeps month-end anchor when exporting consecutive months', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ nextDueDate: '2027-01-31' })],
+      referenceDate: '2027-01-01',
+      horizonDays: 90,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270131');
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270228');
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270331');
+    expect(ics).not.toContain('DTSTART;VALUE=DATE:20270328');
+  });
+
+  it('emits no VEVENT for an impossible calendar date', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ nextDueDate: '2026-02-30' })],
+      referenceDate: '2026-01-01',
+      horizonDays: 90,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).not.toContain('BEGIN:VEVENT');
+    expect(ics).not.toContain('DTSTART');
+  });
+
+  it('strips Sheet formula-guard leading apostrophes before RFC-5545 escaping', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ name: "'=PayNow Rent", category: "'+Housing" })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('SUMMARY:=PayNow Rent');
+    expect(ics).toContain('DESCRIPTION:+Housing · -S$2000.00');
+  });
+});
+
+describe('cashflowInsights regression fixes', () => {
+  it('computeSafeToSpend accepts trimmed valid ISO dates and ignores impossible calendar dates', () => {
+    const txns: Transaction[] = [
+      { id: 't1', date: '2026-12-01', type: 'Income', category: 'Salary', amountSgd: 3000, note: 'Pay' },
+    ];
+    const recurring: RecurringItem[] = [
+      {
+        id: 'r-trim',
+        name: 'Trimmed Bill',
+        category: 'Bills',
+        type: 'Expense',
+        amountSgd: 100,
+        frequency: 'Monthly',
+        nextDueDate: ' 2026-12-22 ',
+        active: true,
+      },
+      {
+        id: 'r-bad',
+        name: 'Impossible Bill',
+        category: 'Bills',
+        type: 'Expense',
+        amountSgd: 999,
+        frequency: 'Monthly',
+        nextDueDate: '2026-02-30',
+        active: true,
+      },
+    ];
+    const result = computeSafeToSpend({
+      yearMonth: '2026-12',
+      monthlySummary: computeMonthlySummary(txns, [], '2026-12'),
+      transactions: txns,
+      recurring,
+      referenceDate: '2026-12-18',
+    });
+
+    expect(result.unpaidBills.map((b) => b.recurringId)).toEqual(['r-trim']);
+    expect(result.unpaidBillsSgd).toBe(100);
+  });
+
+  it('buildCashflowForecast attaches recurring item events to each scheduled day', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 2000,
+      recurring: [
+        {
+          id: 'r-a',
+          name: 'Fiber Plan',
+          category: 'Utilities',
+          type: 'Expense',
+          amountSgd: 40,
+          frequency: 'Monthly',
+          nextDueDate: '2026-12-20',
+          active: true,
+        },
+        {
+          id: 'r-b',
+          name: 'Mobile',
+          category: 'Utilities',
+          type: 'Expense',
+          amountSgd: 18,
+          frequency: 'Monthly',
+          nextDueDate: '2026-12-20',
+          active: true,
+        },
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    const day20 = result.days.find((d) => d.date === '2026-12-20');
+    expect(day20?.outflowSgd).toBe(58);
+    expect(day20?.events).toEqual([
+      { recurringId: 'r-a', name: 'Fiber Plan', type: 'Expense', amountSgd: 40 },
+      { recurringId: 'r-b', name: 'Mobile', type: 'Expense', amountSgd: 18 },
+    ]);
   });
 });

@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F1A_COMPLETE
-LAST_COMPLETED_STAGE: Track F1a (Monthly Safe-to-Spend + Overview Mobile FAB Clearance)
-NEXT_STAGE: Track F0 (Multi-User Bridge Bootstrap) + Track F1b (Cashflow Sankey) + Track F1c (30/60/90-Day Bill Calendar)
-RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1 / remaining M2-M3)
+CURRENT_STAGE: TRACK_F1BC_COMPLETE
+LAST_COMPLETED_STAGE: Track F1b/F1c (Cashflow Sankey, 30/60/90-Day Bill Calendar & .ics Export)
+NEXT_STAGE: Track F0 (Multi-User Bridge Auto-Bootstrap, Dynamic Origin & Public Quickstarts)
+RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1 / Track F0)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -195,3 +195,60 @@ READONLY_USER_SHEET_ENFORCED: true
   - Playwright `e2e/run_qa.py`: `13/13` passed on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
   - Visual audit (`docs/screenshots/2-overview.png` Dark + Light & expanded bills captures): zero overlap over `Unallocated Cashflow`, clean `+ Add` pill beside `< December 2026 >`, crisp Dark & Light contrast.
 - **Next Action:** Execute remaining **v2 Execution Plan** slices (`Track F0` Multi-User Bridge Auto-Bootstrap + `Track F1b` Cashflow Sankey + `Track F1c` 30/60/90-Day Bill Calendar + `.ics` export) from `docs/EXECUTION_PLAN.md` (`Milestone M1` / remaining `M2–M3`).
+
+---
+
+## Track F1b/F1c — Cashflow Sankey, 30/60/90-Day Bill Calendar & `.ics` Export
+- **Timestamp:** `2026-12-18T17:00:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Shared occurrence expansion (`src/services/cashflowInsights.ts`):** Extracted the `nextDueDate` expansion loop out of `computeSafeToSpend` into a module-private `expandOccurrences(item, windowStart, windowEnd)` so the forecast and `.ics` export reuse the same windowing (400-iteration cap, non-advancing-frequency break) instead of re-deriving it. Pure refactor — F1a tests stayed green untouched.
+  - **`buildCashflowSankeyData` (`cashflowInsights.ts`):** Bands read `BucketSummary.actualSgd`, not `budgetedSgd` — the Sankey shows where money *went*, while the existing 50/30/20 card already shows targets. `targetPct` is retained separately as a guide. `Remaining` may be negative and is reported as overspend rather than clamped. A `totalIncomeSgd <= 0` month returns an explicit empty state instead of `NaN`/`Infinity` band widths.
+  - **`buildCashflowForecast` (`cashflowInsights.ts`):** Day-by-day projection over 30/60/90 days from `referenceDate` (same regex-guarded contract as `computeSafeToSpend`). Skips non-finite/non-positive amounts so one bad recurring row cannot poison the running balance. Reports `minBalanceSgd`, `minBalanceDate`, and `firstBreachDate` (strict `< threshold`, set once).
+  - **`exportRecurringToIcs` (`cashflowInsights.ts`):** RFC 5545 output with `\` `;` `,` escaping, 75-octet folding that never splits a multi-byte character, CRLF terminators, and stable `UID`/`DTSTART;VALUE=DATE`. **Deliberately does NOT use `sanitizeForSheetCell`** — that helper prefixes formula triggers with an apostrophe and strips control characters, which corrupts calendar text and does nothing for RFC 5545's actual requirements. Mirrors `csvExport.ts`'s separate `sanitizeCsvField` precedent.
+  - **`<CashflowSankeyCard />` / `<RecurringCalendarCard />`:** Sankey renders one row per outflow (Needs/Wants/Savings + Remaining) with a label gutter; the Remaining rail is a first-class series. Calendar scales the runway Y-axis to the actual balance range (anchoring to zero flattened it), defaults the alert threshold to `0` for reproducible screenshots, and downloads the `.ics` via a Blob anchor.
+  - **Layout registration (`src/services/layoutConfig.ts`):** Added `overview-sankey` and `recurring-calendar`. `overview-sankey` is deliberately **last** in the default overview order — see the mobile defect below.
+  - **E2E (`e2e/run_qa.py`):** Scenarios 14–16 added. The launcher no longer hardcodes `/usr/bin/google-chrome`, falling back to Playwright's bundled Chromium so the suite runs off the Linux image.
+- **Verification Summary:**
+  - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`75` files, `116` rules).
+  - `npm test` (`vitest run`): `13` test files, `141/141` passed at original commit, `143/143` after F1-005, and **`156/156`** after the draft-PR review hardening below (2026-12-19).
+  - `npm run build`: PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: exit `0` (`501` packages, `0` critical/high/medium).
+  - PII audit: all `IBKR`/card/Sheet-ID grep matches are pre-existing synthetic fixtures in files this milestone did not touch; the one external Sheet ID is Google's public sample sheet.
+  - Playwright `e2e/run_qa.py`: **`16/16` passed** on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow).
+  - Populated `.ics` path verified in-browser by exporting after Scenario 5 (before later scenarios strip recurring rows): `8` VEVENTs with correct `UID:rec-salary-2027-01-01@meridian`, `DTSTART;VALUE=DATE:20270101`, `SUMMARY:Monthly Salary`. The `0 VEVENT` result later in the run is correct for that state (Scenario 13 reloads onto a mock bridge workbook with no recurring rows).
+  - `390×844` Dark + Light screenshot inspection (Sankey and Bill Calendar): initially revealed clipped labels, overlapping nodes, a flat runway and a chromeless export button — all fixed in `1e9174a`, then re-inspected clean.
+- **Defects Found & Fixed:**
+  - `F1-001` (**HIGH**, E2E Scenario 1): Inserting the Sankey card ahead of the categories card pushed `#overview-safe-to-spend` 291px down the document, so scrolling to the categories search left the sticky Quick-Add bar (screen `69–113px`) sitting over Safe-to-Spend (screen `11–120px`) at `390×844`. Confirmed by measuring a pristine `fac926a` checkout (`scrollY 477`) against the branch (`scrollY 767`) — identical geometry apart from the inserted card. **Fix:** `overview-sankey` moved to the end of the default overview order, pinned by a `layoutConfig` test. Branch now matches baseline exactly.
+  - `F1-002` (**MEDIUM**, screenshot audit): Sankey band labels clipped at the card edge ("Savings 20%" cut off) and right-hand nodes overlapped their labels. **Fix:** label gutter (`150px`) reserved in the SVG, one row per outflow, nodes fill their row.
+  - `F1-003` (**MEDIUM**, screenshot audit): Bill Calendar runway rendered as a near-flat line with ~40% dead space because the Y axis was anchored to `0`. **Fix:** scale to the actual balance range with 15% headroom; shorter viewBox.
+  - `F1-004` (**LOW**, screenshot audit): `Export .ics` rendered as bare text with no button chrome. **Fix:** `btn btn-secondary btn-full`.
+  - `F1-005` (**HIGH**, fresh whole-branch review in `0368ebe`): Sankey ribbons all had equal height and bands displayed target allocations rather than actual spend, so the chart encoded no magnitude. **Fix:** ribbon height proportional to `actualSgd` with actual SGD labels and readout.
+- **Review hardening — draft PR [#1](https://github.com/iazni-sg/meridian-budget-pwa/pull/1) (2026-12-19):**
+  - **Change Reviewer + Security Reviewer dispatched on `fac926a..d7810e5`.** Change Reviewer reported 2 High, 4 Medium, 3 Low; Security Reviewer reported 1 Medium, 2 Low plus 2 defense-in-depth notes. All confirmed items fixed in the follow-up commit on `feat/track-f1bc-sankey-bill-calendar`, each with a regression test (13 new tests).
+  - `F1-006` (**HIGH**, Change): default `.ics` `DTSTAMP` kept ISO hyphens/colons, violating RFC-5545 §3.3.5. **Fix:** strict compact UTC formatter (invalid/unsafe `dtStampUtc` falls back to now) + test.
+  - `F1-007` (**HIGH**, Change): Sankey ribbons ended at `MID_X` overlapping on the left and left right-hand bucket nodes disconnected. **Fix:** one Income→Total ribbon plus one stacked bound ribbon per row from `MID_X+NODE_W` (`314`) to `RIGHT_X` (`476`); geometry test + 390×844 Dark/Light visual inspection.
+  - `F1-008` (**MEDIUM**, Change): month-end anchor drift in `expandOccurrences` (`Jan 31 → Feb 28 → Mar 28`). **Fix:** compute each occurrence from the original anchor day; tests pin `Jan 31 → Feb 28 → Mar 31` in forecast and `.ics`.
+  - `F1-009` (**MEDIUM**, Change): `minBalanceSgd`/`minBalanceDate` seeded from pre-day-0 opening even when Day 0 had net inflow, producing a false low and hiding the true trough. **Fix:** derive minimum from actual daily balances; regression test covers Day-0 income + later expense.
+  - `F1-010` (**MEDIUM**, Change + Security): Stealth Mode blurred the readout but not Sankey per-bucket amounts or the calendar breach threshold. **Fix:** `stealth-value` on all Sankey amounts and breach threshold span; component tests added.
+  - `F1-011` (**MEDIUM**, Change): controlled numeric threshold snapped empty/partial input (`''`, `'-'`) back to `0`, blocking clearing and negative thresholds. **Fix:** raw string state with finite-number derivation; test covers clear and `-1500`.
+  - `F1-012` (**MEDIUM** Security, **LOW** Change): `.ics` CRLF/property injection via unsanitized `item.id` in `UID`, retained ASCII control chars, and raw line breaks in folder. **Fix:** UID token sanitizer, RFC-5545 control-char stripping (incl. U+2028/U+2029), defensive CR/LF strip in `foldIcsLine`; injection test added.
+  - `F1-013` (**LOW**, Change): `isValidIsoDate` accepted impossible dates (`2026-02-30`); untrimmed `nextDueDate` could drop the first occurrence. **Fix:** reuse `validateISODate`, trim occurrence anchor; tests added.
+  - `F1-014` (**LOW**, Change): both cards imported `budget.css` while all their rules live in `wealth.css`. **Fix:** import `../styles/wealth.css`.
+  - `F1-015` (**LOW**, Security): public spec/plan docs contained personal workspace metadata (agent spend cap/reset, Notion database/page names, Supermemory container ID). **Fix:** scrubbed the two docs at HEAD to generic external-notes wording. **Residual:** earlier pushed branch commits still carry the old text in Git history; squash/rewrite before merge if history must be clean.
+  - **Defense-in-depth also applied:** `expandOccurrences` trims due dates; `horizonDays` is runtime-clamped to `1..366`; `escapeIcsText` strips additional control/line-separator chars; `foldIcsLine` strips raw CR/LF.
+  - **Docs drift fixed (Launch Coordinator flag):** this section now records F1-005 and the final `156/156` unit-test count.
+- **Re-verification after review fixes (2026-12-19):**
+  - `npm run typecheck`: `0` errors · `npm run lint` (`oxlint`): exit `0`, clean.
+  - `npm test`: `13` test files, **`156/156`** passed.
+  - `npm run build`: PASS (`15` Workbox precache entries) · `npm run security:check -- --strict`: exit `0`, `501` packages, `0` critical/high/medium, `0` KEV.
+  - PII audit: matches are synthetic fixtures only (`U0000000`, `0000-0000-0000-1234`, placeholder/sample Sheet URLs).
+  - Playwright `e2e/run_qa.py`: **`16/16`** passed, `0` console errors, `0` page errors, `0` horizontal overflow; 390×844 Dark/Light Sankey and Bill Calendar screenshots re-captured and inspected clean.
+  - Draft PR [#1](https://github.com/iazni-sg/meridian-budget-pwa/pull/1) updated with review outcomes; still draft, not merged, not deployed.
+- **Antigravity Review, Polish & Merge Hardening (2026-12-19):**
+  - Fixed remaining UX/correctness gaps across `CashflowSankeyCard.tsx`, `RecurringCalendarCard.tsx`, `cashflowInsights.ts`, `wealth.css`: switched card headings to `.section-heading`, added Coral `.sankey-ribbon-3.is-over` overspend styling, `2px` hairline height for `$0` buckets, interactive click/keyboard focus readout toggle inside `#sankey-focus-readout`, bill/income names in Calendar timeline, dashed Coral `.forecast-threshold-line`, `.forecast-empty` state for inactive recurring schedules, `isValidIsoDate` validation in `computeSafeToSpend`, `unsanitizeDisplay` before `.ics` escaping, and `stripIcsControlChars` (zero `oxlint` warnings without disable comments).
+  - Hardened CI coverage in `e2e/run_qa.py`: Scenario 5 now asserts populated `.ics` download (`>= 1` `VEVENT` with `UID`, `DTSTART;VALUE=DATE:`, `SUMMARY`); Scenario 14 asserts click-to-focus readout toggle and `aria-pressed` state.
+  - Fixed CISA KEV false positive in `scripts/security-check.mjs` (`CVE-2026-155117` Mitel MiCollab `"NuPoint Unified Messaging (NPM)"` acronym matched `\bnpm\b`) while keeping `CVE-2026-140097` Vite mitigated tracking intact.
+  - Scrubbed residual local/personal notes in `docs/superpowers/specs/2026-12-18-track-f1bc-agent-operating-model-design.md` and updated `AGENTS.md` / `CLAUDE.md` `.ics` notes; squash-merged PR `#1` to erase earlier branch commit messages/metadata.
+  - Final Milestone A gates: `tsc -b` `0` errors · `oxlint` `0` warnings / `0` errors (`75` files, `116` rules) · `vitest` `13` files, `163/163` passed · `vite build` PASS (`15` precache entries) · `security:check --strict` exit `0` (`501` packages, `0` KEV) · Playwright `16/16` passed (`0` console/page errors, `0` overflow) · toast-free `390×844` Dark/Light screenshots inspected (`2-overview.png`, `4-recurring.png`, Sankey, Calendar w/ dashed threshold at `33000`).
+- **Next Action:** Execute **Track F0** (Multi-User Bridge Auto-Bootstrap via bound-script `repairWorkbook` on blank `sheets.new` workbooks — no `spreadsheets.create` required — plus dynamic `window.location.origin` and rewritten `README.md`/`SETUP.md` quickstarts) directly on `main`.
+
