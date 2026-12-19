@@ -528,6 +528,7 @@ describe('sheetsApi input-range protection and error handling', () => {
       'Merchant_Rules!A2:F',
       'Import_Log!A2:I',
       `Budgets!E${2 + starter.budgets.length}:F`,
+      'Budgets!G2:H',
     ]);
     expect(clearBody.ranges.some((r: string) => r.includes('Holdings'))).toBe(false);
 
@@ -542,6 +543,7 @@ describe('sheetsApi input-range protection and error handling', () => {
       'Accounts!A2:G',
       'Merchant_Rules!A2:F',
       `Budgets!E2:F${1 + starter.budgets.length}`,
+      `Budgets!G2:H${1 + starter.budgets.length}`,
     ]);
     const budgetsPayload = updateBody.data.find(
       (d: { range: string }) => d.range === 'Budgets!A2:D',
@@ -1046,6 +1048,51 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
     });
     expect(expiredOk).toBe(false);
     expect(getValidToken()).toBeNull();
+  });
+
+  it('round-trips Goals tab, Budgets!G:H (Rollover & FlexGroup), Goals CSV, and keeps legacy 6-col Budgets at 100/100', () => {
+    const starter = createStarterSingaporeData();
+    const rawTabs = appDataToHealthyRawTabs(starter);
+    expect(rawTabs.Budgets[0]).toHaveLength(8);
+    expect(rawTabs.Budgets[0][6]).toBe('Rollover');
+    expect(rawTabs.Budgets[0][7]).toBe('FlexGroup');
+
+    // Fill optional G:H columns on Holiday Trips row
+    const holidayIdx = rawTabs.Budgets.findIndex((r, i) => i > 0 && r[1] === 'Holiday Trips');
+    expect(holidayIdx).toBeGreaterThan(0);
+    rawTabs.Budgets[holidayIdx][6] = 'TRUE';
+    rawTabs.Budgets[holidayIdx][7] = 'non_monthly';
+
+    rawTabs.Goals = [
+      ['ID', 'Name', 'Kind', 'Target_SGD', 'Current_SGD', 'MonthlyContribution_SGD', 'TargetDate', 'APR_Pct', 'MinPayment_SGD', 'LinkedCategory', 'Note'],
+      ['g-1', 'Japan Trip', 'sinking', '4000', '1800', '350', '2027-09-30', '', '', 'Holiday Trips', 'Flights & rail'],
+      ['g-2', 'Bike Loan', 'debt', '6800', '3200', '260', '', '4.5', '260', '', 'Low APR'],
+    ];
+
+    const parsed = parseWorkbookRawTabs(rawTabs);
+    const holidayBudget = parsed.budgets.find((b) => b.category === 'Holiday Trips');
+    expect(holidayBudget?.rollover).toBe(true);
+    expect(holidayBudget?.flexGroup).toBe('non_monthly');
+    expect(parsed.goals).toHaveLength(2);
+    expect(parsed.goals?.[1].aprPct).toBe(4.5);
+
+    const goalsCsv = exportTabCsv('Goals', parsed);
+    expect(goalsCsv).toContain('ID,Name,Kind,Target_SGD,Current_SGD,MonthlyContribution_SGD');
+    expect(goalsCsv).toContain('g-1,Japan Trip,sinking,4000,1800,350,2027-09-30');
+
+    // Legacy 6-column Budgets!A1:F remains healthy with score 100
+    const legacyBudgetsTabs = {
+      ...rawTabs,
+      Budgets: rawTabs.Budgets.map((r) => r.slice(0, 6)),
+    };
+    const diag = diagnoseWorkbook(legacyBudgetsTabs, [...ALL_WORKBOOK_TABS]);
+    expect(diag.status).toBe('healthy');
+    expect(diag.score).toBe(100);
+    expect(
+      diag.issues.some(
+        (i) => i.tab === 'Budgets' && i.code === 'SCHEMA_UPGRADE_AVAILABLE' && i.severity === 'info',
+      ),
+    ).toBe(true);
   });
 });
 

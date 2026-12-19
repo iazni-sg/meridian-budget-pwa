@@ -14,6 +14,10 @@ import {
 } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
 import {
+  computeFlexBudgetSummary,
+  computeRolloverBalances,
+} from '../services/budgetModes';
+import {
   computeSafeToSpend,
   type SafeToSpendStatus,
 } from '../services/cashflowInsights';
@@ -30,8 +34,10 @@ import {
 import AccountsModal from './AccountsModal';
 import { CashflowSankeyCard } from './CashflowSankeyCard';
 import CategoryModal from './CategoryModal';
+import { GoalsDebtPanel } from './GoalsDebtPanel';
 import NetWorthCard from './NetWorthCard';
 import QuickAddModal, { type SplitPrefillData } from './QuickAddModal';
+import { SpendingPaceCard } from './SpendingPaceCard';
 import SplitTransactionModal from './SplitTransactionModal';
 import '../styles/budget.css';
 
@@ -114,6 +120,8 @@ export function OverviewTab({
     driveScanItems,
     driveBannerDismissed,
     userLayoutConfig,
+    budgetMode,
+    setBudgetMode,
     uiPreset,
     openLayoutEditor,
     setActiveTab,
@@ -142,6 +150,7 @@ export function OverviewTab({
   const [categorySearch, setCategorySearch] = useState('');
   const [upgradePinInput, setUpgradePinInput] = useState('');
   const [safeBillsExpanded, setSafeBillsExpanded] = useState(false);
+  const [overviewSubView, setOverviewSubView] = useState<'cashflow' | 'goals'>('cashflow');
 
   const handleManageAccounts = () => {
     if (onManageAccounts) {
@@ -208,6 +217,31 @@ export function OverviewTab({
   );
   const safeBadge = getSafeStatusBadge(safeToSpend.status);
 
+  const rolloverBalances = useMemo(
+    () => computeRolloverBalances(data.budgets, data.transactions, activeMonth, 6),
+    [data.budgets, data.transactions, activeMonth],
+  );
+
+  const flexSummary = useMemo(
+    () =>
+      computeFlexBudgetSummary({
+        yearMonth: activeMonth,
+        monthlySummary,
+        budgets: data.budgets,
+        transactions: data.transactions,
+        recurring: data.recurring,
+      }),
+    [activeMonth, monthlySummary, data.budgets, data.transactions, data.recurring],
+  );
+
+  const monthlyExpenseCapSgd = useMemo(
+    () =>
+      data.budgets
+        .filter((b) => b.bucket !== 'Savings')
+        .reduce((sum, b) => sum + Math.max(0, b.monthlyLimitSgd), 0),
+    [data.budgets],
+  );
+
   const cashflowBarMax = Math.max(
     1,
     monthlySummary.totalIncomeSgd,
@@ -234,7 +268,9 @@ export function OverviewTab({
   const rawOrderedCards = getOrderedVisibleCards(userLayoutConfig, 'overview');
   const orderedCards =
     uiPreset === 'simple'
-      ? rawOrderedCards.filter((id) => id !== 'overview-sankey')
+      ? rawOrderedCards.filter(
+          (id) => id !== 'overview-sankey' && id !== 'overview-pace',
+        )
       : rawOrderedCards;
 
   return (
@@ -435,9 +471,52 @@ export function OverviewTab({
         </div>
       ) : null}
 
-      {orderedCards.map((cardId) => {
+      <div
+        id="overview-subview-tabs"
+        className="segmented-bar"
+        role="tablist"
+        aria-label="Overview view selector"
+      >
+        <button
+          id="btn-overview-cashflow"
+          type="button"
+          role="tab"
+          aria-selected={overviewSubView === 'cashflow'}
+          className={`segmented-btn${overviewSubView === 'cashflow' ? ' is-active' : ''}`}
+          onClick={() => setOverviewSubView('cashflow')}
+        >
+          Cashflow
+        </button>
+        <button
+          id="btn-overview-goals"
+          type="button"
+          role="tab"
+          aria-selected={overviewSubView === 'goals'}
+          className={`segmented-btn${overviewSubView === 'goals' ? ' is-active' : ''}`}
+          onClick={() => setOverviewSubView('goals')}
+        >
+          Goals &amp; Debt
+        </button>
+      </div>
+
+      {overviewSubView === 'goals' ? (
+        <GoalsDebtPanel />
+      ) : (
+      orderedCards.map((cardId) => {
         if (cardId === 'overview-sankey') {
           return <CashflowSankeyCard key={cardId} monthlySummary={monthlySummary} />;
+        }
+
+        if (cardId === 'overview-pace') {
+          return (
+            <SpendingPaceCard
+              key={cardId}
+              yearMonth={activeMonth}
+              transactions={data.transactions}
+              accounts={data.accounts}
+              monthlyBudgetLimitSgd={monthlyExpenseCapSgd}
+            />
+          );
         }
 
         if (cardId === 'overview-summary') {
@@ -674,60 +753,145 @@ export function OverviewTab({
           return (
             <section
               key={cardId}
+              id="card-overview-allocation"
               className="card allocation-card"
-              aria-label="50 30 20 Allocation"
+              aria-label={budgetMode === 'flex' ? 'Flex Mode Allocation' : '50 30 20 Allocation'}
             >
-              <div className="cashflow-header">
-                <h2 className="section-heading">50 / 30 / 20 Allocation</h2>
-                <span className="networth-subcaption">Target % of income</span>
+              <div className="cashflow-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <h2 className="section-heading" style={{ marginBottom: 2 }}>
+                    {budgetMode === 'flex' ? 'Flex Mode Allocation' : '50 / 30 / 20 Allocation'}
+                  </h2>
+                  <span className="networth-subcaption">
+                    {budgetMode === 'flex'
+                      ? 'Fixed, non-monthly sinking & flexible spend'
+                      : 'Target % of income'}
+                  </span>
+                </div>
+                <div className="budget-mode-toggle" role="group" aria-label="Budget view mode">
+                  <button
+                    id="btn-budget-mode-503020"
+                    type="button"
+                    className={`budget-mode-btn${budgetMode === '50-30-20' ? ' is-active' : ''}`}
+                    onClick={() => setBudgetMode('50-30-20')}
+                  >
+                    50/30/20
+                  </button>
+                  <button
+                    id="btn-budget-mode-flex"
+                    type="button"
+                    className={`budget-mode-btn${budgetMode === 'flex' ? ' is-active' : ''}`}
+                    onClick={() => setBudgetMode('flex')}
+                  >
+                    Flex
+                  </button>
+                </div>
               </div>
 
-              <div className="allocation-list">
-                {monthlySummary.buckets.map((b) => {
-                  const pctFill = Math.min(
-                    100,
-                    Math.max(
-                      0,
-                      b.budgetedSgd > 0
-                        ? (b.actualSgd / b.budgetedSgd) * 100
-                        : b.actualSgd > 0
-                          ? 100
-                          : 0,
-                    ),
-                  );
-                  return (
-                    <div key={b.bucket} className="allocation-row">
-                      <div className="allocation-row-top">
-                        <div className="allocation-title-wrap">
-                          <span className="allocation-name">
-                            {b.bucket} {b.targetPct}%
-                          </span>
-                          <span className="allocation-income-pct">
-                            {b.actualPctOfIncome.toFixed(1)}% of income
-                          </span>
+              {budgetMode === 'flex' ? (
+                <div className="allocation-list">
+                  {(
+                    [
+                      { key: 'fixed', label: 'Fixed Bills' },
+                      { key: 'non_monthly', label: 'Non-Monthly / Sinking' },
+                      { key: 'flexible', label: 'Flexible Spend' },
+                      { key: 'savings', label: 'Savings & Investing' },
+                    ] as const
+                  ).map(({ key, label }) => {
+                    const g = flexSummary.groups[key];
+                    const fillClass =
+                      g.budgetedSgd > 0 && g.actualSgd > g.budgetedSgd
+                        ? 'over'
+                        : g.pctUsed >= 85
+                          ? 'warn'
+                          : 'ok';
+                    return (
+                      <div key={key} className="allocation-row">
+                        <div className="allocation-row-top">
+                          <div className="allocation-title-wrap">
+                            <span className="allocation-name">{label}</span>
+                            <span className="allocation-income-pct">
+                              {g.categories.length} {g.categories.length === 1 ? 'category' : 'categories'}
+                            </span>
+                          </div>
+                          <div className="allocation-amounts">
+                            <strong className="tabular-num stealth-value">
+                              {formatCurrency(g.actualSgd)}
+                            </strong>
+                            {' / '}
+                            <span className="tabular-num stealth-value">
+                              {formatCurrency(g.budgetedSgd)}
+                            </span>
+                          </div>
                         </div>
-
-                        <div className="allocation-amounts">
-                          <strong className="tabular-num stealth-value">
-                            {formatCurrency(b.actualSgd)}
-                          </strong>
-                          {' / '}
-                          <span className="tabular-num stealth-value">
-                            {formatCurrency(b.budgetedSgd)}
-                          </span>
+                        <div className="progress-track" aria-hidden="true">
+                          <div
+                            className={getProgressFillClass(fillClass)}
+                            style={{ width: `${g.pctUsed}%` }}
+                          />
                         </div>
                       </div>
+                    );
+                  })}
+                  <div className="cashflow-footer" style={{ paddingTop: 4 }}>
+                    <span>Flexible Remaining</span>
+                    <strong
+                      className={`tabular-num stealth-value ${
+                        flexSummary.safeFlexibleRemainingSgd < 0 ? 'text-neg' : 'text-pos'
+                      }`}
+                    >
+                      {formatCurrency(flexSummary.safeFlexibleRemainingSgd)}
+                    </strong>
+                  </div>
+                </div>
+              ) : (
+                <div className="allocation-list">
+                  {monthlySummary.buckets.map((b) => {
+                    const pctFill = Math.min(
+                      100,
+                      Math.max(
+                        0,
+                        b.budgetedSgd > 0
+                          ? (b.actualSgd / b.budgetedSgd) * 100
+                          : b.actualSgd > 0
+                            ? 100
+                            : 0,
+                      ),
+                    );
+                    return (
+                      <div key={b.bucket} className="allocation-row">
+                        <div className="allocation-row-top">
+                          <div className="allocation-title-wrap">
+                            <span className="allocation-name">
+                              {b.bucket} {b.targetPct}%
+                            </span>
+                            <span className="allocation-income-pct">
+                              {b.actualPctOfIncome.toFixed(1)}% of income
+                            </span>
+                          </div>
 
-                      <div className="progress-track" aria-hidden="true">
-                        <div
-                          className={getProgressFillClass(b.status)}
-                          style={{ width: `${pctFill}%` }}
-                        />
+                          <div className="allocation-amounts">
+                            <strong className="tabular-num stealth-value">
+                              {formatCurrency(b.actualSgd)}
+                            </strong>
+                            {' / '}
+                            <span className="tabular-num stealth-value">
+                              {formatCurrency(b.budgetedSgd)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="progress-track" aria-hidden="true">
+                          <div
+                            className={getProgressFillClass(b.status)}
+                            style={{ width: `${pctFill}%` }}
+                          />
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           );
         }
@@ -802,8 +966,18 @@ export function OverviewTab({
                           <div className="category-group-label">{bucketName}</div>
                           {items.map((cat) => {
                             const displayName = unsanitizeDisplay(cat.category);
-                            const pctFill = Math.min(100, Math.max(0, cat.pctUsed));
-                            const isOver = cat.remainingSgd < 0;
+                            const rollInfo = rolloverBalances[cat.id];
+                            const effectiveLimit = rollInfo
+                              ? rollInfo.effectiveLimitSgd
+                              : cat.monthlyLimitSgd;
+                            const effectiveRemaining = rollInfo
+                              ? rollInfo.remainingWithRolloverSgd
+                              : cat.remainingSgd;
+                            const pctFill =
+                              effectiveLimit > 0
+                                ? Math.min(100, Math.max(0, (cat.spentSgd / effectiveLimit) * 100))
+                                : Math.min(100, Math.max(0, cat.pctUsed));
+                            const isOver = effectiveRemaining < 0;
 
                             return (
                               <button
@@ -822,6 +996,16 @@ export function OverviewTab({
                                     <span className={getBucketBadgeClass(cat.bucket)}>
                                       {cat.bucket}
                                     </span>
+                                    {rollInfo ? (
+                                      <span
+                                        id={`rollover-pill-${cat.id}`}
+                                        className="pill pill-neutral"
+                                      >
+                                        {rollInfo.carryInSgd > 0
+                                          ? `+${formatCurrency(rollInfo.carryInSgd)} carry`
+                                          : 'Rollover'}
+                                      </span>
+                                    ) : null}
                                   </div>
 
                                   <div className="category-row-nums">
@@ -832,7 +1016,7 @@ export function OverviewTab({
                                       <span className="category-row-limit">
                                         {' / '}
                                         <span className="tabular-num stealth-value">
-                                          {formatCurrency(cat.monthlyLimitSgd)}
+                                          {formatCurrency(effectiveLimit)}
                                         </span>
                                       </span>
                                     </span>
@@ -842,7 +1026,7 @@ export function OverviewTab({
                                       }`}
                                     >
                                       <span className="tabular-num stealth-value">
-                                        {formatCurrency(Math.abs(cat.remainingSgd))}
+                                        {formatCurrency(Math.abs(effectiveRemaining))}
                                       </span>{' '}
                                       {isOver ? 'over' : 'left'}
                                     </span>
@@ -851,7 +1035,7 @@ export function OverviewTab({
 
                                 <div className="progress-track" aria-hidden="true">
                                   <div
-                                    className={getProgressFillClass(cat.status)}
+                                    className={getProgressFillClass(isOver ? 'over' : cat.status)}
                                     style={{ width: `${pctFill}%` }}
                                   />
                                 </div>
@@ -869,7 +1053,8 @@ export function OverviewTab({
         }
 
         return null;
-      })}
+      })
+      )}
 
       {!onManageAccounts ? (
         <AccountsModal

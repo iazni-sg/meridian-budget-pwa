@@ -7,6 +7,9 @@ import type {
   BudgetBucket,
   BudgetCategory,
   CurrencyCode,
+  FlexGroup,
+  GoalItem,
+  GoalKind,
   Holding,
   ImportLogEntry,
   InvestmentAction,
@@ -45,7 +48,7 @@ export type OptionalV2TabName = (typeof OPTIONAL_V2_TABS)[number];
 export const ALL_WORKBOOK_TABS = [...REQUIRED_TABS, ...OPTIONAL_V2_TABS] as const;
 export type WorkbookTabName = (typeof ALL_WORKBOOK_TABS)[number];
 
-export const OPTIONAL_V3_TABS = ['Settings', 'NetWorth_Log', 'Price_History'] as const;
+export const OPTIONAL_V3_TABS = ['Settings', 'NetWorth_Log', 'Price_History', 'Goals'] as const;
 export type OptionalV3TabName = (typeof OPTIONAL_V3_TABS)[number];
 
 export const ALL_WORKBOOK_V3_TABS = [
@@ -73,18 +76,33 @@ export const V3_TAB_HEADERS: Record<OptionalV3TabName, string[]> = {
     'ManualLog_JSON',
     'LastUpdated',
   ],
+  Goals: [
+    'ID',
+    'Name',
+    'Kind',
+    'Target_SGD',
+    'Current_SGD',
+    'MonthlyContribution_SGD',
+    'TargetDate',
+    'APR_Pct',
+    'MinPayment_SGD',
+    'LinkedCategory',
+    'Note',
+  ],
 };
 
 export const V3_TAB_FULL_RANGES: Record<OptionalV3TabName, string> = {
   Settings: 'A1:C',
   NetWorth_Log: 'A1:F',
   Price_History: 'A1:G',
+  Goals: 'A1:K',
 };
 
 export const V3_INPUT_COLUMN_RANGES: Record<OptionalV3TabName, string> = {
   Settings: 'A2:C',
   NetWorth_Log: 'A2:F',
   Price_History: 'A2:G',
+  Goals: 'A2:K',
 };
 
 export const EDITABLE_TABS = [
@@ -127,6 +145,8 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
     'MonthlyLimit_SGD',
     'SpentThisMonth_SGD',
     'Remaining_SGD',
+    'Rollover',
+    'FlexGroup',
   ],
   Recurring: [
     'ID',
@@ -215,7 +235,7 @@ export const V2_INPUT_COLUMN_RANGES: Record<EditableV2TabName, string> = {
 
 export const TAB_FULL_RANGES: Record<WorkbookTabName, string> = {
   Transactions: 'A1:M',
-  Budgets: 'A1:F',
+  Budgets: 'A1:H',
   Recurring: 'A1:I',
   Investment_Txns: 'A1:I',
   Holdings: 'A1:Q',
@@ -489,12 +509,25 @@ export function parseWorkbookRawTabs(
       continue;
     }
 
-    budgets.push({
+    const rolloverCell = getCell(row, 6);
+    const flexCell = getCell(row, 7).toLowerCase();
+    const flexGroup: FlexGroup | undefined =
+      flexCell === 'fixed' || flexCell === 'non_monthly' || flexCell === 'flexible'
+        ? flexCell
+        : undefined;
+    const budget: BudgetCategory = {
       id,
       category,
       bucket,
       monthlyLimitSgd,
-    });
+    };
+    if (rolloverCell && parseBooleanCell(rolloverCell, false)) {
+      budget.rollover = true;
+    }
+    if (flexGroup) {
+      budget.flexGroup = flexGroup;
+    }
+    budgets.push(budget);
   }
 
   // 3. Recurring
@@ -878,6 +911,9 @@ export function parseWorkbookRawTabs(
     }
   }
 
+  // 12. Optional Schema v3 Goals tab
+  const goals = parseGoalsTab(rawTabs.Goals ?? []);
+
   return {
     transactions,
     budgets,
@@ -890,7 +926,95 @@ export function parseWorkbookRawTabs(
     ...(settings ? { settings } : {}),
     ...(netWorthLog ? { netWorthLog } : {}),
     ...(priceHistory ? { priceHistory } : {}),
+    ...(goals.length > 0 ? { goals } : {}),
   };
+}
+
+export function parseGoalsTab(rows: string[][]): GoalItem[] {
+  const goals: GoalItem[] = [];
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || isBlankRow(row)) continue;
+    const id = getCell(row, 0);
+    const name = unsanitizeDisplay(getCell(row, 1));
+    const rawKind = getCell(row, 2).toLowerCase();
+    const kind: GoalKind =
+      rawKind === 'sinking' || rawKind === 'debt' ? rawKind : 'savings';
+    const targetSgd = parseNumberCell(getCell(row, 3));
+    const currentSgd = parseNumberCell(getCell(row, 4));
+    const monthlyContributionSgd = parseNumberCell(getCell(row, 5));
+    const targetDate = getCell(row, 6);
+    const aprRaw = parseNumberCell(getCell(row, 7));
+    const minPayRaw = parseNumberCell(getCell(row, 8));
+    const linkedCategory = unsanitizeDisplay(getCell(row, 9));
+    const note = unsanitizeDisplay(getCell(row, 10));
+
+    if (
+      !id ||
+      isFormulaErrorCell(id) ||
+      !name ||
+      isFormulaErrorCell(name) ||
+      !Number.isFinite(targetSgd) ||
+      targetSgd < 0 ||
+      !Number.isFinite(currentSgd) ||
+      currentSgd < 0
+    ) {
+      continue;
+    }
+
+    const goal: GoalItem = {
+      id,
+      name,
+      kind,
+      targetSgd,
+      currentSgd,
+      monthlyContributionSgd:
+        Number.isFinite(monthlyContributionSgd) && monthlyContributionSgd >= 0
+          ? monthlyContributionSgd
+          : 0,
+    };
+    if (targetDate && validateISODate(targetDate)) {
+      goal.targetDate = targetDate;
+    }
+    if (Number.isFinite(aprRaw) && aprRaw >= 0) {
+      goal.aprPct = aprRaw;
+    }
+    if (Number.isFinite(minPayRaw) && minPayRaw >= 0) {
+      goal.minPaymentSgd = minPayRaw;
+    }
+    if (linkedCategory && !isFormulaErrorCell(linkedCategory)) {
+      goal.linkedCategory = linkedCategory;
+    }
+    if (note && !isFormulaErrorCell(note)) {
+      goal.note = note;
+    }
+    goals.push(goal);
+  }
+  return goals;
+}
+
+export function serializeGoalRows(
+  goals: ReadonlyArray<GoalItem>,
+): (string | number)[][] {
+  return goals.map((g) => [
+    sanitizeForSheetCell(g.id),
+    sanitizeForSheetCell(g.name),
+    g.kind,
+    g.targetSgd,
+    g.currentSgd,
+    g.monthlyContributionSgd,
+    g.targetDate ?? '',
+    g.aprPct ?? '',
+    g.minPaymentSgd ?? '',
+    sanitizeForSheetCell(g.linkedCategory ?? ''),
+    sanitizeForSheetCell(g.note ?? ''),
+  ]);
+}
+
+export function serializeBudgetOptionalCols(
+  budgets: ReadonlyArray<BudgetCategory>,
+): (string | boolean)[][] {
+  return budgets.map((b) => [Boolean(b.rollover), b.flexGroup ?? '']);
 }
 
 export function serializeSettingsRows(

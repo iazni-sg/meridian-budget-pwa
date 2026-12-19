@@ -35,6 +35,12 @@ function CategoryModalBody({
   const [limitInput, setLimitInput] = useState(() =>
     initialCategory ? String(initialCategory.monthlyLimitSgd) : '',
   );
+  const [rollover, setRollover] = useState<boolean>(() =>
+    Boolean(initialCategory?.rollover),
+  );
+  const [flexGroup, setFlexGroup] = useState<
+    '' | 'fixed' | 'non_monthly' | 'flexible'
+  >(() => initialCategory?.flexGroup ?? '');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -72,11 +78,17 @@ function CategoryModalBody({
       return;
     }
 
+    const optionalFields = {
+      rollover: rollover || undefined,
+      flexGroup: flexGroup || undefined,
+    };
+
     if (initialCategory) {
       updateCategory(initialCategory.id, {
         category: cleanName,
         bucket,
         monthlyLimitSgd: Number(parsedLimit.toFixed(2)),
+        ...optionalFields,
       });
       pushToast('success', `Updated category "${cleanName}".`);
     } else {
@@ -84,6 +96,7 @@ function CategoryModalBody({
         category: cleanName,
         bucket,
         monthlyLimitSgd: Number(parsedLimit.toFixed(2)),
+        ...optionalFields,
       });
       pushToast('success', `Added category "${cleanName}".`);
     }
@@ -185,6 +198,44 @@ function CategoryModalBody({
                 aria-label="Monthly budget limit in SGD"
               />
             </div>
+          </div>
+
+          <div className="form-row-2">
+            <div className="field-group">
+              <label htmlFor="select-cat-flex-group" className="field-label">
+                Flex Mode Group
+              </label>
+              <select
+                id="select-cat-flex-group"
+                className="field-select"
+                value={flexGroup}
+                onChange={(e) =>
+                  setFlexGroup(
+                    e.target.value as '' | 'fixed' | 'non_monthly' | 'flexible',
+                  )
+                }
+                aria-label="Flex mode group"
+              >
+                <option value="">Auto-detect</option>
+                <option value="fixed">Fixed</option>
+                <option value="non_monthly">Non-Monthly (Sinking)</option>
+                <option value="flexible">Flexible</option>
+              </select>
+            </div>
+
+            <label
+              className="ibkr-checkbox-row"
+              htmlFor="chk-category-rollover"
+              style={{ alignSelf: 'end', paddingBottom: 10 }}
+            >
+              <input
+                id="chk-category-rollover"
+                type="checkbox"
+                checked={rollover}
+                onChange={(e) => setRollover(e.target.checked)}
+              />
+              <span>Rollover unused cap</span>
+            </label>
           </div>
 
           <div

@@ -16,6 +16,22 @@ export type ThemeMode = 'auto' | 'dark' | 'light';
 export type DensityMode = 'standard' | 'compact';
 export type BudgetMode = '50-30-20' | 'flex';
 export type UiPreset = 'full' | 'simple';
+export type GoalKind = 'savings' | 'sinking' | 'debt';
+export type FlexGroup = 'fixed' | 'non_monthly' | 'flexible';
+
+export interface GoalItem {
+  id: string;
+  name: string;
+  kind: GoalKind;
+  targetSgd: number;
+  currentSgd: number;
+  monthlyContributionSgd: number;
+  targetDate?: string; // YYYY-MM-DD
+  aprPct?: number; // annual % for debt
+  minPaymentSgd?: number; // minimum monthly payment for debt
+  linkedCategory?: string;
+  note?: string;
+}
 
 export interface UserLayoutConfig {
   tabOrder: NavTab[];
@@ -47,6 +63,8 @@ export interface BudgetCategory {
   category: string;
   bucket: BudgetBucket;
   monthlyLimitSgd: number;
+  rollover?: boolean;
+  flexGroup?: FlexGroup;
 }
 
 export interface RecurringItem {
@@ -173,6 +191,7 @@ export interface AppDataState {
   settings?: Record<string, string>;
   netWorthLog?: NetWorthSnapshotEntry[];
   priceHistory?: PriceHistoryMap;
+  goals?: GoalItem[];
 }
 
 export interface SheetRecord {

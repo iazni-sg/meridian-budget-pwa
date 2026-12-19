@@ -30,6 +30,7 @@ var MERIDIAN_KNOWN_TABS = [
   'Settings',
   'NetWorth_Log',
   'Price_History',
+  'Goals',
 ];
 
 function constantTimeEquals_(a, b) {

@@ -15,6 +15,8 @@ import {
   OPTIONAL_V2_TABS,
   parseWorkbookRawTabs,
   serializeAppDataToTabRows,
+  serializeBudgetOptionalCols,
+  serializeGoalRows,
   serializeNetWorthLogRows,
   serializeSettingsRows,
   TAB_FULL_RANGES,
@@ -170,6 +172,11 @@ function buildFullWorkbookValueUpdates(
       range: 'Budgets!A2',
       majorDimension: 'ROWS',
       values: data.budgets.map((b, idx) => buildBudgetFormulaRow(idx + 2, b)),
+    });
+    updates.push({
+      range: 'Budgets!G2',
+      majorDimension: 'ROWS',
+      values: serializeBudgetOptionalCols(data.budgets),
     });
   }
 
@@ -330,6 +337,13 @@ export async function createFreshSpreadsheet(
       majorDimension: 'ROWS',
       values: [[...V3_TAB_HEADERS.Settings], ...serializeSettingsRows(data.settings)],
     });
+    if (data.goals && data.goals.length > 0) {
+      updates.push({
+        range: 'Goals!A1',
+        majorDimension: 'ROWS',
+        values: [[...V3_TAB_HEADERS.Goals], ...serializeGoalRows(data.goals)],
+      });
+    }
   }
 
   await sheetsFetch(
@@ -550,9 +564,72 @@ export async function syncOptionalPriceHistoryTab(
 }
 
 /**
+ * Lazily ensures the optional Schema v3 Goals tab exists and syncs savings, sinking fund,
+ * and debt payoff goal rows without altering existing v1/v2 tabs.
+ */
+export async function syncOptionalGoalsTab(
+  spreadsheetId: string,
+  token: string,
+  goals: NonNullable<AppDataState['goals']>,
+): Promise<void> {
+  const id = resolveSpreadsheetId(spreadsheetId);
+  const base = `${SHEETS_API_BASE}/${encodeURIComponent(id)}`;
+
+  const meta = await sheetsFetch<SpreadsheetMetadataResponse>(
+    `${base}?fields=sheets.properties(sheetId,title)`,
+    token,
+    { method: 'GET' },
+  );
+  const existingTitles = new Set(
+    (meta.sheets ?? []).map((s) => s.properties?.title ?? '').filter(Boolean),
+  );
+
+  if (!existingTitles.has('Goals')) {
+    if (goals.length === 0) return;
+    await sheetsFetch(`${base}:batchUpdate`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            addSheet: {
+              properties: {
+                title: 'Goals',
+                gridProperties: { frozenRowCount: 1 },
+              },
+            },
+          },
+        ],
+      }),
+    });
+  }
+
+  await sheetsFetch(`${base}/values:batchClear`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      ranges: [`Goals!${V3_INPUT_COLUMN_RANGES.Goals}`],
+    }),
+  });
+
+  await sheetsFetch(`${base}/values:batchUpdate`, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      valueInputOption: 'USER_ENTERED',
+      data: [
+        {
+          range: 'Goals!A1',
+          majorDimension: 'ROWS',
+          values: [[...V3_TAB_HEADERS.Goals], ...serializeGoalRows(goals)],
+        },
+      ],
+    }),
+  });
+}
+
+/**
  * Non-destructively upgrades an existing Schema v1 workbook to Schema v2/v3:
  * adds missing Merchant_Rules / Import_Log tabs, extends Transactions!A1:M1 header,
- * and upgrades Budgets SUMIFS formulas to guard blank rows and exclude Transfer & Excluded entries.
+ * Budgets!A1:H1 header, Recurring!A1:I1 header, and upgrades Budgets SUMIFS formulas
+ * to guard blank rows and exclude Transfer & Excluded entries.
  */
 export async function ensureSchemaV2(
   spreadsheetId: string,
@@ -601,6 +678,11 @@ export async function ensureSchemaV2(
   if (existingTitles.has('Recurring')) {
     checkParams.append('ranges', 'Recurring!A1:I1');
   }
+  const budgetHeaderRangeIdx =
+    recRangeIdx + (existingTitles.has('Recurring') ? 1 : 0);
+  if (existingTitles.has('Budgets')) {
+    checkParams.append('ranges', 'Budgets!A1:H1');
+  }
 
   const checkResp = await sheetsFetch<BatchGetResponse>(
     `${base}/values:batchGet?${checkParams.toString()}`,
@@ -626,6 +708,14 @@ export async function ensureSchemaV2(
     recHeaderRow.length > 0 &&
     recHeaderRow.length < TAB_HEADERS.Recurring.length;
 
+  const budgetHeaderRow = existingTitles.has('Budgets')
+    ? checkResp.valueRanges?.[budgetHeaderRangeIdx]?.values?.[0] ?? []
+    : [];
+  const needsBudgetHeader =
+    existingTitles.has('Budgets') &&
+    budgetHeaderRow.length > 0 &&
+    budgetHeaderRow.length < TAB_HEADERS.Budgets.length;
+
   const headerAndFormulaUpdates: Array<{
     range: string;
     majorDimension: 'ROWS';
@@ -637,6 +727,14 @@ export async function ensureSchemaV2(
       range: 'Transactions!A1',
       majorDimension: 'ROWS',
       values: [[...TAB_HEADERS.Transactions]],
+    });
+  }
+
+  if (needsBudgetHeader) {
+    headerAndFormulaUpdates.push({
+      range: 'Budgets!A1',
+      majorDimension: 'ROWS',
+      values: [[...TAB_HEADERS.Budgets]],
     });
   }
 
@@ -693,10 +791,11 @@ export async function syncAllInputTabs(
 
   await ensureSchemaV2(id, token, data.budgets);
 
-  // Clear input column ranges plus trailing unused Budgets!E:F formula rows
+  // Clear input column ranges plus trailing unused Budgets!E:F formula rows and optional G:H cols
   const clearRanges: string[] = [
     ...EDITABLE_V2_TABS.map((tab) => `${tab}!${V2_INPUT_COLUMN_RANGES[tab]}`),
     `Budgets!E${2 + data.budgets.length}:F`,
+    'Budgets!G2:H',
   ];
 
   await sheetsFetch(`${base}/values:batchClear`, token, {
@@ -730,6 +829,11 @@ export async function syncAllInputTabs(
         const row = buildBudgetFormulaRow(idx + 2, b);
         return [row[4], row[5]];
       }),
+    });
+    updates.push({
+      range: `Budgets!G2:H${1 + data.budgets.length}`,
+      majorDimension: 'ROWS',
+      values: serializeBudgetOptionalCols(data.budgets),
     });
   }
 

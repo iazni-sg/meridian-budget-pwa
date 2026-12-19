@@ -826,7 +826,7 @@ def main() -> int:
         page.set_viewport_size({"width": 390, "height": 844})
         page.locator("#nav-overview").click()
         spent_before = parse_sgd(
-            page.locator(".cashflow-cell", has_text="Spent")
+            page.locator(".cashflow-card .cashflow-cell", has_text="Spent")
             .locator(".cashflow-cell-value")
             .inner_text()
         )
@@ -960,7 +960,7 @@ def main() -> int:
 
         page.locator("#nav-overview").click()
         spent_after = parse_sgd(
-            page.locator(".cashflow-cell", has_text="Spent")
+            page.locator(".cashflow-card .cashflow-cell", has_text="Spent")
             .locator(".cashflow-cell-value")
             .inner_text()
         )
@@ -1414,13 +1414,73 @@ def main() -> int:
             )
         print(f"   ({event_count} VEVENT(s) exported)")
 
+        # Scenario 17: Track F2 Goals, Emergency Runway, Sinking-Fund Drawdown & Debt Simulator
+        print("17/18 Verifying Overview Goals & Debt sub-view, drawdown Excluded txn & Snowball/Avalanche...")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#nav-overview").click()
+        page.locator("#btn-overview-goals").click()
+        page.locator("#card-emergency-runway").wait_for(state="visible")
+        page.locator("#card-savings-goals").wait_for(state="visible")
+        page.locator("#card-debt-simulator").wait_for(state="visible")
+        assert_no_overflow(page, "Goals & Debt 390px")
+
+        # Add a goal and verify it appears
+        page.locator("#btn-add-goal").click()
+        page.locator("#input-goal-name").fill("QA Camera Fund")
+        page.locator("#input-goal-target").fill("1500")
+        page.locator("#input-goal-monthly").fill("250")
+        page.locator("#btn-save-new-goal").click()
+        page.locator("#card-savings-goals").get_by_text("QA Camera Fund").wait_for(state="visible")
+
+        # Trigger sinking-fund drawdown on starter Japan Autumn Trip goal
+        page.locator("#btn-goal-drawdown-goal-japan").click()
+        page.locator(".toast-text", has_text="Excluded sinking-fund drawdown").first.wait_for(state="visible")
+
+        # Toggle Debt Snowball vs Avalanche + adjust extra payment
+        page.locator("#input-debt-extra").fill("400")
+        page.locator("#btn-debt-snowball").click()
+        assert "is-active" in (page.locator("#btn-debt-snowball").get_attribute("class") or "")
+        page.locator("#btn-debt-avalanche").click()
+        assert "is-active" in (page.locator("#btn-debt-avalanche").get_attribute("class") or "")
+
+        # Scenario 18: Track F3 Flex Mode Toggle, Rollover Pills, Spending Pace SVG & Age of Money
+        print("18/18 Verifying Flex Mode, Rollover pills, Spending Pace SVG, Age of Money & Simple preset...")
+        page.locator("#btn-overview-cashflow").click()
+        page.locator("#btn-budget-mode-flex").click()
+        page.locator("#card-overview-allocation").get_by_text("Flex Mode Allocation").wait_for(state="visible")
+        page.locator("#card-overview-allocation").get_by_text("Flexible Remaining").wait_for(state="visible")
+        page.locator("#btn-budget-mode-503020").click()
+        page.locator("#card-overview-allocation").get_by_text("50 / 30 / 20 Allocation").wait_for(state="visible")
+
+        # Rollover badge on Holiday Trips & Spending Pace finite SVG
+        page.locator("#rollover-pill-bgt-holiday").wait_for(state="visible")
+        page.locator("#card-overview-pace").scroll_into_view_if_needed()
+        page.locator("#card-overview-pace").wait_for(state="visible")
+        page.locator("#age-of-money-pill").wait_for(state="visible")
+        pace_svg_html = page.locator("#spending-pace-svg").inner_html()
+        assert "NaN" not in pace_svg_html and "Infinity" not in pace_svg_html, (
+            f"Invalid SVG geometry in #spending-pace-svg: {pace_svg_html[:160]}"
+        )
+        assert_no_overflow(page, "Spending Pace 390px")
+
+        # Simple preset hides both Sankey and Spending Pace cards
+        page.locator("#btn-ui-switcher").click()
+        page.locator("#btn-switcher-preset-simple").click()
+        page.locator("#btn-close-ui-switcher").click()
+        assert page.locator("#card-overview-sankey").count() == 0, "Simple preset must hide Sankey"
+        assert page.locator("#card-overview-pace").count() == 0, "Simple preset must hide Spending Pace"
+        page.locator("#btn-ui-switcher").click()
+        page.locator("#btn-switcher-preset-full").click()
+        page.locator("#btn-close-ui-switcher").click()
+        page.locator("#card-overview-pace").wait_for(state="visible")
+
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 
         browser.close()
 
     print(
-        "ALL 16 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)"
+        "ALL 18 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)"
     )
     return 0
 

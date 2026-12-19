@@ -20,6 +20,8 @@ import {
   OPTIONAL_V2_TABS,
   parseWorkbookRawTabs,
   serializeAppDataToTabRows,
+  serializeBudgetOptionalCols,
+  serializeGoalRows,
   serializeNetWorthLogRows,
   serializeSettingsRows,
   TAB_HEADERS,
@@ -219,8 +221,14 @@ export async function syncWorkbookViaBridge(
       tab,
       startRow: 2,
       startCol: 1,
-      numCols: TAB_HEADERS[tab].length,
+      numCols: tab === 'Budgets' ? 4 : TAB_HEADERS[tab].length,
     })),
+    {
+      tab: 'Budgets',
+      startRow: 2,
+      startCol: 7,
+      numCols: 2,
+    },
     {
       tab: 'Budgets',
       startRow: 2 + data.budgets.length,
@@ -235,6 +243,12 @@ export async function syncWorkbookViaBridge(
       startRow: 1,
       startCol: 1,
       values: [[...TAB_HEADERS.Transactions]],
+    },
+    {
+      tab: 'Budgets',
+      startRow: 1,
+      startCol: 1,
+      values: [[...TAB_HEADERS.Budgets]],
     },
     {
       tab: 'Recurring',
@@ -265,6 +279,12 @@ export async function syncWorkbookViaBridge(
         const row = buildBudgetFormulaRow(idx + 2, b);
         return [row[4], row[5]];
       }),
+    });
+    updates.push({
+      tab: 'Budgets',
+      startRow: 2,
+      startCol: 7,
+      values: serializeBudgetOptionalCols(data.budgets),
     });
   }
 
@@ -308,6 +328,28 @@ export async function syncWorkbookViaBridge(
         startRow: 1,
         startCol: 1,
         values: [[...V3_TAB_HEADERS.NetWorth_Log], ...nwRows],
+      });
+    }
+  }
+
+  if (data.goals && data.goals.length > 0) {
+    const goalRows = serializeGoalRows(data.goals);
+    if (goalRows.length > 0) {
+      ensureTabs.push({
+        name: 'Goals',
+        headers: [...V3_TAB_HEADERS.Goals],
+      });
+      clearRanges.push({
+        tab: 'Goals',
+        startRow: 2,
+        startCol: 1,
+        numCols: V3_TAB_HEADERS.Goals.length,
+      });
+      updates.push({
+        tab: 'Goals',
+        startRow: 1,
+        startCol: 1,
+        values: [[...V3_TAB_HEADERS.Goals], ...goalRows],
       });
     }
   }
@@ -449,6 +491,12 @@ export async function repairWorkbookViaBridge(
         return [row[4], row[5]];
       }),
     });
+    updates.push({
+      tab: 'Budgets',
+      startRow: 2,
+      startCol: 7,
+      values: serializeBudgetOptionalCols(cleanData.budgets),
+    });
   }
   updates.push({
     tab: 'Holdings',
@@ -528,6 +576,12 @@ export async function initializeWorkbookViaBridge(
         return [row[4], row[5]];
       }),
     });
+    updates.push({
+      tab: 'Budgets',
+      startRow: 2,
+      startCol: 7,
+      values: serializeBudgetOptionalCols(cleanData.budgets),
+    });
   }
   updates.push({
     tab: 'Holdings',
@@ -576,6 +630,28 @@ export async function initializeWorkbookViaBridge(
         startRow: 1,
         startCol: 1,
         values: [[...V3_TAB_HEADERS.NetWorth_Log], ...nwRows],
+      });
+    }
+  }
+
+  if (cleanData.goals && cleanData.goals.length > 0) {
+    const goalRows = serializeGoalRows(cleanData.goals);
+    if (goalRows.length > 0) {
+      ensureTabs.push({
+        name: 'Goals',
+        headers: [...V3_TAB_HEADERS.Goals],
+      });
+      clearRanges.push({
+        tab: 'Goals',
+        startRow: 1,
+        startCol: 1,
+        numCols: 26,
+      });
+      updates.push({
+        tab: 'Goals',
+        startRow: 1,
+        startCol: 1,
+        values: [[...V3_TAB_HEADERS.Goals], ...goalRows],
       });
     }
   }

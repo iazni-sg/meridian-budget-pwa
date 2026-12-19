@@ -41,6 +41,7 @@ export const TAB_CARD_DEFINITIONS: Record<
     // content scrolled past it, so a card inserted earlier pushes
     // #overview-safe-to-spend up under the bar at <=480px.
     { id: 'overview-sankey', label: 'Cashflow Sankey' },
+    { id: 'overview-pace', label: 'Spending Pace & Age of Money' },
   ],
   activity: [
     { id: 'activity-filters', label: 'Search & Filters' },

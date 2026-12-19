@@ -35,12 +35,18 @@ describe('layoutConfig new card registration', () => {
     ]);
   });
 
-  it('keeps overview-sankey last so the sticky mobile bar cannot cover Safe-to-Spend', () => {
+  it('keeps overview-sankey and overview-pace after overview-categories so the sticky mobile bar cannot cover Safe-to-Spend', () => {
     const cfg = createDefaultLayoutConfig();
 
-    expect(cfg.cardOrder.overview[cfg.cardOrder.overview.length - 1]).toBe(
+    expect(cfg.cardOrder.overview.slice(0, 3)).toEqual([
+      'overview-summary',
+      'overview-allocation',
+      'overview-categories',
+    ]);
+    expect(cfg.cardOrder.overview.slice(3)).toEqual([
       'overview-sankey',
-    );
+      'overview-pace',
+    ]);
   });
 
   it('never allows hiding every card on a tab', () => {

@@ -74,6 +74,8 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
             b.monthlyLimitSgd,
             Number(spent.toFixed(2)),
             remaining,
+            b.rollover ? 'TRUE' : 'FALSE',
+            b.flexGroup ?? '',
           ];
         }),
       );
@@ -214,6 +216,24 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           '',
           JSON.stringify(series.manualPoints ?? []),
           series.lastUpdated ?? '',
+        ]),
+      );
+
+    case 'Goals':
+      return formatCsvRows(
+        headers,
+        (data.goals ?? []).map((g) => [
+          g.id,
+          g.name,
+          g.kind,
+          g.targetSgd,
+          g.currentSgd,
+          g.monthlyContributionSgd,
+          g.targetDate ?? '',
+          g.aprPct ?? '',
+          g.minPaymentSgd ?? '',
+          g.linkedCategory ?? '',
+          g.note ?? '',
         ]),
       );
   }

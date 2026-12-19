@@ -76,6 +76,7 @@ export function salvageCleanData(rawTabs: Record<string, string[][]>): AppDataSt
     ...(parsed.settings ? { settings: parsed.settings } : {}),
     ...(parsed.netWorthLog ? { netWorthLog: parsed.netWorthLog } : {}),
     ...(parsed.priceHistory ? { priceHistory: parsed.priceHistory } : {}),
+    ...(parsed.goals ? { goals: deduplicateById(parsed.goals) } : {}),
   };
 }
 
@@ -153,6 +154,19 @@ export function diagnoseWorkbook(
           code: 'SCHEMA_UPGRADE_AVAILABLE',
           message:
             'Transactions uses Schema v2 headers (A:L). Optional Subcategory column M will be added cleanly on Sync.',
+          repairable: true,
+        });
+      } else if (
+        tab === 'Budgets' &&
+        headersMatch(rows[0], expectedHeaders.slice(0, 6))
+      ) {
+        pushIssue({
+          tab,
+          row: 1,
+          severity: 'info',
+          code: 'SCHEMA_UPGRADE_AVAILABLE',
+          message:
+            'Budgets uses legacy 6-column headers (A:F). Optional Rollover and FlexGroup columns (G:H) will be added cleanly on Sync.',
           repairable: true,
         });
       } else if (

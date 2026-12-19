@@ -2955,6 +2955,13 @@
   flex-wrap: wrap;
 }
 
+.pace-card,
+.goal-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .pace-svg {
   width: 100%;
   height: auto;

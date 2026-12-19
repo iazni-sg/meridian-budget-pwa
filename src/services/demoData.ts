@@ -16,9 +16,18 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Motorcycle Servicing & Repair',
         bucket: 'Needs',
         monthlyLimitSgd: 200,
+        rollover: true,
+        flexGroup: 'non_monthly',
       },
       { id: 'bgt-hawker', category: 'Hawker & Dining', bucket: 'Wants', monthlyLimitSgd: 420 },
-      { id: 'bgt-holiday', category: 'Holiday Trips', bucket: 'Wants', monthlyLimitSgd: 350 },
+      {
+        id: 'bgt-holiday',
+        category: 'Holiday Trips',
+        bucket: 'Wants',
+        monthlyLimitSgd: 350,
+        rollover: true,
+        flexGroup: 'non_monthly',
+      },
       {
         id: 'bgt-shop',
         category: 'Shopping & Lifestyle',
@@ -620,6 +629,41 @@ export function createStarterSingaporeData(): AppDataState {
         fromLiveFormula: false,
       },
     ]),
+    goals: [
+      {
+        id: 'goal-emergency',
+        name: 'Emergency Fund (6 Months)',
+        kind: 'savings',
+        targetSgd: 18000,
+        currentSgd: 12500,
+        monthlyContributionSgd: 500,
+        targetDate: '2027-11-30',
+        linkedCategory: 'Emergency Fund',
+        note: 'High-yield OCBC 360 cash cushion',
+      },
+      {
+        id: 'goal-japan',
+        name: 'Japan Autumn Trip',
+        kind: 'sinking',
+        targetSgd: 4000,
+        currentSgd: 1800,
+        monthlyContributionSgd: 350,
+        targetDate: '2027-09-30',
+        linkedCategory: 'Holiday Trips',
+        note: 'Flights, rail pass & stays',
+      },
+      {
+        id: 'goal-moto-loan',
+        name: 'Motorcycle Loan',
+        kind: 'debt',
+        targetSgd: 6800,
+        currentSgd: 3200,
+        monthlyContributionSgd: 260,
+        aprPct: 4.5,
+        minPaymentSgd: 260,
+        note: 'Low-rate remaining balance',
+      },
+    ],
   };
 }
 
@@ -634,6 +678,7 @@ export function createBlankTemplateData(): AppDataState {
     merchantRules: createDefaultSingaporeMerchantRules(),
     importLogs: [],
     netWorthLog: [],
+    goals: [],
   };
 }
 

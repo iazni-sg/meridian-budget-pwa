@@ -98,6 +98,7 @@ import {
   ensureSchemaV2,
   fetchWorkbook,
   syncAllInputTabs,
+  syncOptionalGoalsTab,
   syncOptionalNetWorthLogTab,
   syncOptionalPriceHistoryTab,
   syncOptionalSettingsTab,
@@ -154,6 +155,7 @@ import type {
   DriveScanItem,
   DriveStatementFile,
   DriveStatementFolderConfig,
+  GoalItem,
   IbkrImportApplyInput,
   IbkrImportSummary,
   ImportLogEntry,
@@ -370,6 +372,13 @@ export interface FinanceContextValue {
   updateAccount: (id: string, patch: Partial<Omit<AccountItem, 'id'>>) => void;
   deleteAccount: (id: string) => void;
 
+  // Goals & Sinking Funds CRUD (Track F2)
+  addGoal: (input: Omit<GoalItem, 'id'>) => GoalItem;
+  updateGoal: (id: string, patch: Partial<Omit<GoalItem, 'id'>>) => void;
+  deleteGoal: (id: string) => void;
+  contributeToGoal: (id: string, amountSgd: number) => void;
+  spendFromGoal: (id: string, amountSgd: number, note?: string) => void;
+
   // Google Sheets & Sheet Doctor actions
   setAutoSyncOnImport: (enabled: boolean) => void;
   setClientId: (id: string) => boolean;
@@ -474,6 +483,7 @@ function normalizeLoadedAppData(raw: AppDataState): AppDataState {
     ...(raw.settings ? { settings: raw.settings } : {}),
     ...(Array.isArray(raw.netWorthLog) ? { netWorthLog: raw.netWorthLog } : {}),
     ...(raw.priceHistory ? { priceHistory: raw.priceHistory } : {}),
+    ...(Array.isArray(raw.goals) ? { goals: raw.goals } : {}),
   };
 }
 
@@ -2367,6 +2377,100 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [withDailyCheckpoint, markLocalEdit],
   );
 
+  // Goals & Sinking Funds CRUD (Track F2)
+  const addGoal = useCallback(
+    (input: Omit<GoalItem, 'id'>): GoalItem => {
+      const created: GoalItem = {
+        ...input,
+        id: makeId('goal'),
+      };
+      setData((prev) => ({
+        ...prev,
+        goals: [...(prev.goals ?? []), created],
+      }));
+      markLocalEdit();
+      return created;
+    },
+    [markLocalEdit],
+  );
+
+  const updateGoal = useCallback(
+    (id: string, patch: Partial<Omit<GoalItem, 'id'>>) => {
+      setData((prev) => ({
+        ...prev,
+        goals: (prev.goals ?? []).map((g) => (g.id === id ? { ...g, ...patch } : g)),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const deleteGoal = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        goals: (prev.goals ?? []).filter((g) => g.id !== id),
+      }));
+      markLocalEdit();
+    },
+    [markLocalEdit],
+  );
+
+  const contributeToGoal = useCallback(
+    (id: string, amountSgd: number) => {
+      if (!Number.isFinite(amountSgd) || amountSgd <= 0) return;
+      setData((prev) => ({
+        ...prev,
+        goals: (prev.goals ?? []).map((g) =>
+          g.id === id
+            ? {
+                ...g,
+                currentSgd: Number((g.currentSgd + amountSgd).toFixed(2)),
+              }
+            : g,
+        ),
+      }));
+      markLocalEdit();
+      pushToast('success', `Added S$${amountSgd.toFixed(2)} toward goal.`);
+    },
+    [markLocalEdit, pushToast],
+  );
+
+  const spendFromGoal = useCallback(
+    (id: string, amountSgd: number, note?: string) => {
+      if (!Number.isFinite(amountSgd) || amountSgd <= 0) return;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      setData((prev) => {
+        const target = (prev.goals ?? []).find((g) => g.id === id);
+        if (!target) return prev;
+        const draw = Number(Math.min(target.currentSgd, amountSgd).toFixed(2));
+        if (draw <= 0) return prev;
+        const drawdownTxn: Transaction = {
+          id: makeId('txn'),
+          date: todayIso,
+          type: 'Expense',
+          category: target.linkedCategory || target.name,
+          amountSgd: draw,
+          note: note?.trim() || `Sinking fund drawdown: ${target.name}`,
+          entryStatus: 'Excluded',
+          externalRef: `goal-drawdown:${id}`,
+        };
+        return {
+          ...prev,
+          goals: (prev.goals ?? []).map((g) =>
+            g.id === id
+              ? { ...g, currentSgd: Number(Math.max(0, g.currentSgd - draw).toFixed(2)) }
+              : g,
+          ),
+          transactions: [drawdownTxn, ...prev.transactions],
+        };
+      });
+      markLocalEdit();
+      pushToast('info', `Recorded Excluded sinking-fund drawdown (S$${amountSgd.toFixed(2)}).`);
+    },
+    [markLocalEdit, pushToast],
+  );
+
   // Snapshots
   const saveSnapshot = useCallback(
     async (
@@ -3222,6 +3326,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 data.priceHistory,
               );
             }
+            if (data.goals && data.goals.length > 0) {
+              await syncOptionalGoalsTab(
+                activeSheet!.spreadsheetId,
+                token!,
+                data.goals,
+              );
+            }
           } catch {
             // Optional v3 Settings / NetWorth_Log sync should not block core ledger sync
           }
@@ -3353,6 +3464,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               token,
               data.holdingsMeta.map((h) => h.exchangeTicker),
               data.priceHistory,
+            );
+          }
+          if (data.goals && data.goals.length > 0) {
+            await syncOptionalGoalsTab(
+              activeSheet.spreadsheetId,
+              token,
+              data.goals,
             );
           }
         } catch {
@@ -4844,6 +4962,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addAccount,
       updateAccount,
       deleteAccount,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      contributeToGoal,
+      spendFromGoal,
       setAutoSyncOnImport,
       setClientId,
       configureAppsScriptBridge,
@@ -4985,6 +5108,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addAccount,
       updateAccount,
       deleteAccount,
+      addGoal,
+      updateGoal,
+      deleteGoal,
+      contributeToGoal,
+      spendFromGoal,
       setAutoSyncOnImport,
       setClientId,
       configureAppsScriptBridge,
