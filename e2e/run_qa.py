@@ -971,23 +971,26 @@ def main() -> int:
             state="visible"
         )
 
-        # Scenario 13: Seamless Zero-Tap Auto-Unlock Sync via Private Apps Script Bridge (Mocked Network)
-        print("13/13 Verifying Seamless Zero-Tap Auto-Unlock via Encrypted Apps Script Bridge...")
+        # Scenario 13: Blank Sheet1 Auto-Bootstrap & Zero-Tap Auto-Unlock via Encrypted Apps Script Bridge (Mocked Network)
+        print("13/16 Verifying Blank Sheet1 Auto-Bootstrap, Reset & Zero-Tap Auto-Unlock via Bridge...")
         test_bridge_url = "https://script.google.com/macros/s/AKfycbxTestBridgeId1234567890abcdef/exec"
         bridge_actions: list[str] = []
+        repair_payloads: list[dict] = []
 
         def handle_bridge_route(route) -> None:
             raw_body = route.request.post_data or "{}"
             payload = json.loads(raw_body)
             action = str(payload.get("action", ""))
             bridge_actions.append(action)
+            if action == "repairWorkbook":
+                repair_payloads.append(payload)
             if action == "ping":
                 body = {
                     "ok": True,
                     "spreadsheetId": "sheet-bridge-qa",
                     "title": "Bridge QA Workbook",
                     "url": "https://docs.google.com/spreadsheets/d/sheet-bridge-qa/edit",
-                    "tabTitles": ["Transactions", "Budgets", "Recurring"],
+                    "tabTitles": ["Sheet1"],
                     "driveReady": True,
                     "allowedFolderLocked": True,
                 }
@@ -1087,6 +1090,39 @@ def main() -> int:
             "AES-256-GCM Encrypted"
         ).wait_for(state="visible")
 
+        assert "repairWorkbook" in bridge_actions and "fetchWorkbook" in bridge_actions, (
+            f"Expected repairWorkbook bootstrap before fetchWorkbook, got actions={bridge_actions}"
+        )
+        assert bridge_actions.index("repairWorkbook") < bridge_actions.index("fetchWorkbook"), (
+            f"repairWorkbook must run before fetchWorkbook on blank Sheet1, got {bridge_actions}"
+        )
+        assert len(repair_payloads) >= 1, "Missing repairWorkbook payload on blank Sheet1 connect"
+        expected_core_tabs = {
+            "Transactions",
+            "Budgets",
+            "Recurring",
+            "Investment_Txns",
+            "Holdings",
+            "Accounts",
+            "Merchant_Rules",
+            "Import_Log",
+        }
+        ensured_tabs = {t.get("name") for t in repair_payloads[0].get("ensureTabs", [])}
+        assert expected_core_tabs.issubset(ensured_tabs), (
+            f"Bootstrap ensureTabs missing core tabs: {expected_core_tabs - ensured_tabs}"
+        )
+        bootstrap_updates = repair_payloads[0].get("updates", [])
+        assert any(
+            u.get("tab") == "Budgets" and u.get("startCol") == 5
+            for u in bootstrap_updates
+        ), "Bootstrap must write Budgets!E:F formula updates"
+        assert any(
+            u.get("tab") == "Holdings"
+            and u.get("startCol") == 1
+            and len(u.get("values", [])) == 40
+            for u in bootstrap_updates
+        ), "Bootstrap must write 40 Holdings formula rows"
+
         encrypted_bridge_raw = page.evaluate(
             "() => localStorage.getItem('meridian_bridge_vault_v1')"
         )
@@ -1099,6 +1135,7 @@ def main() -> int:
         )
 
         bridge_actions.clear()
+        repair_payloads.clear()
         page.reload(wait_until="networkidle")
         page.locator("#pin-lock-screen").wait_for(state="visible")
         page.locator("#input-pin-unlock").fill("246810")
@@ -1121,6 +1158,27 @@ def main() -> int:
         page.locator("article.vault-card").get_by_text("Bridge QA Workbook").first.wait_for(
             state="visible"
         )
+        reset_btn = page.locator("#btn-create-fresh-sheet")
+        assert "Reset Connected Sheet via Bridge" in (reset_btn.text_content() or ""), (
+            f"Expected Bridge reset button copy, got: {reset_btn.text_content()}"
+        )
+        bridge_actions.clear()
+        repair_payloads.clear()
+        reset_btn.click()
+        for _ in range(30):
+            if "repairWorkbook" in bridge_actions:
+                break
+            page.wait_for_timeout(150)
+        assert "repairWorkbook" in bridge_actions and len(repair_payloads) >= 1, (
+            f"Expected #btn-create-fresh-sheet to fire repairWorkbook via Bridge, got {bridge_actions}"
+        )
+        reset_updates = repair_payloads[0].get("updates", [])
+        assert any(
+            u.get("tab") == "Transactions"
+            and u.get("startRow") == 2
+            and len(u.get("values", [])) > 0
+            for u in reset_updates
+        ), "Starter reset via Bridge must write seeded Transactions rows"
         page.locator("#btn-disconnect-bridge").click()
 
         # Scenario 14: Track F1b Cashflow Sankey (Overview)

@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F1BC_COMPLETE
-LAST_COMPLETED_STAGE: Track F1b/F1c (Cashflow Sankey, 30/60/90-Day Bill Calendar & .ics Export)
-NEXT_STAGE: Track F0 (Multi-User Bridge Auto-Bootstrap, Dynamic Origin & Public Quickstarts)
-RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1 / Track F0)
+CURRENT_STAGE: TRACK_F0_F1_COMPLETE
+LAST_COMPLETED_STAGE: Track F0 (Multi-User Bridge Auto-Bootstrap, Dynamic Origin & Public Quickstarts)
+NEXT_STAGE: Track F2 (Savings Goals, Sinking Funds & Debt Payoff Planner)
+RESUME_FROM: docs/ROADMAP.md (Track F2)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -251,4 +251,24 @@ READONLY_USER_SHEET_ENFORCED: true
   - Scrubbed residual local/personal notes in `docs/superpowers/specs/2026-12-18-track-f1bc-agent-operating-model-design.md` and updated `AGENTS.md` / `CLAUDE.md` `.ics` notes; squash-merged PR `#1` to erase earlier branch commit messages/metadata.
   - Final Milestone A gates: `tsc -b` `0` errors · `oxlint` `0` warnings / `0` errors (`75` files, `116` rules) · `vitest` `13` files, `163/163` passed · `vite build` PASS (`15` precache entries) · `security:check --strict` exit `0` (`501` packages, `0` KEV) · Playwright `16/16` passed (`0` console/page errors, `0` overflow) · toast-free `390×844` Dark/Light screenshots inspected (`2-overview.png`, `4-recurring.png`, Sankey, Calendar w/ dashed threshold at `33000`).
 - **Next Action:** Execute **Track F0** (Multi-User Bridge Auto-Bootstrap via bound-script `repairWorkbook` on blank `sheets.new` workbooks — no `spreadsheets.create` required — plus dynamic `window.location.origin` and rewritten `README.md`/`SETUP.md` quickstarts) directly on `main`.
+
+---
+
+## Track F0 — Multi-User Bridge Auto-Bootstrap, Dynamic Origin & Public Quickstarts
+- **Timestamp:** `2026-12-19T00:46:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Bridge Auto-Bootstrap (Red-Green TDD, `src/services/appsScriptBridge.ts` & `src/services/__tests__/appsScriptBridge.test.ts`):** Updated `syncWorkbookViaBridge` to ensure all 8 `ALL_WORKBOOK_TABS` (instead of only `OPTIONAL_V2_TABS`). Added and exported `initializeWorkbookViaBridge(cfg, cleanData, { settings?, includePriceHistory? })`, posting `action: 'repairWorkbook'` with `ensureTabs`, `clearRanges`, headers, sanitized rows, `Budgets!E:F` formula rows (`buildBudgetFormulaRow`), `40` `Holdings` formula rows (`buildHoldingsFormulaRows(40)`), and optional v3 tabs (`Settings`, `NetWorth_Log`, hidden `Price_History`).
+  - **Store & Vault Wiring (`src/store/financeStore.tsx`, `src/components/SheetsVaultTab.tsx`):** Relocated `latestDataRef`, `buildSettingsPayload`, and `latestSettingsRef` above `configureAppsScriptBridge`; updated `configureAppsScriptBridge` to detect blank `sheets.new` workbooks missing all `REQUIRED_TABS` and auto-bootstrap them via `initializeWorkbookViaBridge` (falling back safely to `seedData` if fetched tabs are empty); added Bridge-connected reset branch in `createFreshSheet` without requiring OAuth; replaced hardcoded origin in `SheetsVaultTab.tsx` with dynamic `window.location.origin`; updated `#bridge-setup-guide` Step 1 for `sheets.new` auto-bootstrap and `#btn-create-fresh-sheet` copy to `"Reset Connected Sheet via Bridge"` when `bridgeConnected && !signedIn`.
+  - **Public Tester Quickstarts (`README.md`, `SETUP.md`):** Rewrote `README.md` with open self-hostable framing, **"Try Meridian in 3 Ways (`$0/month`)"**, Track F0/F1 features, and removed broken `./AGENT_LOGS.md` link. Rewrote `SETUP.md` to lead with **Option 1 (2-Min Any-Gmail `sheets.new` Apps Script Bridge — Zero Google Cloud Console)** followed by iPhone PWA install and **Option 2 (Optional Self-Hosted Fork + Free Google Cloud OAuth Testing Mode)**.
+  - **E2E (`e2e/run_qa.py`, `AGENTS.md`, `CLAUDE.md`):** Scenario 13 now returns `tabTitles: ["Sheet1"]` on initial `ping`, asserts `repairWorkbook` runs before `fetchWorkbook` with all 8 core tabs & `Budgets`/`Holdings` formulas, and asserts `#btn-create-fresh-sheet` triggers `repairWorkbook` over Bridge without OAuth.
+- **Verification Summary:**
+  - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`75` files, `116` rules).
+  - `npm test` (`vitest run`): `13` test files, `164/164` passed.
+  - `npm run build` (`tsc -b && vite build`): PASS (`dist/` + `15` Workbox precache entries).
+  - `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches).
+  - Playwright `e2e/run_qa.py`: `16/16` passed on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow; Scenario 14 exercised populated 3-band Sankey + click-to-focus toggle; Scenario 16 exported `6 VEVENT(s)`).
+  - Visually inspected retaken toast-free `docs/screenshots/6-sheets.png` (`390×844`, `2x` DPR, Dark Demo Mode); port `4173` released cleanly.
+- **Next Action:** Begin **Track F2 — Savings Goals, Sinking Funds & Debt Payoff Planner** from `docs/ROADMAP.md`.
+
 

@@ -45,6 +45,7 @@ import {
   downloadDriveFileViaBridge,
   ensureSchemaV2ViaBridge,
   fetchWorkbookViaBridge,
+  initializeWorkbookViaBridge,
   listDriveStatementFilesViaBridge,
   pingAppsScriptBridge,
   repairWorkbookViaBridge,
@@ -119,6 +120,7 @@ import {
 import { createDefaultSingaporeMerchantRules } from '../services/merchantRules';
 import {
   ALL_WORKBOOK_TABS,
+  REQUIRED_TABS,
   serializeAppDataToTabRows,
   TAB_HEADERS,
   type WorkbookTabName,
@@ -2637,6 +2639,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [applyFetchedWorkbook, pushToast],
   );
 
+  const latestDataRef = useRef<AppDataState>(data);
+  useEffect(() => {
+    latestDataRef.current = data;
+  }, [data]);
+
+  const buildSettingsPayload = useCallback((): Record<string, string> => {
+    return {
+      layout_config: serializeLayoutConfig(userLayoutConfig),
+      theme_mode: themeMode,
+      density_mode: densityMode,
+      drive_statement_folder: serializeDriveFolderConfig(driveFolder),
+    };
+  }, [userLayoutConfig, themeMode, densityMode, driveFolder]);
+
+  const latestSettingsRef =
+    useRef<() => Record<string, string>>(buildSettingsPayload);
+  useEffect(() => {
+    latestSettingsRef.current = buildSettingsPayload;
+  }, [buildSettingsPayload]);
+
   const configureAppsScriptBridge = useCallback(
     async (webAppUrl: string, secret: string): Promise<boolean> => {
       const cleanUrl = validateAppsScriptBridgeUrl(webAppUrl);
@@ -2683,14 +2705,51 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         bridgeAutoSyncAttemptedRef.current = true;
         setNeedsGoogleReconnect(false);
 
-        const workbook = await fetchWorkbookViaBridge(nextCfg);
+        const needsBootstrap = !REQUIRED_TABS.some((tab) =>
+          ping.tabTitles.includes(tab),
+        );
+        let bootstrapped = false;
+        let workbook;
+        if (needsBootstrap) {
+          const currentData = latestDataRef.current;
+          const seedData =
+            currentData.budgets.length > 0 ||
+            currentData.transactions.length > 0
+              ? currentData
+              : createStarterSingaporeData();
+          await initializeWorkbookViaBridge(nextCfg, seedData, {
+            settings: latestSettingsRef.current(),
+            includePriceHistory: seedData.holdingsMeta.length > 0,
+          });
+          bootstrapped = true;
+          workbook = await fetchWorkbookViaBridge(nextCfg);
+          const hasFetchedRows =
+            workbook.data.budgets.length > 0 ||
+            workbook.data.transactions.length > 0 ||
+            workbook.data.accounts.length > 0 ||
+            workbook.data.recurring.length > 0;
+          if (!hasFetchedRows) {
+            workbook = {
+              ...workbook,
+              data: seedData,
+              tabTitles: [...ALL_WORKBOOK_TABS],
+              rawTabs: buildLocalRawTabs(seedData).rawTabs,
+            };
+          }
+        } else {
+          workbook = await fetchWorkbookViaBridge(nextCfg);
+        }
         applyFetchedWorkbook(workbook, { viaBridge: true, silent: true });
 
         pushToast(
           'success',
-          pinMeta.enabled && activePinRef.current
-            ? `Seamless Bridge enabled for "${workbook.title}" (AES-256-GCM encrypted).`
-            : `Seamless Bridge connected for "${workbook.title}" (session only — enable 6-digit PIN Lock to persist across reloads).`,
+          bootstrapped
+            ? pinMeta.enabled && activePinRef.current
+              ? `Bootstrapped all 8 Meridian tabs + formulas in "${workbook.title}" (AES-256-GCM encrypted).`
+              : `Bootstrapped all 8 Meridian tabs + formulas in "${workbook.title}" (session only — enable 6-digit PIN Lock to persist across reloads).`
+            : pinMeta.enabled && activePinRef.current
+              ? `Seamless Bridge enabled for "${workbook.title}" (AES-256-GCM encrypted).`
+              : `Seamless Bridge connected for "${workbook.title}" (session only — enable 6-digit PIN Lock to persist across reloads).`,
         );
         return true;
       } catch (err) {
@@ -2930,6 +2989,97 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      const activeBridge = bridgeConfigRef.current;
+      if (activeBridge && !token) {
+        setIsSyncing(true);
+        setSyncStatus((prev) => ({
+          ...prev,
+          phase: 'syncing',
+          message: `Resetting "${activeBridge.spreadsheetTitle || cleanTitle}" via Bridge…`,
+        }));
+        try {
+          const res = await initializeWorkbookViaBridge(
+            activeBridge,
+            nextData,
+            {
+              settings: latestSettingsRef.current(),
+              includePriceHistory: nextData.holdingsMeta.length > 0,
+            },
+          );
+          const resolvedTitle =
+            res.title || activeBridge.spreadsheetTitle || cleanTitle;
+          const resolvedId =
+            res.spreadsheetId || activeBridge.spreadsheetId || '';
+          const sheet: SheetRecord = {
+            spreadsheetId: resolvedId,
+            title: resolvedTitle,
+            url:
+              res.url ||
+              activeBridge.spreadsheetUrl ||
+              (resolvedId
+                ? `https://docs.google.com/spreadsheets/d/${resolvedId}/edit`
+                : ''),
+            lastSyncedAt: res.initializedAt,
+            tabCount: ALL_WORKBOOK_TABS.length,
+          };
+          doctorRawTabsRef.current = {
+            ...buildLocalRawTabs(nextData),
+            simulated: false,
+          };
+          if (sheet.spreadsheetId) {
+            setActiveSheet(sheet);
+            setSavedSheets((prev) => upsertSheetRecord(prev, sheet));
+          }
+          setData(nextData);
+          setActiveMonthState(
+            template === 'starter'
+              ? deriveInitialActiveMonth(nextData)
+              : getCurrentYearMonth(),
+          );
+          setMode('live');
+          const totalRows =
+            nextData.transactions.length +
+            nextData.budgets.length +
+            nextData.recurring.length +
+            nextData.investmentTxns.length +
+            nextData.accounts.length;
+          setHealthReport({
+            checkedAt: res.initializedAt,
+            score: 100,
+            status: 'healthy',
+            issues: [],
+            totalRowsScanned: totalRows,
+            salvageableRows: totalRows,
+            corruptedRows: 0,
+            missingTabs: [],
+          });
+          setSyncStatus({
+            phase: 'synced',
+            lastSyncedAt: res.initializedAt,
+            message: `Reset "${resolvedTitle}" via Bridge`,
+          });
+          pushToast(
+            'success',
+            `Reset "${resolvedTitle}" with ${template === 'starter' ? 'Singapore Starter' : 'Blank'} template via Apps Script Bridge.`,
+          );
+          return true;
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Failed to reset connected Google Sheet via Apps Script Bridge.';
+          setSyncStatus((prev) => ({
+            ...prev,
+            phase: 'error',
+            message: msg,
+          }));
+          pushToast('error', msg);
+          return false;
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
       // Demo Mode template reset
       doctorRawTabsRef.current = null;
       setHealthReport(null);
@@ -2953,25 +3103,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     },
     [pushToast],
   );
-
-  const latestDataRef = useRef<AppDataState>(data);
-  useEffect(() => {
-    latestDataRef.current = data;
-  }, [data]);
-
-  const buildSettingsPayload = useCallback((): Record<string, string> => {
-    return {
-      layout_config: serializeLayoutConfig(userLayoutConfig),
-      theme_mode: themeMode,
-      density_mode: densityMode,
-      drive_statement_folder: serializeDriveFolderConfig(driveFolder),
-    };
-  }, [userLayoutConfig, themeMode, densityMode, driveFolder]);
-
-  const latestSettingsRef = useRef<() => Record<string, string>>(buildSettingsPayload);
-  useEffect(() => {
-    latestSettingsRef.current = buildSettingsPayload;
-  }, [buildSettingsPayload]);
 
   const syncNow = useCallback(async (): Promise<boolean> => {
     const bridge = bridgeConfigRef.current;

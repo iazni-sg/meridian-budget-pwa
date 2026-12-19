@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   downloadDriveFileViaBridge,
   fetchWorkbookViaBridge,
+  initializeWorkbookViaBridge,
   listDriveStatementFilesViaBridge,
   pingAppsScriptBridge,
   syncWorkbookViaBridge,
   verifyDriveFolderViaBridge,
 } from '../appsScriptBridge';
 import { createStarterSingaporeData } from '../demoData';
+import { ALL_WORKBOOK_TABS } from '../sheetsSchema';
 
 const TEST_BRIDGE_URL =
   'https://script.google.com/macros/s/AKfycbxTestBridgeId1234567890abcdef/exec';
@@ -179,11 +181,94 @@ describe('appsScriptBridge', () => {
       updates: Array<{ tab: string }>;
     };
     expect(body.action).toBe('syncWorkbook');
+    for (const tab of ALL_WORKBOOK_TABS) {
+      expect(body.ensureTabs.some((t) => t.name === tab)).toBe(true);
+    }
     expect(body.ensureTabs.some((t) => t.name === 'Settings')).toBe(true);
     expect(
       body.ensureTabs.some((t) => t.name === 'Price_History' && t.hidden === true),
     ).toBe(true);
     expect(body.updates.some((u) => u.tab === 'Recurring')).toBe(true);
+  });
+
+  it('bootstraps a blank workbook via repairWorkbook with all 8 tabs, formulas, and optional v3 tabs', async () => {
+    const starter = createStarterSingaporeData();
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          spreadsheetId: 'sheet-blank-1',
+          title: 'Untitled spreadsheet',
+          url: 'https://docs.google.com/spreadsheets/d/sheet-blank-1/edit',
+          lastSyncedAt: '2026-12-19T00:00:00.000Z',
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const cfg = { webAppUrl: TEST_BRIDGE_URL, secret: TEST_SECRET };
+    const res = await initializeWorkbookViaBridge(cfg, starter, {
+      settings: { theme_mode: 'dark', density_mode: 'standard' },
+      includePriceHistory: true,
+    });
+    expect(res.spreadsheetId).toBe('sheet-blank-1');
+    expect(res.title).toBe('Untitled spreadsheet');
+    expect(res.initializedAt).toBe('2026-12-19T00:00:00.000Z');
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as {
+      action: string;
+      ensureTabs: Array<{ name: string; hidden?: boolean; headers?: string[] }>;
+      clearRanges: Array<{ tab: string; startRow: number; startCol: number; numCols: number }>;
+      updates: Array<{
+        tab: string;
+        startRow: number;
+        startCol: number;
+        values: (string | number | boolean)[][];
+      }>;
+    };
+
+    expect(body.action).toBe('repairWorkbook');
+    for (const tab of ALL_WORKBOOK_TABS) {
+      expect(body.ensureTabs.some((t) => t.name === tab)).toBe(true);
+      expect(body.clearRanges.some((r) => r.tab === tab)).toBe(true);
+      expect(
+        body.updates.some((u) => u.tab === tab && u.startRow === 1 && u.startCol === 1),
+      ).toBe(true);
+    }
+    expect(body.ensureTabs.some((t) => t.name === 'Settings')).toBe(true);
+    expect(body.clearRanges.some((r) => r.tab === 'Settings')).toBe(true);
+    expect(body.updates.some((u) => u.tab === 'Settings')).toBe(true);
+    expect(
+      body.ensureTabs.some((t) => t.name === 'Price_History' && t.hidden === true),
+    ).toBe(true);
+    expect(body.clearRanges.some((r) => r.tab === 'Price_History')).toBe(true);
+    if (starter.netWorthLog && starter.netWorthLog.length > 0) {
+      expect(body.ensureTabs.some((t) => t.name === 'NetWorth_Log')).toBe(true);
+      expect(body.clearRanges.some((r) => r.tab === 'NetWorth_Log')).toBe(true);
+      expect(body.updates.some((u) => u.tab === 'NetWorth_Log')).toBe(true);
+    }
+
+    const budgetsFormulaUpdate = body.updates.find(
+      (u) => u.tab === 'Budgets' && u.startRow === 2 && u.startCol === 5,
+    );
+    expect(budgetsFormulaUpdate).toBeDefined();
+    expect(budgetsFormulaUpdate?.values).toHaveLength(starter.budgets.length);
+    expect(String(budgetsFormulaUpdate?.values[0]?.[0] ?? '')).toContain('=IF(');
+
+    const holdingsFormulaUpdate = body.updates.find(
+      (u) => u.tab === 'Holdings' && u.startRow === 2 && u.startCol === 1,
+    );
+    expect(holdingsFormulaUpdate).toBeDefined();
+    expect(holdingsFormulaUpdate?.values).toHaveLength(40);
+    expect(String(holdingsFormulaUpdate?.values[0]?.[0] ?? '')).toContain('=');
+
+    const txnDataUpdate = body.updates.find(
+      (u) => u.tab === 'Transactions' && u.startRow === 2 && u.startCol === 1,
+    );
+    expect(txnDataUpdate).toBeDefined();
+    expect(txnDataUpdate?.values.length).toBe(starter.transactions.length);
   });
 
   it('verifies, lists, and downloads Google Drive statements via bridge', async () => {

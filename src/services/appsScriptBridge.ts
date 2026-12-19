@@ -207,7 +207,7 @@ export async function syncWorkbookViaBridge(
     includePriceHistory?: boolean;
   },
 ): Promise<{ spreadsheetId: string; title: string; url?: string; lastSyncedAt: string }> {
-  const ensureTabs: BridgeEnsureTabSpec[] = OPTIONAL_V2_TABS.map((tab) => ({
+  const ensureTabs: BridgeEnsureTabSpec[] = ALL_WORKBOOK_TABS.map((tab) => ({
     name: tab,
     headers: [...TAB_HEADERS[tab]],
   }));
@@ -471,6 +471,160 @@ export async function repairWorkbookViaBridge(
   return {
     spreadsheetId: res.spreadsheetId,
     repairedAt: res.lastSyncedAt || new Date().toISOString(),
+  };
+}
+
+export async function initializeWorkbookViaBridge(
+  cfg: AppsScriptBridgeConfig,
+  cleanData: AppDataState,
+  options?: {
+    settings?: Record<string, string>;
+    includePriceHistory?: boolean;
+  },
+): Promise<{
+  spreadsheetId: string;
+  title: string;
+  url?: string;
+  initializedAt: string;
+}> {
+  const ensureTabs: BridgeEnsureTabSpec[] = ALL_WORKBOOK_TABS.map((tab) => ({
+    name: tab,
+    headers: [...TAB_HEADERS[tab]],
+  }));
+
+  const clearRanges: BridgeClearRangeSpec[] = ALL_WORKBOOK_TABS.map((tab) => ({
+    tab,
+    startRow: 1,
+    startCol: 1,
+    numCols: 26,
+  }));
+
+  const serialized = serializeAppDataToTabRows(cleanData);
+  const updates: BridgeUpdateBlockSpec[] = ALL_WORKBOOK_TABS.map((tab) => ({
+    tab,
+    startRow: 1,
+    startCol: 1,
+    values: [[...TAB_HEADERS[tab]]],
+  }));
+
+  for (const tab of EDITABLE_V2_TABS) {
+    const rows = serialized[tab];
+    if (rows.length > 0) {
+      updates.push({
+        tab,
+        startRow: 2,
+        startCol: 1,
+        values: rows,
+      });
+    }
+  }
+  if (cleanData.budgets.length > 0) {
+    updates.push({
+      tab: 'Budgets',
+      startRow: 2,
+      startCol: 5,
+      values: cleanData.budgets.map((b, idx) => {
+        const row = buildBudgetFormulaRow(idx + 2, b);
+        return [row[4], row[5]];
+      }),
+    });
+  }
+  updates.push({
+    tab: 'Holdings',
+    startRow: 2,
+    startCol: 1,
+    values: buildHoldingsFormulaRows(40),
+  });
+
+  if (options?.settings) {
+    const settingsRows = serializeSettingsRows(options.settings);
+    if (settingsRows.length > 0) {
+      ensureTabs.push({
+        name: 'Settings',
+        headers: [...V3_TAB_HEADERS.Settings],
+      });
+      clearRanges.push({
+        tab: 'Settings',
+        startRow: 1,
+        startCol: 1,
+        numCols: 26,
+      });
+      updates.push({
+        tab: 'Settings',
+        startRow: 1,
+        startCol: 1,
+        values: [[...V3_TAB_HEADERS.Settings], ...settingsRows],
+      });
+    }
+  }
+
+  if (cleanData.netWorthLog && cleanData.netWorthLog.length > 0) {
+    const nwRows = serializeNetWorthLogRows(cleanData.netWorthLog);
+    if (nwRows.length > 0) {
+      ensureTabs.push({
+        name: 'NetWorth_Log',
+        headers: [...V3_TAB_HEADERS.NetWorth_Log],
+      });
+      clearRanges.push({
+        tab: 'NetWorth_Log',
+        startRow: 1,
+        startCol: 1,
+        numCols: 26,
+      });
+      updates.push({
+        tab: 'NetWorth_Log',
+        startRow: 1,
+        startCol: 1,
+        values: [[...V3_TAB_HEADERS.NetWorth_Log], ...nwRows],
+      });
+    }
+  }
+
+  if (
+    options?.includePriceHistory !== false &&
+    cleanData.holdingsMeta.length > 0
+  ) {
+    const priceRows = buildPriceHistoryRows(
+      cleanData.holdingsMeta.map((h) => h.exchangeTicker),
+      cleanData.priceHistory,
+    );
+    if (priceRows.length > 0) {
+      ensureTabs.push({
+        name: 'Price_History',
+        hidden: true,
+        headers: [...V3_TAB_HEADERS.Price_History],
+      });
+      clearRanges.push({
+        tab: 'Price_History',
+        startRow: 1,
+        startCol: 1,
+        numCols: 26,
+      });
+      updates.push({
+        tab: 'Price_History',
+        startRow: 1,
+        startCol: 1,
+        values: [[...V3_TAB_HEADERS.Price_History], ...priceRows],
+      });
+    }
+  }
+
+  const res = await bridgePost<BridgeSyncResponse>(
+    cfg.webAppUrl,
+    cfg.secret,
+    'repairWorkbook',
+    {
+      ensureTabs,
+      clearRanges,
+      updates,
+    },
+  );
+
+  return {
+    spreadsheetId: res.spreadsheetId,
+    title: res.title || 'Meridian Workbook',
+    url: res.url,
+    initializedAt: res.lastSyncedAt || new Date().toISOString(),
   };
 }
 

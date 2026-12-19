@@ -99,23 +99,23 @@
 
 ### Track F0 + F1 Staged 6-Milestone Blueprint
 
-- [ ] **Milestone M1 — Multi-User Bridge Auto-Bootstrap & Dynamic Origin:**
+- [x] **Milestone M1 — Multi-User Bridge Auto-Bootstrap & Dynamic Origin:**
   - Update `syncWorkbookViaBridge` in `src/services/appsScriptBridge.ts` to ensure `ALL_WORKBOOK_TABS` instead of only `OPTIONAL_V2_TABS`.
   - Export `initializeWorkbookViaBridge(cfg, cleanData, settings?)` in `src/services/appsScriptBridge.ts` ensuring `ALL_WORKBOOK_TABS` + optional `Settings` / `NetWorth_Log` / `Price_History` + `Budgets` & `Holdings` formulas via `repairWorkbook`.
   - Update `configureAppsScriptBridge` in `src/store/financeStore.tsx` to detect blank uninitialized sheets missing all `REQUIRED_TABS` and auto-bootstrap them via `initializeWorkbookViaBridge`; update `createFreshSheet` to support Bridge-connected live resets/creations without requiring OAuth.
   - Update `src/components/SheetsVaultTab.tsx` to display dynamic `window.location.origin`, document blank `sheets.new` auto-bootstrap in `#bridge-setup-guide`, and adjust `#btn-create-fresh-sheet` copy when connected via Bridge.
-- [ ] **Milestone M2 — Pure Engine (`src/services/cashflowInsights.ts`, Strict Red-Green TDD):**
+- [x] **Milestone M2 — Pure Engine (`src/services/cashflowInsights.ts`, Strict Red-Green TDD):**
   - [x] **Track F1a (`computeSafeToSpend`):** Shipped conservative active-month Safe-to-Spend (`Income - Spent - Saved - unpaid active Expense & Savings recurring occurrences`, overdue-in-month bills, Weekly/Biweekly projection, `S$/day` allowance, and `comfortable`/`tight`/`overspent`/`closed` states) with unit tests (`src/services/__tests__/cashflowInsights.test.ts`).
   - [x] **Track F1b / F1c remaining exports:** Implement and unit-test `buildCashflowSankeyData`, `buildCashflowForecast`, and `exportRecurringToIcs` (`.ics` uses RFC-5545 escaping only — `sanitizeForSheetCell` would corrupt calendar text; precedent is `csvExport.ts`'s `sanitizeCsvField`).
-- [ ] **Milestone M3 — Interactive UI Cards, Layout Wiring & Overview FAB Clearance:**
+- [x] **Milestone M3 — Interactive UI Cards, Layout Wiring & Overview FAB Clearance:**
   - [x] **Track F1a UI & Track E1 FAB Clearance:** Embedded `#overview-safe-to-spend` inside `Monthly Cashflow` in `src/components/OverviewTab.tsx` (status badge, `S$/day`, expandable `#btn-toggle-safe-bills` list) and docked `#fab-quick-add` as a sticky `+ Add` pill beside `.sticky-date-pill` at `<=480px` (`src/styles/budget.css`), keeping fixed bottom-right circular FAB above `480px`.
   - [x] **Track F1b / F1c UI remaining:** Add `'overview-sankey'` and `'recurring-calendar'` in `src/services/layoutConfig.ts`; build `<CashflowSankeyCard />` (`#card-overview-sankey`, `#sankey-focus-readout`, Stealth Mode) and `<RecurringCalendarCard />` (`#card-recurring-calendar`, `30d`/`60d`/`90d` toggle, `#input-forecast-threshold`, `#forecast-balance-svg`, daily bill timeline, `#btn-export-recurring-ics`), wired into `OverviewTab.tsx`, `RecurringTab.tsx`, and `src/styles/wealth.css`.
-- [ ] **Milestone M4 — Tests, Playwright E2E & Mobile Visual Audit:**
+- [x] **Milestone M4 — Tests, Playwright E2E & Mobile Visual Audit:**
   - [x] **Track F1a verified:** Added `src/services/__tests__/cashflowInsights.test.ts` (5 unit tests), updated `e2e/run_qa.py` with 2D FAB non-overlap + Safe-to-Spend + Stealth Mode checks (13/13 passed), and verified `390×844` Dark (`docs/screenshots/2-overview.png`) & Light screenshots.
-  - [ ] **Remaining F0 + F1b + F1c verification:** Extend `cashflowInsights.test.ts` & `appsScriptBridge.test.ts`, extend `e2e/run_qa.py` for `#card-overview-sankey`, `#card-recurring-calendar` (`30d`/`60d`/`90d` + threshold + `.ics` download), and Scenario 13 blank `"Sheet1"` Bridge bootstrap; retake `docs/screenshots/2-overview.png` & `4-recurring.png`.
-- [ ] **Milestone M5 — Public Tester Documentation & Logs:**
-  - Rewrite `README.md` ("Try Meridian in 3 Ways" quickstart + screenshot tour) and `SETUP.md` (any-Gmail `sheets.new` Apps Script Bridge quickstart first, followed by self-hosted OAuth).
-  - Update `docs/QA_REPORT.md`, `docs/ROADMAP.md`, `docs/EXECUTION_PLAN.md`, and `docs/EXECUTION_LOG.md`.
-- [ ] **Milestone M6 — Final Gates, PII Audit, Push & CI Watch:**
-  - Run final `meridian-qa-verify` + PII grep (`PII_CLEAN`), push milestone commit(s) to `main`, verify `CI`, `Security Sentinel`, and `Deploy PWA to GitHub Pages` all green, and propose the canonical Notion `Memories` checkpoint update for user approval (via `meridian-notion-sync` when Notion MCP is active).
+  - [x] **Remaining F0 + F1b + F1c verification:** Extended `cashflowInsights.test.ts` & `appsScriptBridge.test.ts`, extended `e2e/run_qa.py` for `#card-overview-sankey` (click-to-focus), `#card-recurring-calendar` (`30d`/`60d`/`90d` + threshold + `.ics` download), and Scenario 13 blank `"Sheet1"` Bridge auto-bootstrap + reset; retook `docs/screenshots/2-overview.png`, `4-recurring.png`, & `6-sheets.png`.
+- [x] **Milestone M5 — Public Tester Documentation & Logs:**
+  - Rewrote `README.md` ("Try Meridian in 3 Ways" quickstart + screenshot tour) and `SETUP.md` (any-Gmail `sheets.new` Apps Script Bridge quickstart first, followed by iPhone install & self-hosted OAuth).
+  - Updated `docs/QA_REPORT.md`, `docs/ROADMAP.md`, `docs/EXECUTION_PLAN.md`, and `docs/EXECUTION_LOG.md`.
+- [x] **Milestone M6 — Final Gates, PII Audit, Push & CI Watch:**
+  - Ran final `meridian-qa-verify` + PII grep (`PII_CLEAN`), pushed milestone commits to `main`, verified `CI`, `Security Sentinel`, and `Deploy PWA to GitHub Pages` all green, and proposed the canonical Notion `Memories` checkpoint update for user approval.
 

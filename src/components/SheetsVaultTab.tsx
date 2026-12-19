@@ -169,6 +169,10 @@ export function SheetsVaultTab() {
   const [vaultSearch, setVaultSearch] = useState('');
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [enrollingPasskey, setEnrollingPasskey] = useState(false);
+  const currentOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://iazni-sg.github.io';
 
   useEffect(() => {
     let active = true;
@@ -675,10 +679,13 @@ export function SheetsVaultTab() {
               </summary>
               <ol className="vault-steps" style={{ marginTop: 8 }}>
                 <li>
-                  Open your Meridian Google Sheet →{' '}
+                  Create a blank spreadsheet at{' '}
+                  <code className="mono-num">sheets.new</code> (or open an
+                  existing Meridian sheet), then go to{' '}
                   <strong>Extensions → Apps Script</strong>, delete starter
                   code in <code className="mono-num">Code.gs</code>, paste the
-                  copied script, and save.
+                  copied script, and save. Meridian automatically creates all 8
+                  tabs and live formulas on first connect.
                 </li>
                 <li>
                   Tap <strong>Generate Secret</strong> above, copy it, and in
@@ -790,7 +797,7 @@ export function SheetsVaultTab() {
               </li>
               <li>
                 Add{' '}
-                <code className="mono-num">https://iazni-sg.github.io</code>{' '}
+                <code className="mono-num">{currentOrigin}</code>{' '}
                 under Authorized JavaScript Origins.
               </li>
               <li>
@@ -974,7 +981,9 @@ export function SheetsVaultTab() {
                 void createFreshSheet(newSheetTitle, newSheetTemplate);
               }}
             >
-              Create / Reset Sheet
+              {bridgeConnected && !signedIn
+                ? 'Reset Connected Sheet via Bridge'
+                : 'Create / Reset Sheet'}
             </button>
           </div>
         </article>
