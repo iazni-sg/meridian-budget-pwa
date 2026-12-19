@@ -9,6 +9,8 @@ import {
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   FileText,
@@ -21,6 +23,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { CategoryIconBadge } from './CategoryIconBadge';
 import {
   buildBankAccountProposals,
   exportCombinedBankStatementsToCsv,
@@ -162,6 +165,7 @@ function BankImportContent({
   const [pdfPassword, setPdfPassword] = useState('');
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [autoSync, setAutoSync] = useState(autoSyncOnImport);
   const [isParsing, setIsParsing] = useState(false);
@@ -1420,185 +1424,247 @@ function BankImportContent({
             <div className="field-group">
               <div className="bank-review-head">
                 <span className="field-label">
-                  Review Extracted Rows ({filteredRows.length} shown of {counts.total})
+                  Review Rows ({filteredRows.length}/{counts.total})
                 </span>
-                <div className="bank-filter-pills" role="group" aria-label="Filter parsed rows">
-                  {(
-                    [
-                      ['all', `All (${counts.total})`],
-                      ['new', `New (${counts.filterNewCount})`],
-                      ['transfers', `Transfers (${counts.filterTransferCount})`],
-                      ['duplicates', `Duplicates (${counts.filterDupCount})`],
-                    ] as Array<[ReviewFilter, string]>
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={
-                        reviewFilter === key
-                          ? 'btn btn-primary btn-compact'
-                          : 'btn btn-secondary btn-compact'
-                      }
-                      onClick={() => setReviewFilter(key)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="bank-bulk-actions">
+                  <button
+                    type="button"
+                    className="bank-bulk-chip"
+                    disabled={isApplying}
+                    onClick={() =>
+                      setRows((prev) =>
+                        prev.map((r) =>
+                          !r.isDuplicate && r.entryStatus === 'Cleared'
+                            ? { ...r, included: true }
+                            : r,
+                        ),
+                      )
+                    }
+                  >
+                    Select New
+                  </button>
+                  <button
+                    type="button"
+                    className="bank-bulk-chip"
+                    disabled={isApplying}
+                    onClick={() =>
+                      setRows((prev) =>
+                        prev.map((r) =>
+                          r.entryStatus === 'Transfer'
+                            ? { ...r, included: false }
+                            : r,
+                        ),
+                      )
+                    }
+                  >
+                    Skip Transfers
+                  </button>
                 </div>
               </div>
 
-              <div className="bank-review-list">
-                {filteredRows.map((row) => (
-                  <div
-                    key={row.tempId}
-                    className={`bank-review-row ${
-                      !row.included ? 'is-unchecked' : ''
-                    } ${row.isDuplicate ? 'is-duplicate' : ''}`}
+              <div className="bank-filter-pills" role="group" aria-label="Filter parsed rows">
+                {(
+                  [
+                    ['all', `All (${counts.total})`],
+                    ['new', `New (${counts.filterNewCount})`],
+                    ['transfers', `Transfers (${counts.filterTransferCount})`],
+                    ['duplicates', `Duplicates (${counts.filterDupCount})`],
+                  ] as Array<[ReviewFilter, string]>
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={
+                      reviewFilter === key
+                        ? 'btn btn-primary btn-compact'
+                        : 'btn btn-secondary btn-compact'
+                    }
+                    onClick={() => setReviewFilter(key)}
                   >
-                    <label className="bank-review-check">
-                      <input
-                        type="checkbox"
-                        aria-label={`Include ${row.description}`}
-                        checked={row.included}
-                        onChange={(e) =>
-                          updateRowPatch(row.tempId, {
-                            included: e.target.checked,
-                          })
-                        }
-                        disabled={isApplying}
-                      />
-                    </label>
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-                    <div className="bank-review-main">
-                      <div className="bank-review-badges">
-                        <span className="pill pill-neutral tabular-num">
-                          {row.date}
-                        </span>
-                        <span className="pill pill-sky">{row.accountName}</span>
-                        {row.entryStatus !== 'Cleared' ? (
-                          <span className="pill pill-warn">{row.entryStatus}</span>
-                        ) : null}
-                        {row.isDuplicate ? (
-                          <span className="pill pill-neg">Duplicate</span>
-                        ) : null}
-                        {row.foreignCurrencyNote ? (
-                          <span className="pill pill-neutral">
-                            {row.foreignCurrencyNote}
-                          </span>
-                        ) : null}
-                        {(() => {
-                          const recProp = reconciliationByRowId.get(row.tempId);
-                          if (!recProp || !recProp.include) return null;
-                          return recProp.overlappingTxnId ? (
-                            <span className="pill pill-pos">
-                              Merges Overlap
-                            </span>
-                          ) : (
-                            <span className="pill pill-sky">
-                              Recurring Match
-                            </span>
-                          );
-                        })()}
-                      </div>
-                      <div className="bank-review-desc">{row.description}</div>
-                      <div className="bank-review-controls">
-                        <select
-                          aria-label={`Category for ${row.description}`}
-                          className="field-select bank-inline-select"
-                          value={row.category}
-                          onChange={(e) =>
-                            updateRowPatch(row.tempId, {
-                              category: e.target.value,
-                            })
-                          }
-                          disabled={isApplying}
-                        >
-                          {categoryOptions.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
-                        </select>
-
-                        <input
-                          type="text"
-                          list={`subcat-list-${row.tempId}`}
-                          aria-label={`Subcategory for ${row.description}`}
-                          placeholder="Subcategory (optional)"
-                          className="field-input bank-review-subinput"
-                          value={row.subcategory ?? ''}
-                          onChange={(e) =>
-                            updateRowPatch(row.tempId, {
-                              subcategory: e.target.value,
-                            })
-                          }
-                          disabled={isApplying}
-                        />
-                        <datalist id={`subcat-list-${row.tempId}`}>
-                          {getSubcategoriesForCategory(
-                            row.category,
-                            data.transactions,
-                          ).map((sub) => (
-                            <option key={sub} value={sub} />
-                          ))}
-                        </datalist>
-
-                        <select
-                          aria-label={`Entry status for ${row.description}`}
-                          className="field-select bank-inline-select"
-                          value={row.entryStatus}
-                          onChange={(e) =>
-                            updateRowPatch(row.tempId, {
-                              entryStatus: e.target.value as TransactionEntryStatus,
-                            })
-                          }
-                          disabled={isApplying}
-                        >
-                          <option value="Cleared">Cleared (Count in Budget)</option>
-                          <option value="Transfer">Transfer (Exclude)</option>
-                          <option value="Excluded">Excluded (Ignore)</option>
-                        </select>
-                      </div>
-                    </div>
-
+              <div className="bank-review-list">
+                {filteredRows.map((row) => {
+                  const isExpanded = expandedRowId === row.tempId;
+                  const recProp = reconciliationByRowId.get(row.tempId);
+                  return (
                     <div
-                      className={`bank-review-amount tabular-num ${
-                        row.type === 'Income' ? 'text-pos' : ''
+                      key={row.tempId}
+                      className={`bank-review-row is-compact ${
+                        !row.included ? 'is-unchecked' : ''
+                      } ${row.isDuplicate ? 'is-duplicate' : ''} ${
+                        isExpanded ? 'is-expanded' : ''
                       }`}
                     >
-                      {row.type === 'Income' ? '+' : '-'}
-                      {formatCurrency(row.amountSgd, 'SGD')}
+                      <div className="bank-review-top">
+                        <label className="bank-review-check">
+                          <input
+                            type="checkbox"
+                            aria-label={`Include ${row.description}`}
+                            checked={row.included}
+                            onChange={(e) =>
+                              updateRowPatch(row.tempId, {
+                                included: e.target.checked,
+                              })
+                            }
+                            disabled={isApplying}
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          className="bank-review-summary-btn"
+                          aria-expanded={isExpanded}
+                          onClick={() =>
+                            setExpandedRowId((cur) =>
+                              cur === row.tempId ? null : row.tempId,
+                            )
+                          }
+                        >
+                          <CategoryIconBadge category={row.category} size={32} />
+                          <div className="bank-review-summary-text">
+                            <div className="bank-review-line1">
+                              <span className="bank-review-desc">{row.description}</span>
+                              <span
+                                className={`bank-review-amount tabular-num ${
+                                  row.type === 'Income' ? 'text-pos' : ''
+                                }`}
+                              >
+                                {row.type === 'Income' ? '+' : '-'}
+                                {formatCurrency(row.amountSgd, 'SGD')}
+                              </span>
+                            </div>
+                            <div className="bank-review-line2">
+                              <span className="tabular-num">{row.date}</span>
+                              <span>·</span>
+                              <span className="bank-review-meta-trunc">{row.category}</span>
+                              {row.entryStatus !== 'Cleared' ? (
+                                <span className="pill pill-warn pill-xs">{row.entryStatus}</span>
+                              ) : null}
+                              {row.isDuplicate ? (
+                                <span className="pill pill-neg pill-xs">Dup</span>
+                              ) : null}
+                              {recProp && recProp.include ? (
+                                <span className={`pill pill-xs ${recProp.overlappingTxnId ? 'pill-pos' : 'pill-sky'}`}>
+                                  {recProp.overlappingTxnId ? 'Merge' : 'Rec'}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <span className="bank-review-chevron" aria-hidden="true">
+                            {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                          </span>
+                        </button>
+                      </div>
+
+                      {isExpanded ? (
+                        <div className="bank-review-expanded">
+                          <div className="bank-review-badges">
+                            <span className="pill pill-sky">{row.accountName}</span>
+                            {row.foreignCurrencyNote ? (
+                              <span className="pill pill-neutral">
+                                {row.foreignCurrencyNote}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="bank-review-controls">
+                            <select
+                              aria-label={`Category for ${row.description}`}
+                              className="field-select bank-inline-select"
+                              value={row.category}
+                              onChange={(e) =>
+                                updateRowPatch(row.tempId, {
+                                  category: e.target.value,
+                                })
+                              }
+                              disabled={isApplying}
+                            >
+                              {categoryOptions.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+
+                            <input
+                              type="text"
+                              list={`subcat-list-${row.tempId}`}
+                              aria-label={`Subcategory for ${row.description}`}
+                              placeholder="Subcategory (optional)"
+                              className="field-input bank-review-subinput"
+                              value={row.subcategory ?? ''}
+                              onChange={(e) =>
+                                updateRowPatch(row.tempId, {
+                                  subcategory: e.target.value,
+                                })
+                              }
+                              disabled={isApplying}
+                            />
+                            <datalist id={`subcat-list-${row.tempId}`}>
+                              {getSubcategoriesForCategory(
+                                row.category,
+                                data.transactions,
+                              ).map((sub) => (
+                                <option key={sub} value={sub} />
+                              ))}
+                            </datalist>
+
+                            <select
+                              aria-label={`Entry status for ${row.description}`}
+                              className="field-select bank-inline-select"
+                              value={row.entryStatus}
+                              onChange={(e) =>
+                                updateRowPatch(row.tempId, {
+                                  entryStatus: e.target.value as TransactionEntryStatus,
+                                })
+                              }
+                              disabled={isApplying}
+                            >
+                              <option value="Cleared">Cleared (Count in Budget)</option>
+                              <option value="Transfer">Transfer (Exclude)</option>
+                              <option value="Excluded">Excluded (Ignore)</option>
+                            </select>
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
-            <div className="ibkr-options-box">
-              <label className="ibkr-checkbox-row" htmlFor="chk-bank-autosync-sheets">
-                <input
-                  id="chk-bank-autosync-sheets"
-                  type="checkbox"
-                  checked={autoSync}
-                  onChange={(e) => setAutoSync(e.target.checked)}
-                  disabled={isApplying}
-                />
+            <details className="import-meta-collapse">
+              <summary className="import-meta-summary">
+                <ShieldCheck size={14} className="text-pos" aria-hidden="true" />
                 <span>
-                  {isLiveConnected
-                    ? `Automatically sync Transactions, Accounts & Import_Log to Google Sheet "${activeSheet?.title}"`
-                    : 'Auto-sync to Google Sheets when signed in (currently saves to local vault in Demo Mode)'}
+                  Auto-sync: <strong>{autoSync ? 'ON' : 'OFF'}</strong> · Local PII redaction
                 </span>
-              </label>
-            </div>
+              </summary>
+              <div className="import-meta-body">
+                <label className="ibkr-checkbox-row" htmlFor="chk-bank-autosync-sheets">
+                  <input
+                    id="chk-bank-autosync-sheets"
+                    type="checkbox"
+                    checked={autoSync}
+                    onChange={(e) => setAutoSync(e.target.checked)}
+                    disabled={isApplying}
+                  />
+                  <span>
+                    {isLiveConnected
+                      ? `Sync Transactions, Accounts & Import_Log to "${activeSheet?.title}"`
+                      : 'Auto-sync to Google Sheets when signed in (saves locally in Demo Mode)'}
+                  </span>
+                </label>
+                <p className="import-meta-hint">
+                  100% browser-local PDF/CSV parsing with automatic card &amp; holder PII redaction. A <strong>Pre-Bank Import</strong> snapshot is saved automatically.
+                </p>
+              </div>
+            </details>
 
-            <div className="ibkr-privacy-note">
-              <ShieldCheck size={16} className="text-pos" aria-hidden="true" />
-              <span>
-                100% browser-local PDF/CSV parsing with automatic card &amp; holder PII redaction. A <strong>Pre-Bank Import</strong> snapshot will be saved automatically.
-              </span>
-            </div>
-
-            <div className="modal-actions">
+            <div className="import-sticky-footer">
               <button
                 type="button"
                 id="btn-bank-reset"
@@ -1606,7 +1672,7 @@ function BankImportContent({
                 onClick={resetAll}
                 disabled={isApplying}
               >
-                Clear Batch
+                Clear
               </button>
               <button
                 type="button"
@@ -1623,8 +1689,12 @@ function BankImportContent({
                 }}
               >
                 {isApplying
-                  ? 'Applying Import...'
-                  : `Confirm Import (+${counts.addedNewTxns} new${counts.mergedOverlaps > 0 ? `, ~${counts.mergedOverlaps} merged` : ''}, ~${counts.editedAccounts} accts)`}
+                  ? 'Importing...'
+                  : counts.addedNewTxns > 0 || counts.mergedOverlaps > 0
+                    ? `Import (${counts.addedNewTxns}${counts.mergedOverlaps > 0 ? ` + ${counts.mergedOverlaps} merge` : ''})`
+                    : counts.editedAccounts > 0
+                      ? `Update ${counts.editedAccounts} Accts`
+                      : 'Import'}
               </button>
             </div>
           </>

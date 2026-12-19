@@ -864,34 +864,38 @@ function IbkrImportContent({
               </div>
             ) : null}
 
-            <div className="ibkr-options-box">
-              <label
-                className="ibkr-checkbox-row"
-                htmlFor="chk-ibkr-autosync-sheets"
-              >
-                <input
-                  id="chk-ibkr-autosync-sheets"
-                  type="checkbox"
-                  checked={autoSync}
-                  onChange={(e) => setAutoSync(e.target.checked)}
-                  disabled={isApplying}
-                />
+            <details className="import-meta-collapse">
+              <summary className="import-meta-summary">
+                <ShieldCheck size={14} className="text-pos" aria-hidden="true" />
                 <span>
-                  {appMode === 'live' && activeSheet && (signedIn || bridgeConnected)
-                    ? `Automatically sync portfolio & Import_Log to Google Sheet "${activeSheet.title}"`
-                    : 'Auto-sync to Google Sheets when connected (currently saved locally in Demo Mode)'}
+                  Auto-sync: <strong>{autoSync ? 'ON' : 'OFF'}</strong> · Pre-IBKR snapshot
                 </span>
-              </label>
-            </div>
+              </summary>
+              <div className="import-meta-body">
+                <label
+                  className="ibkr-checkbox-row"
+                  htmlFor="chk-ibkr-autosync-sheets"
+                >
+                  <input
+                    id="chk-ibkr-autosync-sheets"
+                    type="checkbox"
+                    checked={autoSync}
+                    onChange={(e) => setAutoSync(e.target.checked)}
+                    disabled={isApplying}
+                  />
+                  <span>
+                    {appMode === 'live' && activeSheet && (signedIn || bridgeConnected)
+                      ? `Sync portfolio & Import_Log to "${activeSheet.title}"`
+                      : 'Auto-sync to Google Sheets when connected (saved locally in Demo Mode)'}
+                  </span>
+                </label>
+                <p className="import-meta-hint">
+                  A local <strong>Pre-IBKR Import</strong> snapshot is saved automatically before updating your portfolio.
+                </p>
+              </div>
+            </details>
 
-            <div className="ibkr-privacy-note">
-              <ShieldCheck size={16} className="text-pos" aria-hidden="true" />
-              <span>
-                A local <strong>Pre-IBKR Import</strong> snapshot will be saved automatically before updating your portfolio.
-              </span>
-            </div>
-
-            <div className="modal-actions">
+            <div className="import-sticky-footer">
               <button
                 type="button"
                 id="btn-ibkr-choose-other"
@@ -899,7 +903,7 @@ function IbkrImportContent({
                 onClick={resetToUpload}
                 disabled={isApplying}
               >
-                Choose Another File
+                Change File
               </button>
               <button
                 type="button"
@@ -910,7 +914,7 @@ function IbkrImportContent({
                 }}
                 disabled={hasInvalidTickers || nothingSelectedToImport || isApplying}
               >
-                {isApplying ? 'Importing...' : 'Confirm Import'}
+                {isApplying ? 'Importing...' : 'Import'}
               </button>
             </div>
           </>

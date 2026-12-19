@@ -1,24 +1,24 @@
 :root {
   color-scheme: dark;
-  /* Obsidian & Slate Dark Surfaces */
-  --bg-canvas: #0b0e11;
-  --bg-canvas-glow: #131a24;
-  --bg-surface: #12161c;
-  --bg-hero-top: #161c24;
-  --bg-elevated: #191f28;
-  --bg-interactive: #212936;
-  --bg-file-hover: #293342;
-  --bg-overlay: rgba(8, 10, 13, 0.78);
-  --bg-topbar-glass: rgba(11, 14, 17, 0.88);
-  --bg-nav-glass: rgba(11, 14, 17, 0.92);
-  --bg-sticky-glass: rgba(18, 22, 28, 0.88);
+  /* Pitch-Black OLED Dark Surfaces (Spendee-inspired) */
+  --bg-canvas: #000000;
+  --bg-canvas-glow: #000000;
+  --bg-surface: #161618;
+  --bg-hero-top: #18181b;
+  --bg-elevated: #1c1c1f;
+  --bg-interactive: #27272a;
+  --bg-file-hover: #323236;
+  --bg-overlay: rgba(0, 0, 0, 0.8);
+  --bg-topbar-glass: rgba(0, 0, 0, 0.88);
+  --bg-nav-glass: rgba(18, 18, 20, 0.92);
+  --bg-sticky-glass: rgba(22, 22, 24, 0.92);
 
   /* Hairlines & Depth */
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-medium: rgba(255, 255, 255, 0.13);
-  --border-strong: rgba(255, 255, 255, 0.22);
-  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.35);
-  --shadow-sheet: 0 -10px 40px rgba(0, 0, 0, 0.65);
+  --border-medium: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --shadow-card: 0 2px 16px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 -10px 40px rgba(0, 0, 0, 0.8);
 
   /* Typography Colors */
   --text-primary: #f1f5f9;
@@ -63,17 +63,17 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg-canvas: #f3f6fb;
-  --bg-canvas-glow: #e4edf8;
+  --bg-canvas: #f4f5f7;
+  --bg-canvas-glow: #f4f5f7;
   --bg-surface: #ffffff;
-  --bg-hero-top: #f8fafd;
-  --bg-elevated: #eef2f8;
-  --bg-interactive: #e2e8f0;
-  --bg-file-hover: #cbd5e1;
+  --bg-hero-top: #ffffff;
+  --bg-elevated: #f1f3f6;
+  --bg-interactive: #e5e7eb;
+  --bg-file-hover: #d1d5db;
   --bg-overlay: rgba(15, 23, 42, 0.45);
-  --bg-topbar-glass: rgba(248, 250, 252, 0.88);
-  --bg-nav-glass: rgba(255, 255, 255, 0.92);
-  --bg-sticky-glass: rgba(255, 255, 255, 0.9);
+  --bg-topbar-glass: rgba(244, 245, 247, 0.9);
+  --bg-nav-glass: rgba(255, 255, 255, 0.94);
+  --bg-sticky-glass: rgba(255, 255, 255, 0.92);
 
   --border-subtle: rgba(15, 23, 42, 0.09);
   --border-medium: rgba(15, 23, 42, 0.16);
