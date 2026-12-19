@@ -8,6 +8,7 @@ import {
   Minimize2,
   Monitor,
   Moon,
+  Palette,
   Plus,
   RefreshCw,
   SlidersHorizontal,
@@ -24,6 +25,7 @@ export interface TopBarProps {
 export function TopBar({ onOpenQuickAdd }: TopBarProps) {
   const {
     mode,
+    localOnlyMode,
     activeSheet,
     stealthMode,
     layoutMode,
@@ -35,6 +37,7 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
     cycleLayoutMode,
     cycleThemeMode,
     openLayoutEditor,
+    openUiSwitcher,
     syncNow,
     lockNow,
   } = useFinance();
@@ -85,13 +88,15 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
     mode === 'live'
       ? activeSheet?.title || 'Live Sheet'
       : activeSheet?.title
-        ? `Demo · ${activeSheet.title}`
-        : 'Demo Mode';
+        ? `${localOnlyMode ? 'Local' : 'Demo'} · ${activeSheet.title}`
+        : localOnlyMode
+          ? 'Local Vault'
+          : 'Demo Mode';
 
   const dotClass =
     mode === 'live'
       ? 'sheet-status-dot is-live'
-      : activeSheet
+      : activeSheet || localOnlyMode
         ? 'sheet-status-dot is-linked'
         : 'sheet-status-dot';
 
@@ -206,9 +211,20 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
         ) : null}
 
         <button
-          id="btn-theme-toggle"
+          id="btn-ui-switcher"
           type="button"
           className="icon-btn top-bar-icon-btn"
+          onClick={openUiSwitcher}
+          aria-label="Open quick UI switcher"
+          title="Quick UI Switcher (Theme, Density, Budget View, Preset)"
+        >
+          <Palette size={17} aria-hidden="true" />
+        </button>
+
+        <button
+          id="btn-theme-toggle"
+          type="button"
+          className="icon-btn top-bar-icon-btn top-bar-wide-only"
           onClick={cycleThemeMode}
           aria-label={themeTitle}
           title={themeTitle}

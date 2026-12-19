@@ -16,12 +16,18 @@ import {
   PIN_META_KEY,
   SNAPSHOTS_KEY,
   VAULT_DATA_KEY,
+  createRecoveryKeyConfig,
   disablePinLock,
   enablePinLock,
+  generateRecoveryKey,
   loadPinMeta,
+  normalizeRecoveryKey,
+  rotatePinMeta,
   savePinMeta,
   setPasskeyAutoPromptOnPinMeta,
   setPasskeyOnPinMeta,
+  setRecoveryOnPinMeta,
+  unwrapPinWithRecoveryKey,
   verifyPin,
   wipeLocalVault,
 } from '../pinLock';
@@ -419,6 +425,7 @@ describe('pinLock', () => {
       lockedUntil: null,
       verifier: null,
       passkey: null,
+      recovery: null,
     });
 
     localStorage.setItem(PIN_META_KEY, '{not-valid-json');
@@ -630,6 +637,51 @@ describe('pinLock', () => {
       });
     }
   });
+
+  it('generates readable 24-char recovery keys, unwraps PIN, rotates PIN & recovery key, and clears on disable/wipe', async () => {
+    const key = generateRecoveryKey();
+    expect(key).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}(-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}){5}$/);
+    expect(normalizeRecoveryKey(`  ${key.toLowerCase()}  `)).toBe(
+      key.replace(/-/g, ''),
+    );
+
+    await enablePinLock('246810');
+    const { recoveryKey, config } = await createRecoveryKeyConfig('246810', key);
+    setRecoveryOnPinMeta(config);
+    expect(loadPinMeta().recovery?.enabled).toBe(true);
+
+    // Wrong recovery key fails cleanly
+    const badUnwrap = await unwrapPinWithRecoveryKey('AAAA-BBBB-CCCC-DDDD-EEEE-FFFF');
+    expect(badUnwrap.ok).toBe(false);
+    expect(badUnwrap.pin).toBeUndefined();
+
+    // Valid recovery key unwraps PIN regardless of case/spaces/hyphens
+    const goodUnwrap = await unwrapPinWithRecoveryKey(
+      ` ${recoveryKey.toLowerCase().replace(/-/g, ' ')} `,
+    );
+    expect(goodUnwrap.ok).toBe(true);
+    expect(goodUnwrap.pin).toBe('246810');
+
+    // Rotate PIN -> rejects old PIN & old recovery key, accepts new PIN & new recovery key
+    const rotated = await rotatePinMeta('135790', 10);
+    expect(rotated.meta.autoLockMinutes).toBe(10);
+    expect(rotated.meta.passkey).toBeNull();
+    expect(rotated.recoveryKey).not.toBe(recoveryKey);
+    expect((await verifyPin('246810')).ok).toBe(false);
+    expect((await verifyPin('135790')).ok).toBe(true);
+    expect((await unwrapPinWithRecoveryKey(recoveryKey)).ok).toBe(false);
+    expect((await unwrapPinWithRecoveryKey(rotated.recoveryKey)).pin).toBe('135790');
+
+    // Clearing recovery metadata on disable/wipe
+    disablePinLock();
+    expect(loadPinMeta().recovery ?? null).toBeNull();
+
+    await enablePinLock('654321');
+    const { config: rec2 } = await createRecoveryKeyConfig('654321');
+    setRecoveryOnPinMeta(rec2);
+    wipeLocalVault();
+    expect(loadPinMeta().recovery ?? null).toBeNull();
+  }, 20_000);
 });
 
 describe('vaultSecrets & bridge validation', () => {

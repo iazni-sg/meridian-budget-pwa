@@ -2809,3 +2809,203 @@
   text-align: right;
   font-weight: 600;
 }
+
+/* =========================================================
+   Vault Sub-Tabs, Segmented Switchers & Recovery Key Box
+   ========================================================= */
+
+.vault-subtabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.vault-subtab-btn {
+  min-height: 40px;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vault-subtab-btn.is-active {
+  background: var(--bg-elevated);
+  border-color: rgba(0, 200, 150, 0.45);
+  color: var(--accent-emerald);
+}
+
+.segmented-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.segmented-btn {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.segmented-btn.is-active {
+  background: var(--bg-elevated);
+  border-color: rgba(0, 200, 150, 0.45);
+  color: var(--accent-emerald);
+}
+
+.recovery-key-box {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recovery-key-value {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  word-break: break-all;
+  color: var(--text-primary);
+}
+
+.budget-mode-toggle {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.budget-mode-btn {
+  min-height: 28px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.budget-mode-btn.is-active {
+  background: rgba(0, 200, 150, 0.16);
+  color: var(--accent-emerald);
+}
+
+.goal-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.goal-row-card {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.goal-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.goal-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pace-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.pace-ceiling-line {
+  stroke: var(--text-muted, #94a3b8);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  fill: none;
+}
+
+.pace-actual-line {
+  stroke: var(--accent-emerald);
+  stroke-width: 2.5;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pace-actual-line.is-over {
+  stroke: var(--accent-coral);
+}
+
+.debt-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.debt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.debt-table th,
+.debt-table td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.debt-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.debt-table td.num,
+.debt-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+

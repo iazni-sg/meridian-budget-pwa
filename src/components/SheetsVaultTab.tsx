@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Ban,
+  BookOpen,
   CheckCircle2,
   Copy,
   Download,
@@ -31,19 +32,22 @@ import {
   Trash2,
   Unlock,
   Upload,
+  X,
 } from 'lucide-react';
 import { isPlatformAuthenticatorAvailable } from '../security/passkey';
 import { FIXED_PIN_LENGTH } from '../security/pinLock';
 import { generateBridgeSecret } from '../security/vaultSecrets';
 import { MERIDIAN_APPS_SCRIPT_TEMPLATE } from '../services/appsScriptBridgeTemplate';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
-import { useFinance } from '../store/financeStore';
+import { useFinance, type VaultSubtab } from '../store/financeStore';
 import type {
+  BudgetMode,
   DensityMode,
   DriveScanItem,
   DriveStatementFile,
   LayoutMode,
   ThemeMode,
+  UiPreset,
 } from '../types/finance';
 import { BankImportModal } from './BankImportModal';
 import { IbkrImportModal } from './IbkrImportModal';
@@ -71,10 +75,14 @@ function formatDriveFileSize(sizeBytes: number): string {
 export function SheetsVaultTab() {
   const {
     mode,
+    localOnlyMode,
+    activeVaultSubtab,
     layoutMode,
     themeMode,
     resolvedTheme,
     densityMode,
+    budgetMode,
+    uiPreset,
     userLayoutConfig,
     autoSyncOnImport,
     clientId,
@@ -91,12 +99,19 @@ export function SheetsVaultTab() {
     snapshots,
     healthReport,
     pinMeta,
+    pendingRecoveryKey,
+    clearPendingRecoveryKey,
     isSyncing,
     syncStatus,
+    setActiveVaultSubtab,
     setLayoutMode,
     setThemeMode,
     setDensityMode,
+    setBudgetMode,
+    setUiPreset,
     openLayoutEditor,
+    openNoApiGuide,
+    startLocalOnlyMode,
     setAutoSyncOnImport,
     setClientId,
     configureAppsScriptBridge,
@@ -124,6 +139,8 @@ export function SheetsVaultTab() {
     exportBackupJson,
     exportAllCsv,
     setupPin,
+    changePin,
+    regenerateRecoveryKey,
     setupPasskey,
     removePasskey,
     setPasskeyAutoPrompt,
@@ -143,6 +160,7 @@ export function SheetsVaultTab() {
   const [bridgeConnecting, setBridgeConnecting] = useState(false);
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false);
   const [sheetUrlInput, setSheetUrlInput] = useState('');
   const [driveUrlInput, setDriveUrlInput] = useState('');
   const [driveDownloading, setDriveDownloading] = useState(false);
@@ -164,6 +182,9 @@ export function SheetsVaultTab() {
   const [snapshotLabel, setSnapshotLabel] = useState('');
   const [setupPinInput, setSetupPinInput] = useState('');
   const [autoLockMins, setAutoLockMins] = useState(5);
+  const [changePinCurrent, setChangePinCurrent] = useState('');
+  const [changePinNext, setChangePinNext] = useState('');
+  const [changingPin, setChangingPin] = useState(false);
   const [disablePinInput, setDisablePinInput] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [vaultSearch, setVaultSearch] = useState('');
@@ -282,6 +303,52 @@ export function SheetsVaultTab() {
     }
   };
 
+  const handleChangePin = async () => {
+    if (!/^\d{4,8}$/.test(changePinCurrent)) {
+      pushToast('error', 'Enter your current PIN first.');
+      return;
+    }
+    if (
+      changePinNext.length !== FIXED_PIN_LENGTH ||
+      !/^\d{6}$/.test(changePinNext)
+    ) {
+      pushToast('error', `New PIN must be ${FIXED_PIN_LENGTH} numeric digits.`);
+      return;
+    }
+    setChangingPin(true);
+    try {
+      const res = await changePin(changePinCurrent, changePinNext);
+      if (res.ok) {
+        setChangePinCurrent('');
+        setChangePinNext('');
+      } else if (res.error) {
+        pushToast('error', res.error);
+      }
+    } finally {
+      setChangingPin(false);
+    }
+  };
+
+  const handleCopyRecoveryKey = async () => {
+    if (!pendingRecoveryKey) return;
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function'
+      ) {
+        await navigator.clipboard.writeText(pendingRecoveryKey);
+        setCopiedRecoveryKey(true);
+        setTimeout(() => setCopiedRecoveryKey(false), 2000);
+        pushToast('success', 'Copied Recovery Key. Store it safely offline.');
+      } else {
+        pushToast('info', 'Copy the Recovery Key text manually.');
+      }
+    } catch {
+      pushToast('info', 'Copy the Recovery Key text manually.');
+    }
+  };
+
   const handleDisablePin = async () => {
     if (!/^\d{4,8}$/.test(disablePinInput)) {
       pushToast('error', 'Enter your current PIN to disable lock.');
@@ -314,10 +381,13 @@ export function SheetsVaultTab() {
         : 'pill pill-neg';
 
   const normalizedVaultQuery = vaultSearch.trim().toLowerCase();
+  const isSearchingVault = normalizedVaultQuery.length > 0;
   const matchesVaultCard = (...keywords: string[]): boolean => {
     if (!normalizedVaultQuery) return true;
     return keywords.some((kw) => kw.toLowerCase().includes(normalizedVaultQuery));
   };
+  const inSubtab = (subtab: VaultSubtab): boolean =>
+    isSearchingVault || activeVaultSubtab === subtab;
 
   const filteredSavedSheets = normalizedVaultQuery
     ? savedSheets.filter(
@@ -348,13 +418,15 @@ export function SheetsVaultTab() {
   const orderedVaultCards = getOrderedVisibleCards(userLayoutConfig, 'sheets');
   const vaultOrderOf = (cardId: string) => orderedVaultCards.indexOf(cardId);
   const showCard1 =
+    inSubtab('sync') &&
     orderedVaultCards.includes('vault-google') &&
     matchesVaultCard(
-      '1. google connection auth oauth client id setup sync sign in',
+      '1. google connection auth oauth client id setup sync sign in bridge apps script no api local',
       clientIdInput,
       syncStatus.message ?? '',
     );
   const showCard2 =
+    inSubtab('sync') &&
     orderedVaultCards.includes('vault-sheet') &&
     (matchesVaultCard(
       '2. paste switch google sheet link copy drive version history saved switcher fresh template starter blank create reset',
@@ -363,6 +435,7 @@ export function SheetsVaultTab() {
     ) ||
       filteredSavedSheets.length > 0);
   const showCardDrive =
+    inSubtab('sync') &&
     orderedVaultCards.includes('vault-drive') &&
     matchesVaultCard(
       'google drive statement folder watch auto scan pdf csv icloud subfolder immutable id',
@@ -370,25 +443,34 @@ export function SheetsVaultTab() {
       driveFolder?.folderId ?? '',
     );
   const showCard3 =
+    inSubtab('backup') &&
     orderedVaultCards.includes('vault-doctor') &&
     matchesVaultCard(
-      '3. sheet doctor recovery schema v2 corruption repair health scan',
+      '3. sheet doctor recovery schema v2 v3 corruption repair health scan',
     );
   const showCard4 =
+    inSubtab('backup') &&
     orderedVaultCards.includes('vault-snapshots') &&
     (matchesVaultCard(
       '4. snapshots portability json csv backup export import ibkr bank pdf auto-sync',
     ) ||
       filteredSnapshots.length > 0);
   const showCard5 =
+    inSubtab('security') &&
     orderedVaultCards.includes('vault-security') &&
     matchesVaultCard(
-      '5. owasp security encryption aes-256-gcm pbkdf2 pin lock 6-digit passkey face id touch id biometric wipe',
+      '5. owasp security encryption aes-256-gcm pbkdf2 pin lock change reset recovery key 6-digit passkey face id touch id biometric wipe',
     );
   const showCard6 =
+    inSubtab('display') &&
     orderedVaultCards.includes('vault-display') &&
     matchesVaultCard(
-      '6. display theme appearance dark light system auto density compact standard screen size layout fullscreen iphone ipad mac',
+      '6. display theme appearance dark light system auto density compact standard budget mode 50/30/20 flex preset simple full screen size layout fullscreen iphone ipad mac',
+    );
+  const showCardNoApi =
+    inSubtab('display') &&
+    matchesVaultCard(
+      'no google api sheets local only private mode offline demo guide apps script bridge json csv backup',
     );
 
   return (
@@ -420,9 +502,43 @@ export function SheetsVaultTab() {
           className="field-input"
           value={vaultSearch}
           onChange={(e) => setVaultSearch(e.target.value)}
-          placeholder="Search vault settings, linked sheets, or snapshots..."
+          placeholder="Search vault settings or snapshots..."
           aria-label="Search Sheets and Security Vault"
         />
+      </div>
+
+      <div
+        id="vault-subtabs"
+        className="vault-subtabs"
+        role="tablist"
+        aria-label="Sheets and Security Vault sections"
+      >
+        {(
+          [
+            { id: 'sync', label: 'Sync' },
+            { id: 'backup', label: 'Backup' },
+            { id: 'security', label: 'Security' },
+            { id: 'display', label: 'Display' },
+          ] as const
+        ).map(({ id, label }) => {
+          const active = !isSearchingVault && activeVaultSubtab === id;
+          return (
+            <button
+              key={id}
+              id={`btn-vault-tab-${id}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`vault-subtab-btn${active ? ' is-active' : ''}`}
+              onClick={() => {
+                setVaultSearch('');
+                setActiveVaultSubtab(id);
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="vault-stack">
@@ -441,14 +557,18 @@ export function SheetsVaultTab() {
               className={
                 mode === 'live' && (signedIn || bridgeConnected)
                   ? 'pill pill-pos'
-                  : 'pill pill-neutral'
+                  : localOnlyMode
+                    ? 'pill pill-sky'
+                    : 'pill pill-neutral'
               }
             >
               {mode === 'live' && bridgeConnected
                 ? 'Seamless Bridge Active'
                 : mode === 'live' && signedIn
                   ? 'Connected to Google Sheets'
-                  : 'Demo Mode'}
+                  : localOnlyMode
+                    ? 'Local-Only Private Mode'
+                    : 'Demo Mode'}
             </span>
           </div>
 
@@ -788,8 +908,19 @@ export function SheetsVaultTab() {
           </div>
 
           <div className="card-elevated">
-            <div className="section-heading" style={{ marginBottom: 6 }}>
-              Quick OAuth Setup (See SETUP.md)
+            <div className="vault-card-header" style={{ marginBottom: 6 }}>
+              <div className="section-heading" style={{ marginBottom: 0 }}>
+                Quick OAuth Setup (See SETUP.md)
+              </div>
+              <button
+                type="button"
+                id="btn-card1-no-api-guide"
+                className="btn btn-secondary btn-compact"
+                onClick={openNoApiGuide}
+              >
+                <BookOpen size={14} aria-hidden="true" />
+                <span>No Google API access?</span>
+              </button>
             </div>
             <ol className="vault-steps">
               <li>
@@ -1591,6 +1722,65 @@ export function SheetsVaultTab() {
             </li>
           </ul>
 
+          {pendingRecoveryKey ? (
+            <div
+              id="recovery-key-box"
+              className="recovery-key-box"
+              role="region"
+              aria-label="One-time Recovery Key"
+            >
+              <div
+                className="vault-card-header"
+                style={{
+                  marginBottom: 0,
+                  flexWrap: 'nowrap',
+                  alignItems: 'center',
+                }}
+              >
+                <span className="section-heading" style={{ marginBottom: 0 }}>
+                  Save Recovery Key
+                </span>
+                <button
+                  type="button"
+                  id="btn-dismiss-recovery-key"
+                  className="icon-btn"
+                  aria-label="Dismiss Recovery Key banner"
+                  onClick={clearPendingRecoveryKey}
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+              <div id="recovery-key-display" className="recovery-key-value mono-num">
+                {pendingRecoveryKey}
+              </div>
+              <p className="field-hint" style={{ margin: 0 }}>
+                Store this key offline (e.g., password manager or printed note). It is shown only once and lets you reset a forgotten PIN without losing local vault data.
+              </p>
+              <div className="vault-actions-wrap">
+                <button
+                  type="button"
+                  id="btn-copy-recovery-key"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => {
+                    void handleCopyRecoveryKey();
+                  }}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>{copiedRecoveryKey ? 'Copied Key' : 'Copy Key'}</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-saved-recovery-key"
+                  className="btn btn-primary btn-compact"
+                  onClick={clearPendingRecoveryKey}
+                >
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  <span>I&apos;ve Saved It</span>
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {!pinMeta.enabled ? (
             <div className="form-stack">
               <div className="form-row-2">
@@ -1756,6 +1946,97 @@ export function SheetsVaultTab() {
                     </span>
                   </button>
                 )}
+              </div>
+
+              <div className="card-elevated">
+                <div className="vault-card-header" style={{ marginBottom: 6 }}>
+                  <span className="section-heading" style={{ marginBottom: 0 }}>
+                    Recovery Key &amp; Change PIN
+                  </span>
+                  <span
+                    className={
+                      pinMeta.recovery?.enabled ? 'pill pill-pos' : 'pill pill-neutral'
+                    }
+                  >
+                    {pinMeta.recovery?.enabled ? 'Key Active' : 'Not Set'}
+                  </span>
+                </div>
+                <p className="field-hint" style={{ margin: '0 0 8px' }}>
+                  {pinMeta.recovery?.enabled
+                    ? 'Your 24-character Recovery Key lets you reset a forgotten PIN directly from the lock screen without wiping local data.'
+                    : 'Generate a 24-character Recovery Key to reset a forgotten PIN without losing local data.'}
+                </p>
+                <button
+                  type="button"
+                  id="btn-regenerate-recovery-key"
+                  className="btn btn-secondary btn-compact btn-full"
+                  onClick={() => {
+                    void regenerateRecoveryKey();
+                  }}
+                >
+                  <KeyRound size={15} aria-hidden="true" />
+                  <span>
+                    {pinMeta.recovery?.enabled
+                      ? 'Regenerate Recovery Key'
+                      : 'Generate Recovery Key'}
+                  </span>
+                </button>
+
+                <hr className="vault-divider" style={{ margin: '12px 0' }} />
+
+                <div className="field-group">
+                  <span className="field-label">Change PIN (rotates Recovery Key)</span>
+                  <div className="form-row-2">
+                    <input
+                      id="input-change-pin-current"
+                      className="field-input mono-num"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={8}
+                      placeholder="Current PIN"
+                      autoComplete="current-password"
+                      aria-label="Current PIN to change"
+                      value={changePinCurrent}
+                      onChange={(e) =>
+                        setChangePinCurrent(
+                          e.target.value.replace(/\D/g, '').slice(0, 8),
+                        )
+                      }
+                    />
+                    <input
+                      id="input-change-pin-new"
+                      className="field-input mono-num"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={FIXED_PIN_LENGTH}
+                      placeholder="New 6-digit PIN"
+                      autoComplete="new-password"
+                      aria-label="New 6-digit PIN"
+                      value={changePinNext}
+                      onChange={(e) =>
+                        setChangePinNext(
+                          e.target.value
+                            .replace(/\D/g, '')
+                            .slice(0, FIXED_PIN_LENGTH),
+                        )
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-change-pin"
+                    className="btn btn-secondary btn-compact btn-full"
+                    disabled={changingPin}
+                    onClick={() => {
+                      void handleChangePin();
+                    }}
+                  >
+                    <KeyRound size={15} aria-hidden="true" />
+                    <span>{changingPin ? 'Updating PIN…' : 'Update PIN'}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="field-group">
@@ -2013,6 +2294,96 @@ export function SheetsVaultTab() {
             </div>
           </div>
 
+          <div className="field-group">
+            <span className="field-label">Budget View Mode</span>
+            <div
+              className="form-row-2"
+              role="radiogroup"
+              aria-label="Budget view mode"
+            >
+              {(
+                [
+                  {
+                    id: '50-30-20',
+                    label: '50 / 30 / 20',
+                    hint: 'Needs / Wants / Savings',
+                  },
+                  {
+                    id: 'flex',
+                    label: 'Flex Mode',
+                    hint: 'Fixed / Non-Monthly / Flex',
+                  },
+                ] as const
+              ).map(({ id, label, hint }) => {
+                const active = budgetMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    id={`btn-vault-budget-${id}`}
+                    role="radio"
+                    aria-checked={active}
+                    className={
+                      active ? 'layout-option-btn is-active' : 'layout-option-btn'
+                    }
+                    onClick={() => {
+                      setBudgetMode(id as BudgetMode);
+                      pushToast('info', `Budget view set to ${label}.`);
+                    }}
+                  >
+                    <span className="layout-option-label">{label}</span>
+                    <span className="layout-option-hint">{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="field-group">
+            <span className="field-label">Interface Complexity Preset</span>
+            <div
+              className="form-row-2"
+              role="radiogroup"
+              aria-label="Interface complexity preset"
+            >
+              {(
+                [
+                  {
+                    id: 'full',
+                    label: 'Full Dashboard',
+                    hint: 'All charts & Sankey flows',
+                  },
+                  {
+                    id: 'simple',
+                    label: 'Simple Mode',
+                    hint: 'Streamlined essential cards',
+                  },
+                ] as const
+              ).map(({ id, label, hint }) => {
+                const active = uiPreset === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    id={`btn-vault-preset-${id}`}
+                    role="radio"
+                    aria-checked={active}
+                    className={
+                      active ? 'layout-option-btn is-active' : 'layout-option-btn'
+                    }
+                    onClick={() => {
+                      setUiPreset(id as UiPreset);
+                      pushToast('info', `UI preset set to ${label}.`);
+                    }}
+                  >
+                    <span className="layout-option-label">{label}</span>
+                    <span className="layout-option-hint">{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <button
             type="button"
             id="btn-customize-layout-vault"
@@ -2060,13 +2431,68 @@ export function SheetsVaultTab() {
         </article>
         )}
 
+        {showCardNoApi && (
+        <article
+          id="card-vault-no-api"
+          className="card vault-card"
+          style={{ order: orderedVaultCards.length + 1 }}
+        >
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <BookOpen size={18} className="text-sky" aria-hidden="true" />
+              <span>Using Meridian Without Google Sheets API</span>
+            </h2>
+            <span className={localOnlyMode ? 'pill pill-sky' : 'pill pill-neutral'}>
+              {localOnlyMode ? 'Local Vault Active' : '3 Free Paths'}
+            </span>
+          </div>
+          <p className="field-hint" style={{ margin: 0 }}>
+            During Google OAuth testing, you do not need Google Cloud API keys or OAuth approval to use Meridian privately:
+          </p>
+          <ol className="vault-steps">
+            <li>
+              <strong>Local-Only Private Mode ($0, offline):</strong> Store your encrypted vault strictly on this device with a 6-digit PIN + 24-char Recovery Key, and back up via JSON or CSV snapshots.
+            </li>
+            <li>
+              <strong>Apps Script Bridge ($0, no Google Cloud):</strong> Paste the included <code>Code.gs</code> into your own Google Sheet&apos;s Extensions → Apps Script to sync with zero OAuth expiry.
+            </li>
+            <li>
+              <strong>JSON / CSV Test &amp; Backup Loop:</strong> Import bank PDF/CSV, IBKR CSV, or the repo&apos;s synthetic starter workbook (<code>fixtures/starter-workbook/</code>).
+            </li>
+          </ol>
+          <div className="vault-actions-wrap">
+            <button
+              type="button"
+              id="btn-open-no-api-guide"
+              className="btn btn-secondary btn-compact"
+              onClick={openNoApiGuide}
+            >
+              <BookOpen size={15} aria-hidden="true" />
+              <span>Open Full Guide</span>
+            </button>
+            <button
+              type="button"
+              id="btn-vault-start-local-only"
+              className="btn btn-primary btn-compact"
+              onClick={startLocalOnlyMode}
+            >
+              <ShieldCheck size={15} aria-hidden="true" />
+              <span>
+                {localOnlyMode ? 'Local-Only Active' : 'Start Local-Only Mode'}
+              </span>
+            </button>
+          </div>
+        </article>
+        )}
+
         {!showCard1 &&
         !showCard2 &&
         !showCardDrive &&
         !showCard3 &&
         !showCard4 &&
         !showCard5 &&
-        !showCard6 ? (
+        !showCard6 &&
+        !showCardNoApi ? (
           <div className="card empty-state-card">
             <Search size={24} className="text-muted" aria-hidden="true" />
             <h2 className="empty-state-title">No matching Vault settings</h2>

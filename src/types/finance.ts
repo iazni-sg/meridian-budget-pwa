@@ -14,6 +14,8 @@ export type NavTab = 'overview' | 'activity' | 'recurring' | 'investments' | 'sh
 export type LayoutMode = 'auto' | 'compact' | 'wide';
 export type ThemeMode = 'auto' | 'dark' | 'light';
 export type DensityMode = 'standard' | 'compact';
+export type BudgetMode = '50-30-20' | 'flex';
+export type UiPreset = 'full' | 'simple';
 
 export interface UserLayoutConfig {
   tabOrder: NavTab[];
@@ -249,6 +251,12 @@ export interface PasskeyConfig {
   createdAt: string;
 }
 
+export interface RecoveryKeyConfig {
+  enabled: boolean;
+  wrappedPin: EncryptedEnvelope;
+  createdAt: string;
+}
+
 export type VaultLockReason = 'startup' | 'inactivity' | 'manual';
 
 export interface PinLockMeta {
@@ -259,6 +267,7 @@ export interface PinLockMeta {
   lockedUntil: number | null;
   verifier: EncryptedEnvelope | null;
   passkey?: PasskeyConfig | null;
+  recovery?: RecoveryKeyConfig | null;
 }
 
 export type SyncPhase = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';

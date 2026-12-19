@@ -16,12 +16,16 @@ import {
 } from '../security/passkey';
 import {
   APP_PREFS_KEY,
+  createRecoveryKeyConfig,
   disablePinLock,
   enablePinLock,
   FIXED_PIN_LENGTH,
   loadPinMeta,
+  rotatePinMeta,
   setPasskeyAutoPromptOnPinMeta,
   setPasskeyOnPinMeta,
+  setRecoveryOnPinMeta,
+  unwrapPinWithRecoveryKey,
   VAULT_DATA_KEY,
   verifyPin,
   wipeLocalVault,
@@ -144,6 +148,7 @@ import type {
   BankImportApplyInput,
   BankImportApplyResult,
   BudgetCategory,
+  BudgetMode,
   DensityMode,
   DrivePreparedReviewBatch,
   DriveScanItem,
@@ -169,6 +174,7 @@ import type {
   ThemeMode,
   ToastMessage,
   Transaction,
+  UiPreset,
   UserLayoutConfig,
   VaultLockReason,
 } from '../types/finance';
@@ -186,12 +192,17 @@ import {
 
 export type AppMode = 'demo' | 'live';
 
+export type VaultSubtab = 'sync' | 'backup' | 'security' | 'display';
+
 interface StoredAppPrefs {
   mode: AppMode;
+  localOnlyMode?: boolean;
   stealthMode: boolean;
   layoutMode: LayoutMode;
   themeMode: ThemeMode;
   densityMode: DensityMode;
+  budgetMode?: BudgetMode;
+  uiPreset?: UiPreset;
   layoutConfig?: UserLayoutConfig;
   clientId: string;
   activeSheet: SheetRecord | null;
@@ -213,20 +224,27 @@ export interface PinActionResult {
   waitSeconds?: number;
   error?: string;
   dismissed?: boolean;
+  recoveryKey?: string;
 }
 
 export interface FinanceContextValue {
   mode: AppMode;
+  localOnlyMode: boolean;
   data: AppDataState;
   activeMonth: string;
   activeTab: NavTab;
+  activeVaultSubtab: VaultSubtab;
   stealthMode: boolean;
   layoutMode: LayoutMode;
   themeMode: ThemeMode;
   resolvedTheme: 'dark' | 'light';
   densityMode: DensityMode;
+  budgetMode: BudgetMode;
+  uiPreset: UiPreset;
   userLayoutConfig: UserLayoutConfig;
   layoutEditorOpen: boolean;
+  uiSwitcherOpen: boolean;
+  noApiGuideOpen: boolean;
   templateCleanupOpen: boolean;
   templateCleanupSummary: StarterDemoSummary;
   syncStatus: SyncStatus;
@@ -248,6 +266,8 @@ export interface FinanceContextValue {
   snapshots: SnapshotRecord[];
   healthReport: SheetHealthReport | null;
   pinMeta: PinLockMeta;
+  pendingRecoveryKey: string | null;
+  clearPendingRecoveryKey: () => void;
   locked: boolean;
   lockReason: VaultLockReason;
   toasts: ToastMessage[];
@@ -262,6 +282,7 @@ export interface FinanceContextValue {
 
   // Navigation & UI
   setActiveTab: (tab: NavTab) => void;
+  setActiveVaultSubtab: (subtab: VaultSubtab) => void;
   setActiveMonth: (yearMonth: string) => void;
   shiftActiveMonth: (delta: number) => void;
   setLayoutMode: (mode: LayoutMode) => void;
@@ -269,12 +290,19 @@ export interface FinanceContextValue {
   setThemeMode: (theme: ThemeMode) => void;
   cycleThemeMode: () => void;
   setDensityMode: (density: DensityMode) => void;
+  setBudgetMode: (mode: BudgetMode) => void;
+  setUiPreset: (preset: UiPreset) => void;
   setUserLayoutConfig: (
     next: UserLayoutConfig | ((prev: UserLayoutConfig) => UserLayoutConfig),
   ) => void;
   resetUserLayoutConfig: () => void;
   openLayoutEditor: () => void;
   closeLayoutEditor: () => void;
+  openUiSwitcher: () => void;
+  closeUiSwitcher: () => void;
+  openNoApiGuide: () => void;
+  closeNoApiGuide: () => void;
+  startLocalOnlyMode: () => void;
   openTemplateCleanup: () => void;
   closeTemplateCleanup: () => void;
   applyTemplateCleanup: (selection: TemplateCleanupSelection) => void;
@@ -376,6 +404,12 @@ export interface FinanceContextValue {
 
   // Security & PIN Lock + Passkey actions
   setupPin: (pin: string, autoLockMinutes?: number) => Promise<PinActionResult>;
+  changePin: (currentPin: string, newPin: string) => Promise<PinActionResult>;
+  resetPinWithRecoveryKey: (
+    recoveryKey: string,
+    newPin: string,
+  ) => Promise<PinActionResult>;
+  regenerateRecoveryKey: () => Promise<PinActionResult>;
   migrateToSixDigitPin: (newSixPin: string) => Promise<PinActionResult>;
   unlockWithPin: (pin: string) => Promise<PinActionResult>;
   unlockWithPasskey: (options?: {
@@ -646,11 +680,30 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const saved = initialPrefs.densityMode;
     return saved === 'compact' || saved === 'standard' ? saved : 'standard';
   });
+  const [localOnlyMode, setLocalOnlyMode] = useState<boolean>(() =>
+    Boolean(initialPrefs.localOnlyMode),
+  );
+  const [activeVaultSubtab, setActiveVaultSubtab] =
+    useState<VaultSubtab>('sync');
+  const [budgetMode, setBudgetModeState] = useState<BudgetMode>(() =>
+    initialPrefs.budgetMode === 'flex' ? 'flex' : '50-30-20',
+  );
+  const [uiPreset, setUiPresetState] = useState<UiPreset>(() =>
+    initialPrefs.uiPreset === 'simple' ? 'simple' : 'full',
+  );
   const [userLayoutConfig, setUserLayoutConfigState] =
     useState<UserLayoutConfig>(() =>
       sanitizeLayoutConfig(initialPrefs.layoutConfig),
     );
   const [layoutEditorOpen, setLayoutEditorOpen] = useState<boolean>(false);
+  const [uiSwitcherOpen, setUiSwitcherOpen] = useState<boolean>(false);
+  const [noApiGuideOpen, setNoApiGuideOpen] = useState<boolean>(false);
+  const [pendingRecoveryKey, setPendingRecoveryKey] = useState<string | null>(
+    null,
+  );
+  const clearPendingRecoveryKey = useCallback(() => {
+    setPendingRecoveryKey(null);
+  }, []);
   const [templateCleanupOpen, setTemplateCleanupOpen] = useState<boolean>(false);
   const [templateCleanupPrompted, setTemplateCleanupPrompted] =
     useState<boolean>(() => Boolean(initialPrefs.templateCleanupPrompted));
@@ -827,10 +880,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     saveStoredPrefs({
       mode,
+      localOnlyMode,
       stealthMode,
       layoutMode,
       themeMode,
       densityMode,
+      budgetMode,
+      uiPreset,
       layoutConfig: userLayoutConfig,
       clientId,
       activeSheet,
@@ -842,10 +898,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     });
   }, [
     mode,
+    localOnlyMode,
     stealthMode,
     layoutMode,
     themeMode,
     densityMode,
+    budgetMode,
+    uiPreset,
     userLayoutConfig,
     clientId,
     activeSheet,
@@ -907,6 +966,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return;
       }
       activePinRef.current = null;
+      setPendingRecoveryKey(null);
       setBridgeConfigSync(null);
       bridgeAutoSyncAttemptedRef.current = false;
       oauthCacheRestoredRef.current = false;
@@ -1772,6 +1832,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                   layout_config: serializeLayoutConfig(userLayoutConfig),
                   theme_mode: themeMode,
                   density_mode: densityMode,
+                  budget_mode: budgetMode,
+                  ui_preset: uiPreset,
                   drive_statement_folder: serializeDriveFolderConfig(driveFolder),
                 },
                 includePriceHistory: true,
@@ -1859,6 +1921,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       userLayoutConfig,
       themeMode,
       densityMode,
+      budgetMode,
+      uiPreset,
       driveFolder,
       persistSnapshotList,
       withDailyCheckpoint,
@@ -2531,6 +2595,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       ) {
         setDensityModeState(settings.density_mode);
       }
+      if (
+        settings.budget_mode === '50-30-20' ||
+        settings.budget_mode === 'flex'
+      ) {
+        setBudgetModeState(settings.budget_mode);
+      }
+      if (settings.ui_preset === 'full' || settings.ui_preset === 'simple') {
+        setUiPresetState(settings.ui_preset);
+      }
       if (typeof settings.drive_statement_folder === 'string') {
         const remoteDrive = parseDriveFolderConfigJson(
           settings.drive_statement_folder,
@@ -2649,9 +2722,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       layout_config: serializeLayoutConfig(userLayoutConfig),
       theme_mode: themeMode,
       density_mode: densityMode,
+      budget_mode: budgetMode,
+      ui_preset: uiPreset,
       drive_statement_folder: serializeDriveFolderConfig(driveFolder),
     };
-  }, [userLayoutConfig, themeMode, densityMode, driveFolder]);
+  }, [userLayoutConfig, themeMode, densityMode, budgetMode, uiPreset, driveFolder]);
 
   const latestSettingsRef =
     useRef<() => Record<string, string>>(buildSettingsPayload);
@@ -3948,11 +4023,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  // Security & PIN Lock + Passkey (WebAuthn PRF)
+  // Security & PIN Lock + Passkey (WebAuthn PRF) + Recovery Key
   const setupPin = useCallback(
     async (pin: string, autoLockMinutes = 5): Promise<PinActionResult> => {
       try {
-        const nextMeta = await enablePinLock(pin, autoLockMinutes);
+        await enablePinLock(pin, autoLockMinutes);
+        const { recoveryKey, config: recovery } = await createRecoveryKeyConfig(pin);
+        const nextMeta = setRecoveryOnPinMeta(recovery);
         activePinRef.current = pin;
         await enqueueVaultPersist(data, true, pin);
         await saveSnapshots(snapshots, pin);
@@ -3964,10 +4041,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           await saveEncryptedOAuthCache(oauthSnap, pin);
         }
         setPinMeta(nextMeta);
+        setPendingRecoveryKey(recoveryKey);
         setLocked(false);
         setDismissedLegacyUpgrade(false);
-        pushToast('success', 'AES-256-GCM 6-digit PIN lock enabled.');
-        return { ok: true };
+        pushToast('success', 'AES-256-GCM 6-digit PIN lock enabled. Save your Recovery Key.');
+        return { ok: true, recoveryKey };
       } catch (err) {
         const error =
           err instanceof Error ? err.message : 'Failed to enable PIN lock.';
@@ -3977,6 +4055,166 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     },
     [data, snapshots, enqueueVaultPersist, pushToast],
   );
+
+  const changePin = useCallback(
+    async (currentPin: string, newPin: string): Promise<PinActionResult> => {
+      if (locked) {
+        return { ok: false, error: 'Unlock your vault before changing PIN.' };
+      }
+      if (!/^\d{6}$/.test(newPin)) {
+        return { ok: false, error: 'New PIN must be exactly 6 numeric digits.' };
+      }
+      const check = await verifyPin(currentPin);
+      setPinMeta(check.meta);
+      if (!check.ok) {
+        const error =
+          check.waitSeconds > 0
+            ? `Too many failed attempts. Wait ${check.waitSeconds}s.`
+            : 'Current PIN is incorrect.';
+        return { ok: false, waitSeconds: check.waitSeconds, error };
+      }
+      try {
+        const rotated = await rotatePinMeta(newPin, check.meta.autoLockMinutes);
+        activePinRef.current = newPin;
+        await enqueueVaultPersist(data, true, newPin);
+        await saveSnapshots(snapshots, newPin);
+        if (bridgeConfigRef.current) {
+          await saveEncryptedBridgeConfig(bridgeConfigRef.current, newPin);
+        }
+        const oauthSnap = getTokenSessionSnapshot();
+        if (oauthSnap) {
+          await saveEncryptedOAuthCache(oauthSnap, newPin);
+        }
+        setPinMeta(rotated.meta);
+        setPendingRecoveryKey(rotated.recoveryKey);
+        setDismissedLegacyUpgrade(false);
+        pushToast(
+          'success',
+          'PIN updated and new Recovery Key generated. Re-enroll Face ID if desired.',
+        );
+        return { ok: true, recoveryKey: rotated.recoveryKey };
+      } catch (err) {
+        const error =
+          err instanceof Error ? err.message : 'Failed to change PIN.';
+        pushToast('error', error);
+        return { ok: false, error };
+      }
+    },
+    [locked, data, snapshots, enqueueVaultPersist, pushToast],
+  );
+
+  const resetPinWithRecoveryKey = useCallback(
+    async (recoveryKey: string, newPin: string): Promise<PinActionResult> => {
+      if (!/^\d{6}$/.test(newPin)) {
+        return { ok: false, error: 'New PIN must be exactly 6 numeric digits.' };
+      }
+      const unwrapped = await unwrapPinWithRecoveryKey(recoveryKey);
+      if (!unwrapped.ok || !unwrapped.pin) {
+        return {
+          ok: false,
+          error: unwrapped.error ?? 'Invalid recovery key.',
+        };
+      }
+      const oldPin = unwrapped.pin;
+      try {
+        const storage = getLocalStorageSafe();
+        let restoredData: AppDataState | null = null;
+        if (storage) {
+          const rawVault = storage.getItem(VAULT_DATA_KEY);
+          if (rawVault) {
+            try {
+              const parsed = JSON.parse(rawVault) as unknown;
+              if (isEncryptedEnvelope(parsed)) {
+                const decrypted = await decryptJson<AppDataState>(parsed, oldPin);
+                if (isValidAppDataShape(decrypted)) {
+                  restoredData = normalizeLoadedAppData(decrypted);
+                }
+              } else if (isValidAppDataShape(parsed)) {
+                restoredData = normalizeLoadedAppData(parsed);
+              }
+            } catch {
+              // Keep safe fallback if local vault envelope was missing/corrupted
+            }
+          }
+        }
+        const finalData = restoredData ?? latestDataRef.current;
+        let loadedSnaps: SnapshotRecord[] = [];
+        try {
+          loadedSnaps = await loadSnapshots(oldPin);
+        } catch {
+          loadedSnaps = [];
+        }
+        const restoredBridge = await loadEncryptedBridgeConfig(oldPin);
+        const restoredOAuth = restoredBridge
+          ? null
+          : await loadEncryptedOAuthCache(oldPin);
+
+        const rotated = await rotatePinMeta(newPin);
+        activePinRef.current = newPin;
+        latestDataRef.current = finalData;
+        setData(finalData);
+        setSnapshots(loadedSnaps);
+        await enqueueVaultPersist(finalData, true, newPin);
+        await saveSnapshots(loadedSnaps, newPin);
+        if (restoredBridge) {
+          await saveEncryptedBridgeConfig(restoredBridge, newPin);
+          setBridgeConfigSync(restoredBridge);
+          bridgeAutoSyncAttemptedRef.current = false;
+          setNeedsGoogleReconnect(false);
+          setMode('live');
+        } else if (restoredOAuth) {
+          await saveEncryptedOAuthCache(restoredOAuth, newPin);
+          if (hydrateTokenSession(restoredOAuth)) {
+            setSignedIn(true);
+            setHasDriveScope(hasDriveReadScope());
+            setNeedsGoogleReconnect(false);
+          }
+        }
+
+        setPinMeta(rotated.meta);
+        setPendingRecoveryKey(rotated.recoveryKey);
+        setLocked(false);
+        setActiveTab('sheets');
+        setActiveVaultSubtab('security');
+        setDismissedLegacyUpgrade(false);
+        pushToast(
+          'success',
+          'PIN reset! Save your new Recovery Key shown in Security.',
+        );
+        return { ok: true, recoveryKey: rotated.recoveryKey };
+      } catch (err) {
+        const error =
+          err instanceof Error
+            ? err.message
+            : 'Failed to reset PIN with recovery key.';
+        return { ok: false, error };
+      }
+    },
+    [enqueueVaultPersist, pushToast, setBridgeConfigSync],
+  );
+
+  const regenerateRecoveryKey = useCallback(async (): Promise<PinActionResult> => {
+    if (locked || !pinMeta.enabled || !activePinRef.current) {
+      const error = 'Unlock your PIN vault before generating a Recovery Key.';
+      pushToast('error', error);
+      return { ok: false, error };
+    }
+    try {
+      const { recoveryKey, config } = await createRecoveryKeyConfig(
+        activePinRef.current,
+      );
+      const nextMeta = setRecoveryOnPinMeta(config);
+      setPinMeta(nextMeta);
+      setPendingRecoveryKey(recoveryKey);
+      pushToast('success', 'New 24-character Recovery Key generated. Save it offline.');
+      return { ok: true, recoveryKey };
+    } catch (err) {
+      const error =
+        err instanceof Error ? err.message : 'Failed to generate Recovery Key.';
+      pushToast('error', error);
+      return { ok: false, error };
+    }
+  }, [locked, pinMeta.enabled, pushToast]);
 
   const migrateToSixDigitPin = useCallback(
     async (newSixPin: string): Promise<PinActionResult> => {
@@ -4199,6 +4437,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       clearStoredOAuthCache();
       const disabledMeta = loadPinMeta();
       activePinRef.current = null;
+      setPendingRecoveryKey(null);
       await enqueueVaultPersist(data, false, null);
       await saveSnapshots(snapshots);
       setPinMeta(disabledMeta);
@@ -4220,6 +4459,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
 
     activePinRef.current = null;
+    setPendingRecoveryKey(null);
     doctorRawTabsRef.current = null;
     dirtyCounterRef.current = 0;
     bridgeAutoSyncAttemptedRef.current = false;
@@ -4236,6 +4476,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setDriveScanItems([]);
     setDriveBannerDismissed(false);
     setNeedsGoogleReconnect(false);
+    setLocalOnlyMode(false);
     setMode('demo');
     setActiveSheet(null);
     setSavedSheets([]);
@@ -4334,6 +4575,74 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const closeLayoutEditor = useCallback(() => {
     setLayoutEditorOpen(false);
   }, []);
+
+  const setBudgetMode = useCallback(
+    (nextMode: BudgetMode) => {
+      setBudgetModeState(nextMode);
+      if (mode === 'live') markLocalEdit('Budget mode queued for sync');
+    },
+    [mode, markLocalEdit],
+  );
+
+  const setUiPreset = useCallback(
+    (nextPreset: UiPreset) => {
+      setUiPresetState(nextPreset);
+      if (mode === 'live') markLocalEdit('UI preset queued for sync');
+    },
+    [mode, markLocalEdit],
+  );
+
+  const openUiSwitcher = useCallback(() => {
+    setUiSwitcherOpen(true);
+  }, []);
+
+  const closeUiSwitcher = useCallback(() => {
+    setUiSwitcherOpen(false);
+  }, []);
+
+  const openNoApiGuide = useCallback(() => {
+    setNoApiGuideOpen(true);
+  }, []);
+
+  const closeNoApiGuide = useCallback(() => {
+    setNoApiGuideOpen(false);
+  }, []);
+
+  const startLocalOnlyMode = useCallback(() => {
+    const starter = createStarterSingaporeData();
+    const cleanLocal: AppDataState = {
+      budgets: starter.budgets,
+      transactions: [],
+      recurring: [],
+      investmentTxns: [],
+      holdingsMeta: [],
+      accounts: [],
+      merchantRules: starter.merchantRules,
+      importLogs: [],
+    };
+    clearStoredBridgeConfig();
+    clearStoredOAuthCache();
+    revokeGoogleSession();
+    setBridgeConfigSync(null);
+    setSignedIn(false);
+    setHasDriveScope(false);
+    setActiveSheet(null);
+    setNeedsGoogleReconnect(false);
+    setLocalOnlyMode(true);
+    setMode('demo');
+    setData(cleanLocal);
+    setActiveMonthState(getCurrentYearMonth());
+    setNoApiGuideOpen(false);
+    setSyncStatus({
+      phase: 'synced',
+      lastSyncedAt: new Date().toISOString(),
+      message: 'Local-Only Private Vault active (browser encrypted)',
+    });
+    pushToast(
+      'success',
+      'Local-Only Private Mode ready. Your 50/30/20 categories are set — enable a 6-digit PIN in Security to encrypt.',
+    );
+  }, [pushToast, setBridgeConfigSync]);
 
   const templateCleanupSummary = useMemo(
     () => detectStarterDemoItems(data),
@@ -4445,16 +4754,22 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const value = useMemo<FinanceContextValue>(
     () => ({
       mode,
+      localOnlyMode,
       data,
       activeMonth,
       activeTab,
+      activeVaultSubtab,
       stealthMode,
       layoutMode,
       themeMode,
       resolvedTheme,
       densityMode,
+      budgetMode,
+      uiPreset,
       userLayoutConfig,
       layoutEditorOpen,
+      uiSwitcherOpen,
+      noApiGuideOpen,
       templateCleanupOpen,
       templateCleanupSummary,
       syncStatus,
@@ -4471,6 +4786,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       snapshots,
       healthReport,
       pinMeta,
+      pendingRecoveryKey,
+      clearPendingRecoveryKey,
       locked,
       lockReason,
       toasts,
@@ -4481,6 +4798,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       netWorth,
       monthlyRecurringTotalSgd,
       setActiveTab: handleSetActiveTab,
+      setActiveVaultSubtab,
       setActiveMonth,
       shiftActiveMonth,
       setLayoutMode,
@@ -4488,10 +4806,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setThemeMode,
       cycleThemeMode,
       setDensityMode,
+      setBudgetMode,
+      setUiPreset,
       setUserLayoutConfig,
       resetUserLayoutConfig,
       openLayoutEditor,
       closeLayoutEditor,
+      openUiSwitcher,
+      closeUiSwitcher,
+      openNoApiGuide,
+      closeNoApiGuide,
+      startLocalOnlyMode,
       openTemplateCleanup,
       closeTemplateCleanup,
       applyTemplateCleanup,
@@ -4555,6 +4880,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       downloadDriveItemsForReview,
       dismissDriveBanner,
       setupPin,
+      changePin,
+      resetPinWithRecoveryKey,
+      regenerateRecoveryKey,
       migrateToSixDigitPin,
       unlockWithPin,
       unlockWithPasskey,
@@ -4568,16 +4896,22 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }),
     [
       mode,
+      localOnlyMode,
       data,
       activeMonth,
       activeTab,
+      activeVaultSubtab,
       stealthMode,
       layoutMode,
       themeMode,
       resolvedTheme,
       densityMode,
+      budgetMode,
+      uiPreset,
       userLayoutConfig,
       layoutEditorOpen,
+      uiSwitcherOpen,
+      noApiGuideOpen,
       templateCleanupOpen,
       templateCleanupSummary,
       syncStatus,
@@ -4594,6 +4928,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       snapshots,
       healthReport,
       pinMeta,
+      pendingRecoveryKey,
+      clearPendingRecoveryKey,
       locked,
       lockReason,
       toasts,
@@ -4611,10 +4947,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setThemeMode,
       cycleThemeMode,
       setDensityMode,
+      setBudgetMode,
+      setUiPreset,
       setUserLayoutConfig,
       resetUserLayoutConfig,
       openLayoutEditor,
       closeLayoutEditor,
+      openUiSwitcher,
+      closeUiSwitcher,
+      openNoApiGuide,
+      closeNoApiGuide,
+      startLocalOnlyMode,
       openTemplateCleanup,
       closeTemplateCleanup,
       applyTemplateCleanup,
@@ -4678,6 +5021,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       downloadDriveItemsForReview,
       dismissDriveBanner,
       setupPin,
+      changePin,
+      resetPinWithRecoveryKey,
+      regenerateRecoveryKey,
       migrateToSixDigitPin,
       unlockWithPin,
       unlockWithPasskey,

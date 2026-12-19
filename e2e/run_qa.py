@@ -417,10 +417,40 @@ def main() -> int:
             f"Expected Net Worth +5000, got {initial_nw} -> {updated_nw}"
         )
 
-        # Scenario 8: Sheets Vault (URL validation, Sheet Doctor Clone, Snapshots, Cleanup, Export, Theme/Density)
-        print("8/12 Verifying Sheets Vault, search, URL guard, Sheet Doctor Clone, Snapshots & Theme/Density...")
+        # Scenario 8: Sheets Vault (Sub-tabs, Cross-Tab Search, Quick UI Switcher, No-API Mode, URL guard, Sheet Doctor Clone, Snapshots, Theme/Density)
+        print("8/16 Verifying Sheets Vault sub-tabs, Quick UI Switcher, No-API Mode, Sheet Doctor Clone, Snapshots & Theme/Density...")
+        # Verify Quick UI Switcher modal & mobile header non-overlap at 390x844
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert_no_overflow(page, "TopBar with Quick UI Switcher 390px")
+        header_overlap = page.evaluate(
+            """() => {
+                const btns = Array.from(document.querySelectorAll('.top-bar button')).filter(b => b.getBoundingClientRect().width > 0);
+                for (let i = 0; i < btns.length; i++) {
+                    const a = btns[i].getBoundingClientRect();
+                    for (let j = i + 1; j < btns.length; j++) {
+                        const b = btns[j].getBoundingClientRect();
+                        if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) return true;
+                    }
+                }
+                return false;
+            }"""
+        )
+        assert not header_overlap, "TopBar buttons overlap at 390px!"
+        page.locator("#btn-ui-switcher").click()
+        page.locator("#modal-ui-switcher").wait_for(state="visible")
+        page.locator("#btn-switcher-preset-simple").click()
+        page.locator("#btn-close-ui-switcher").click()
+        page.locator("#nav-overview").click()
+        assert page.locator("#card-overview-sankey").count() == 0, "Simple preset should hide Sankey card"
+        page.locator("#btn-ui-switcher").click()
+        page.locator("#btn-switcher-preset-full").click()
+        page.locator("#btn-close-ui-switcher").click()
+        page.locator("#card-overview-sankey").wait_for(state="visible")
+
         page.locator("#nav-sheets").click()
+        page.locator("#vault-subtabs").wait_for(state="visible")
         assert_no_overflow(page, "Sheets Vault mobile")
+        # Cross-tab search reveals Display card from Sync sub-tab
         page.locator("#input-vault-search").fill("Theme")
         page.locator("#btn-theme-light").wait_for(state="visible")
         page.locator("#btn-theme-light").click()
@@ -432,6 +462,9 @@ def main() -> int:
         page.locator("#btn-density-standard").click()
         assert page.evaluate("() => document.documentElement.dataset.density") == "standard"
         page.locator("#input-vault-search").fill("")
+
+        # Sync sub-tab for sheet URL guard
+        page.locator("#btn-vault-tab-sync").click()
 
         # Invalid URL rejected
         page.locator("#input-sheet-url").fill("javascript:alert(1)")
@@ -447,7 +480,8 @@ def main() -> int:
         page.locator("#btn-connect-sheet").click()
         page.get_by_text("Saved Sheet Switcher").wait_for(state="visible")
 
-        # Save manual golden snapshot before blank reset / cleanup / corruption test
+        # Save manual golden snapshot before Local-Only reset / cleanup / corruption test
+        page.locator("#btn-vault-tab-backup").click()
         page.locator("#input-snapshot-label").fill("QA Golden State")
         page.locator("#btn-save-snapshot").click()
         page.locator(".snapshot-label", has_text="QA Golden State").first.wait_for(
@@ -471,13 +505,26 @@ def main() -> int:
         )
         page.locator("#btn-close-doctor-modal").click()
 
+        # Display & Guide sub-tab -> No Google API guide -> Local-Only mode pill
+        page.locator("#btn-vault-tab-display").click()
+        page.locator("#card-vault-no-api").wait_for(state="visible")
+        page.locator("#btn-open-no-api-guide").click()
+        page.locator("#modal-no-api-guide").wait_for(state="visible")
+        page.locator("#btn-start-local-only").click()
+        page.locator("#modal-no-api-guide").wait_for(state="hidden")
+        assert "Local Vault" in (page.locator("#btn-sheet-pill").text_content() or ""), (
+            f"Expected Local Vault pill after Local-Only mode, got {page.locator('#btn-sheet-pill').text_content()}"
+        )
+
         # Reset to Blank Template, then restore QA Golden State snapshot
+        page.locator("#btn-vault-tab-sync").click()
         page.locator("#select-new-sheet-template").select_option("blank")
         page.locator("#btn-create-fresh-sheet").click()
         page.locator(".toast-text", has_text="Blank template").first.wait_for(
             state="visible"
         )
 
+        page.locator("#btn-vault-tab-backup").click()
         snap_row = page.locator(".snapshot-row", has_text="QA Golden State").first
         snap_row.locator('[id^="btn-restore-snap-"]').click()
         page.locator(".toast-text", has_text='Restored snapshot "QA Golden State"').first.wait_for(
@@ -491,6 +538,7 @@ def main() -> int:
         page.locator("#btn-export-csv").click()
 
         # Verify Google Drive Statement Folder linking, Demo Scan, Overview banner, preload & seen-file dedup
+        page.locator("#btn-vault-tab-sync").click()
         page.locator("#input-drive-folder-url").fill("javascript:alert(1)")
         page.locator("#btn-link-drive-folder").click()
         page.locator(".toast-text", has_text="https://drive.google.com/drive/folders/").first.wait_for(
@@ -529,11 +577,23 @@ def main() -> int:
         assert page.locator("#btn-drive-review-ibkr").count() == 0
         page.locator("#btn-unlink-drive-folder").click()
 
-        # Scenario 9: Security 6-Digit Auto-Unlock PIN & AES-256-GCM Encryption Verification
-        print("9/12 Verifying 6-Digit PIN Auto-Unlock & Zero Plaintext Leak in localStorage...")
+        # Scenario 9: Security 6-Digit Auto-Unlock PIN, Change PIN, Recovery Key Reset & AES-256-GCM Encryption
+        print("9/16 Verifying 6-Digit PIN, Change PIN, Recovery Key Reset & Zero Plaintext Leak...")
+        page.locator("#btn-vault-tab-security").click()
         page.locator("#input-setup-pin").fill("246810")
         page.locator("#btn-enable-pin").click()
         page.get_by_text("AES-256-GCM Vault Active").wait_for(state="visible")
+        page.locator("#recovery-key-display").wait_for(state="visible")
+        initial_rec_key = page.locator("#recovery-key-display").inner_text().strip()
+        assert len(initial_rec_key) >= 24, f"Unexpected recovery key format: {initial_rec_key}"
+
+        # Test Change PIN (246810 -> 135790) rotates Recovery Key
+        page.locator("#input-change-pin-current").fill("246810")
+        page.locator("#input-change-pin-new").fill("135790")
+        page.locator("#btn-change-pin").click()
+        page.locator(".toast-text", has_text="PIN updated").first.wait_for(state="visible")
+        rotated_rec_key = page.locator("#recovery-key-display").inner_text().strip()
+        assert rotated_rec_key != initial_rec_key and len(rotated_rec_key) >= 24
 
         vault_raw = page.evaluate("() => localStorage.getItem('meridian_vault_data_v1')")
         assert vault_raw is not None and '"alg":"AES-GCM"' in vault_raw, (
@@ -543,6 +603,24 @@ def main() -> int:
         assert "NVIDIA Corporation" not in vault_raw, "Plaintext holding leaked in encrypted vault!"
         assert "QA UOB Stash" not in vault_raw, "Plaintext account leaked in encrypted vault!"
         assert '"transactions"' not in vault_raw, "Plaintext schema key leaked in encrypted vault!"
+
+        # Lock app, test Forgot PIN -> Recovery Key reset back to 246810 without losing local vault data
+        page.locator("#btn-vault-lock-now").click()
+        page.locator("#pin-lock-screen").wait_for(state="visible")
+        page.locator("#btn-forgot-pin").click()
+        page.locator("#pin-recovery-panel").wait_for(state="visible")
+        page.locator("#input-recovery-key").fill(rotated_rec_key)
+        page.locator("#input-recovery-new-pin").fill("246810")
+        page.locator("#btn-submit-recovery-reset").click()
+        page.locator("#pin-lock-screen").wait_for(state="hidden")
+        page.locator("#recovery-key-display").wait_for(state="visible")
+
+        # Verify local snapshot data survived Recovery Key reset untouched
+        page.locator("#btn-vault-tab-backup").click()
+        page.locator(".snapshot-label", has_text="QA Golden State").first.wait_for(
+            state="visible"
+        )
+        page.locator("#btn-vault-tab-security").click()
 
         # Lock app, auto-reject wrong 6-digit PIN, then auto-unlock on 6th digit of 246810
         page.locator("#btn-vault-lock-now").click()
@@ -616,6 +694,7 @@ def main() -> int:
 
         # Verify Sheets Vault auto-prompt Face ID toggle and restore clean PIN state
         page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-security").click()
         auto_toggle = page.locator("#toggle-passkey-auto-prompt")
         auto_toggle.wait_for(state="visible")
         assert auto_toggle.is_checked()
@@ -675,6 +754,7 @@ def main() -> int:
 
         # Verify Card 6 in Sheets Vault switches cleanly back to Auto
         page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-display").click()
         page.locator("#btn-layout-auto").click()
         page.wait_for_timeout(300)
         restored_w = page.evaluate(
@@ -736,6 +816,7 @@ def main() -> int:
         page.locator("#holding-row-HKG-0700").wait_for(state="visible")
 
         page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-backup").click()
         page.locator(".snapshot-label", has_text="Pre-IBKR Import").first.wait_for(
             state="visible"
         )
@@ -888,6 +969,7 @@ def main() -> int:
         )
 
         page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-backup").click()
         page.locator(".snapshot-label", has_text="Pre-Bank Import").first.wait_for(
             state="visible"
         )
@@ -1080,6 +1162,7 @@ def main() -> int:
         context.route(test_bridge_url, handle_bridge_route)
 
         page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-sync").click()
         page.locator("#input-bridge-url").fill(test_bridge_url)
         page.locator("#btn-generate-bridge-secret").click()
         generated_secret = page.locator("#input-bridge-secret").input_value()
@@ -1155,6 +1238,7 @@ def main() -> int:
         )
 
         page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-sync").click()
         page.locator("article.vault-card").get_by_text("Bridge QA Workbook").first.wait_for(
             state="visible"
         )

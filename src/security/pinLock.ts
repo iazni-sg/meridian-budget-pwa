@@ -1,4 +1,8 @@
-import type { PasskeyConfig, PinLockMeta } from '../types/finance';
+import type {
+  PasskeyConfig,
+  PinLockMeta,
+  RecoveryKeyConfig,
+} from '../types/finance';
 import { decryptJson, encryptJson, isEncryptedEnvelope } from './crypto';
 
 export const PIN_META_KEY = 'meridian_pin_meta_v1';
@@ -12,6 +16,9 @@ export const FIXED_PIN_LENGTH = 6;
 const NEW_PIN_FORMAT_RE = /^\d{6}$/;
 const LEGACY_PIN_FORMAT_RE = /^\d{4,8}$/;
 const VERIFIER_MAGIC = 'MERIDIAN_VAULT_OK';
+const RECOVERY_MAGIC = 'MERIDIAN_RECOVERY_OK';
+const RECOVERY_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const RECOVERY_KEY_LENGTH = 24;
 const DEFAULT_AUTO_LOCK_MINUTES = 5;
 const BACKOFF_BASE_SECONDS = 30;
 const BACKOFF_MAX_SECONDS = 900;
@@ -25,6 +32,7 @@ function createDefaultPinMeta(): PinLockMeta {
     lockedUntil: null,
     verifier: null,
     passkey: null,
+    recovery: null,
   };
 }
 
@@ -49,6 +57,16 @@ function isValidPasskeyConfig(val: unknown): val is PasskeyConfig {
     r.prfSalt.length > 0 &&
     isEncryptedEnvelope(r.wrappedPin) &&
     (r.autoPrompt === undefined || typeof r.autoPrompt === 'boolean') &&
+    typeof r.createdAt === 'string'
+  );
+}
+
+function isValidRecoveryConfig(val: unknown): val is RecoveryKeyConfig {
+  if (!val || typeof val !== 'object') return false;
+  const r = val as Record<string, unknown>;
+  return (
+    r.enabled === true &&
+    isEncryptedEnvelope(r.wrappedPin) &&
     typeof r.createdAt === 'string'
   );
 }
@@ -107,6 +125,9 @@ export function loadPinMeta(): PinLockMeta {
     const passkey = isValidPasskeyConfig(record.passkey)
       ? record.passkey
       : null;
+    const recovery = isValidRecoveryConfig(record.recovery)
+      ? record.recovery
+      : null;
 
     return {
       enabled,
@@ -116,6 +137,7 @@ export function loadPinMeta(): PinLockMeta {
       lockedUntil,
       verifier,
       passkey,
+      recovery,
     };
   } catch {
     return createDefaultPinMeta();
@@ -165,6 +187,7 @@ export async function enablePinLock(
     lockedUntil: null,
     verifier,
     passkey: null,
+    recovery: null,
   };
 
   savePinMeta(meta);
@@ -250,6 +273,144 @@ export function setPasskeyAutoPromptOnPinMeta(autoPrompt: boolean): PinLockMeta 
   };
   savePinMeta(nextMeta);
   return nextMeta;
+}
+
+export function normalizeRecoveryKey(raw: string): string {
+  return raw.replace(/[\s-]+/g, '').toUpperCase();
+}
+
+/**
+ * Generates a readable 24-character recovery key (6 groups of 4 chars) using
+ * CSPRNG rejection sampling over a Crockford-style alphabet without 0/O/1/I/L.
+ */
+export function generateRecoveryKey(): string {
+  const maxUnbiased =
+    Math.floor(256 / RECOVERY_ALPHABET.length) * RECOVERY_ALPHABET.length;
+  let chars = '';
+  const buf = new Uint8Array(48);
+  while (chars.length < RECOVERY_KEY_LENGTH) {
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < buf.length && chars.length < RECOVERY_KEY_LENGTH; i += 1) {
+      const byte = buf[i];
+      if (byte >= maxUnbiased) continue;
+      chars += RECOVERY_ALPHABET[byte % RECOVERY_ALPHABET.length];
+    }
+  }
+  return chars.match(/.{1,4}/g)?.join('-') ?? chars;
+}
+
+export async function createRecoveryKeyConfig(
+  pin: string,
+  rawKey?: string,
+): Promise<{ recoveryKey: string; config: RecoveryKeyConfig }> {
+  if (!LEGACY_PIN_FORMAT_RE.test(pin)) {
+    throw new Error('PIN must be 4 to 8 numeric digits.');
+  }
+  const recoveryKey = rawKey ? rawKey.trim().toUpperCase() : generateRecoveryKey();
+  const normalized = normalizeRecoveryKey(recoveryKey);
+  if (normalized.length < 16) {
+    throw new Error('Recovery key must contain at least 16 characters.');
+  }
+  const wrappedPin = await encryptJson(
+    {
+      check: RECOVERY_MAGIC,
+      pin,
+      createdAt: new Date().toISOString(),
+    },
+    normalized,
+  );
+  return {
+    recoveryKey,
+    config: {
+      enabled: true,
+      wrappedPin,
+      createdAt: new Date().toISOString(),
+    },
+  };
+}
+
+export function setRecoveryOnPinMeta(
+  recovery: RecoveryKeyConfig | null,
+): PinLockMeta {
+  const meta = loadPinMeta();
+  const nextMeta: PinLockMeta = {
+    ...meta,
+    recovery,
+  };
+  savePinMeta(nextMeta);
+  return nextMeta;
+}
+
+export async function unwrapPinWithRecoveryKey(rawKey: string): Promise<{
+  ok: boolean;
+  pin?: string;
+  error?: string;
+}> {
+  const meta = loadPinMeta();
+  if (!meta.enabled || !meta.recovery?.enabled) {
+    return { ok: false, error: 'No recovery key is configured on this vault.' };
+  }
+  const normalized = normalizeRecoveryKey(rawKey);
+  if (normalized.length < 16) {
+    return { ok: false, error: 'Enter your full 24-character recovery key.' };
+  }
+  try {
+    const payload = await decryptJson<{ check?: unknown; pin?: unknown }>(
+      meta.recovery.wrappedPin,
+      normalized,
+    );
+    if (
+      payload &&
+      payload.check === RECOVERY_MAGIC &&
+      typeof payload.pin === 'string' &&
+      LEGACY_PIN_FORMAT_RE.test(payload.pin)
+    ) {
+      return { ok: true, pin: payload.pin };
+    }
+    return { ok: false, error: 'Recovery key payload is invalid.' };
+  } catch {
+    return { ok: false, error: 'Invalid recovery key.' };
+  }
+}
+
+/**
+ * Rotates the vault PIN metadata to a fresh 6-digit PIN with a fresh verifier
+ * and recovery key, clearing any stale passkey that wrapped the previous PIN.
+ */
+export async function rotatePinMeta(
+  newPin: string,
+  autoLockMinutes?: number,
+): Promise<{ meta: PinLockMeta; recoveryKey: string }> {
+  if (!NEW_PIN_FORMAT_RE.test(newPin)) {
+    throw new Error('New PIN must be exactly 6 numeric digits.');
+  }
+  const current = loadPinMeta();
+  const nextAutoLock =
+    autoLockMinutes !== undefined &&
+    Number.isFinite(autoLockMinutes) &&
+    autoLockMinutes > 0
+      ? autoLockMinutes
+      : current.autoLockMinutes;
+  const verifier = await encryptJson(
+    {
+      check: VERIFIER_MAGIC,
+      createdAt: new Date().toISOString(),
+    },
+    newPin,
+  );
+  const { recoveryKey, config: recovery } = await createRecoveryKeyConfig(newPin);
+  const nextMeta: PinLockMeta = {
+    enabled: true,
+    autoLockMinutes: nextAutoLock,
+    pinLength: FIXED_PIN_LENGTH,
+    failedAttempts: 0,
+    lockedUntil: null,
+    verifier,
+    passkey: null,
+    recovery,
+  };
+  savePinMeta(nextMeta);
+  return { meta: nextMeta, recoveryKey };
 }
 
 /**

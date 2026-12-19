@@ -114,8 +114,10 @@ export function OverviewTab({
     driveScanItems,
     driveBannerDismissed,
     userLayoutConfig,
+    uiPreset,
     openLayoutEditor,
     setActiveTab,
+    setActiveVaultSubtab,
     signInGoogle,
     dismissReconnectBanner,
     dismissDriveBanner,
@@ -229,7 +231,11 @@ export function OverviewTab({
       )
     : monthlySummary.categories;
 
-  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'overview');
+  const rawOrderedCards = getOrderedVisibleCards(userLayoutConfig, 'overview');
+  const orderedCards =
+    uiPreset === 'simple'
+      ? rawOrderedCards.filter((id) => id !== 'overview-sankey')
+      : rawOrderedCards;
 
   return (
     <div className="tab-stack">
@@ -350,6 +356,7 @@ export function OverviewTab({
               type="button"
               className="btn btn-primary btn-compact"
               onClick={() => {
+                setActiveVaultSubtab('sync');
                 setActiveTab('sheets');
                 setTimeout(() => {
                   document

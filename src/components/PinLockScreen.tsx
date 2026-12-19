@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Delete,
+  KeyRound,
   ScanFace,
   ShieldAlert,
   ShieldCheck,
@@ -14,12 +15,19 @@ import '../styles/wealth.css';
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 function PinLockContent() {
-  const { pinMeta, lockReason, unlockWithPin, unlockWithPasskey, wipeVault } =
-    useFinance();
+  const {
+    pinMeta,
+    lockReason,
+    unlockWithPin,
+    unlockWithPasskey,
+    resetPinWithRecoveryKey,
+    wipeVault,
+  } = useFinance();
 
   const isFixedSixPin = pinMeta.pinLength === FIXED_PIN_LENGTH;
   const maxPinLen = isFixedSixPin ? FIXED_PIN_LENGTH : 8;
   const passkeyEnabled = Boolean(pinMeta.passkey?.enabled);
+  const recoveryEnabled = Boolean(pinMeta.recovery?.enabled);
   const autoPromptEnabled =
     passkeyEnabled && pinMeta.passkey?.autoPrompt !== false;
 
@@ -28,6 +36,11 @@ function PinLockContent() {
   const [submitting, setSubmitting] = useState(false);
   const [autoPrompting, setAutoPrompting] = useState(false);
   const [biometricHint, setBiometricHint] = useState<string | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [recoveryKeyInput, setRecoveryKeyInput] = useState('');
+  const [recoveryNewPin, setRecoveryNewPin] = useState('');
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -201,6 +214,29 @@ function PinLockContent() {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleRecoveryReset = async (e: FormEvent) => {
+    e.preventDefault();
+    if (recoverySubmitting) return;
+    if (!/^\d{6}$/.test(recoveryNewPin)) {
+      setRecoveryError('New PIN must be exactly 6 numeric digits.');
+      return;
+    }
+    setRecoverySubmitting(true);
+    setRecoveryError(null);
+    try {
+      const res = await resetPinWithRecoveryKey(recoveryKeyInput, recoveryNewPin);
+      if (!res.ok) {
+        setRecoveryError(res.error ?? 'Invalid recovery key.');
+      } else {
+        setRecoveryKeyInput('');
+        setRecoveryNewPin('');
+        setForgotOpen(false);
+      }
+    } finally {
+      setRecoverySubmitting(false);
     }
   };
 
@@ -439,44 +475,140 @@ function PinLockContent() {
           </button>
         </form>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            width: '100%',
-            maxWidth: 276,
-          }}
-        >
+        <div style={{ width: '100%', maxWidth: 296 }}>
           <button
             type="button"
-            id="btn-emergency-wipe"
-            className="btn btn-danger btn-compact"
-            style={{ flex: 1 }}
-            aria-label={
-              confirmWipe
-                ? 'Confirm emergency wipe local cache'
-                : 'Emergency wipe local cache'
-            }
-            onClick={handleEmergencyWipe}
+            id="btn-forgot-pin"
+            className="btn btn-secondary btn-compact btn-full"
+            aria-expanded={forgotOpen}
+            aria-controls="pin-recovery-panel"
+            onClick={() => {
+              setForgotOpen((prev) => !prev);
+              setRecoveryError(null);
+            }}
           >
-            <Trash2 size={15} aria-hidden="true" />
-            <span>
-              {confirmWipe
-                ? 'Tap Again to Wipe Cache'
-                : 'Emergency Wipe Local Cache'}
-            </span>
+            <KeyRound size={15} aria-hidden="true" />
+            <span>{forgotOpen ? 'Hide PIN Recovery' : 'Forgot PIN?'}</span>
           </button>
-          {confirmWipe ? (
-            <button
-              type="button"
-              id="btn-cancel-emergency-wipe"
-              className="btn btn-secondary btn-compact"
-              aria-label="Cancel emergency wipe"
-              onClick={() => setConfirmWipe(false)}
+
+          {forgotOpen ? (
+            <div
+              id="pin-recovery-panel"
+              className="card-elevated form-stack"
+              style={{ marginTop: 10, textAlign: 'left' }}
             >
-              Cancel
-            </button>
+              {recoveryEnabled ? (
+                <form
+                  className="form-stack"
+                  onSubmit={(e) => {
+                    void handleRecoveryReset(e);
+                  }}
+                >
+                  <div className="section-heading" style={{ marginBottom: 0 }}>
+                    Reset with Recovery Key
+                  </div>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Enter your saved 24-character Recovery Key to set a new 6-digit PIN without losing local vault data.
+                  </p>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="input-recovery-key">
+                      Recovery Key
+                    </label>
+                    <input
+                      id="input-recovery-key"
+                      className="field-input mono-num"
+                      type="text"
+                      autoComplete="off"
+                      placeholder="Enter 24-char recovery key"
+                      value={recoveryKeyInput}
+                      onChange={(e) => {
+                        setRecoveryKeyInput(e.target.value);
+                        setRecoveryError(null);
+                      }}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="input-recovery-new-pin">
+                      New 6-Digit PIN
+                    </label>
+                    <input
+                      id="input-recovery-new-pin"
+                      className="field-input mono-num"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={FIXED_PIN_LENGTH}
+                      placeholder="••••••"
+                      value={recoveryNewPin}
+                      onChange={(e) => {
+                        setRecoveryNewPin(
+                          e.target.value.replace(/\D/g, '').slice(0, FIXED_PIN_LENGTH),
+                        );
+                        setRecoveryError(null);
+                      }}
+                    />
+                  </div>
+                  {recoveryError ? (
+                    <div className="pin-error-banner" role="alert">
+                      {recoveryError}
+                    </div>
+                  ) : null}
+                  <button
+                    type="submit"
+                    id="btn-submit-recovery-reset"
+                    className="btn btn-primary btn-compact btn-full"
+                    disabled={recoverySubmitting}
+                  >
+                    {recoverySubmitting ? 'Resetting PIN…' : 'Reset PIN & Unlock'}
+                  </button>
+                </form>
+              ) : (
+                <p className="field-hint" style={{ margin: 0 }}>
+                  No Recovery Key was enrolled on this vault. Resetting the local cache below clears only this browser — your Google Sheet and exported JSON backups stay untouched.
+                </p>
+              )}
+
+              <hr className="vault-divider" style={{ margin: '4px 0' }} />
+
+              <div className="field-group">
+                <span className="field-label">Reset Local Vault &amp; Re-Sync</span>
+                <p className="field-hint" style={{ margin: '0 0 6px' }}>
+                  Your Google Sheet and JSON backups remain safe and can be reconnected right after clearing local storage.
+                </p>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    id="btn-emergency-wipe"
+                    className="btn btn-danger btn-compact"
+                    style={{ flex: 1 }}
+                    aria-label={
+                      confirmWipe
+                        ? 'Confirm emergency wipe local cache'
+                        : 'Emergency wipe local cache'
+                    }
+                    onClick={handleEmergencyWipe}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                    <span>
+                      {confirmWipe
+                        ? 'Tap Again to Reset Vault'
+                        : 'Emergency Wipe Local Cache'}
+                    </span>
+                  </button>
+                  {confirmWipe ? (
+                    <button
+                      type="button"
+                      id="btn-cancel-emergency-wipe"
+                      className="btn btn-secondary btn-compact"
+                      aria-label="Cancel emergency wipe"
+                      onClick={() => setConfirmWipe(false)}
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
           ) : null}
         </div>
       </div>

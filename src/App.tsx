@@ -3,9 +3,11 @@ import { ActivityTab } from './components/ActivityTab';
 import { BottomNav } from './components/BottomNav';
 import { InvestmentsTab } from './components/InvestmentsTab';
 import { LayoutEditorModal } from './components/LayoutEditorModal';
+import { NoApiGuideModal } from './components/NoApiGuideModal';
 import { OverviewTab } from './components/OverviewTab';
 import { PinLockScreen } from './components/PinLockScreen';
 import { QuickAddModal, type SplitPrefillData } from './components/QuickAddModal';
+import { QuickUiSwitcher } from './components/QuickUiSwitcher';
 import { RecurringTab } from './components/RecurringTab';
 import { SheetsVaultTab } from './components/SheetsVaultTab';
 import { SplitTransactionModal } from './components/SplitTransactionModal';
@@ -84,6 +86,8 @@ export function App() {
         />
 
         <LayoutEditorModal />
+        <QuickUiSwitcher />
+        <NoApiGuideModal />
 
         <TemplateCleanupModal
           isOpen={templateCleanupOpen}
