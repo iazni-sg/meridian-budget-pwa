@@ -488,7 +488,7 @@ export interface IbkrImportSummary {
   syncedToSheets?: boolean;
 }
 
-export type BankInstitution = 'UOB' | 'DBS' | 'OCBC' | 'HSBC' | 'GENERIC';
+export type BankInstitution = 'UOB' | 'DBS' | 'OCBC' | 'CITI' | 'HSBC' | 'GENERIC';
 
 export type BankStatementKind =
   | 'uob_bank_pdf'
@@ -498,6 +498,10 @@ export type BankStatementKind =
   | 'dbs_csv'
   | 'ocbc_pdf'
   | 'ocbc_csv'
+  | 'citi_pdf'
+  | 'citi_csv'
+  | 'hsbc_pdf'
+  | 'hsbc_csv'
   | 'generic_csv';
 
 export interface ParsedBankRow {
