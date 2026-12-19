@@ -1,20 +1,32 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { AlertCircle, Plus, Split, X } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { AlertCircle, Check, Palette, Split, X } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
 import {
   validateISODate,
-  validateNonNegativeNumber,
   validatePositiveNumber,
 } from '../security/validation';
+import {
+  appendCalcToken,
+  evaluateCalcExpression,
+  hasCalcOperator,
+} from '../services/calculatorEval';
 import { getSubcategoriesForCategory } from '../services/categoryCatalog';
+import {
+  CATEGORY_COLOR_SWATCHES,
+  CATEGORY_ICON_OPTIONS,
+  getCategoryStyle,
+  type CategoryIconKey,
+} from '../services/visualRegistry';
 import { useFinance } from '../store/financeStore';
 import type {
-  BudgetBucket,
   BudgetCategory,
   Transaction,
+  TransactionEntryStatus,
   TransactionType,
 } from '../types/finance';
-import '../styles/budget.css';
+import { BrandMonogramBadge } from './BrandMonogramBadge';
+import { CategoryIconBadge } from './CategoryIconBadge';
+import '../styles/revamp.css';
 
 export interface SplitPrefillData {
   date: string;
@@ -30,6 +42,8 @@ export interface QuickAddModalProps {
   onOpenSplit: (prefill?: SplitPrefillData) => void;
 }
 
+type QuickMode = 'Expense' | 'Income' | 'Transfer';
+
 const INCOME_CATEGORIES = [
   'Salary',
   'Bonus',
@@ -38,7 +52,14 @@ const INCOME_CATEGORIES = [
   'Other Income',
 ] as const;
 
-const QUICK_NEW_VALUE = '__quick_new__';
+const SG_QUICK_TAGS = ['Kopitiam', 'Hawker', 'Grab', 'MRT', 'FairPrice', 'PayNow'];
+
+const KEYPAD_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
+  ['7', '8', '9', '÷'],
+  ['4', '5', '6', '×'],
+  ['1', '2', '3', '-'],
+  ['.', '0', '⌫', '+'],
+];
 
 function getDefaultDate(activeMonth: string): string {
   const now = new Date();
@@ -46,22 +67,19 @@ function getDefaultDate(activeMonth: string): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   const today = `${y}-${m}-${d}`;
-  if (today.startsWith(activeMonth)) {
-    return today;
-  }
+  if (today.startsWith(activeMonth)) return today;
   return /^\d{4}-\d{2}$/.test(activeMonth) ? `${activeMonth}-01` : today;
 }
 
-function buildCategoryOptions(
-  txnType: TransactionType,
+function buildCategories(
+  mode: QuickMode,
   budgets: BudgetCategory[],
   initialTxn?: Transaction | null,
 ): string[] {
-  if (txnType === 'Income') {
+  if (mode === 'Income') {
     const list = [...INCOME_CATEGORIES] as string[];
     if (
-      initialTxn &&
-      initialTxn.type === 'Income' &&
+      initialTxn?.type === 'Income' &&
       initialTxn.category &&
       !list.includes(unsanitizeDisplay(initialTxn.category))
     ) {
@@ -70,205 +88,143 @@ function buildCategoryOptions(
     return list;
   }
 
-  const preferred = budgets.filter((b) =>
-    txnType === 'Savings' ? b.bucket === 'Savings' : b.bucket !== 'Savings',
-  );
-  const others = budgets.filter((b) =>
-    txnType === 'Savings' ? b.bucket !== 'Savings' : b.bucket === 'Savings',
-  );
-  const ordered = [...preferred, ...others].map((b) =>
-    unsanitizeDisplay(b.category),
-  );
-  const unique: string[] = [];
-  for (const item of ordered) {
-    if (item && !unique.includes(item)) {
-      unique.push(item);
-    }
+  const out: string[] = [];
+  for (const b of budgets) {
+    const clean = unsanitizeDisplay(b.category);
+    if (clean && !out.includes(clean)) out.push(clean);
+  }
+  if (mode === 'Transfer' && !out.includes('Transfer')) {
+    out.unshift('Transfer');
   }
   if (
-    initialTxn &&
-    initialTxn.category &&
-    !unique.includes(unsanitizeDisplay(initialTxn.category))
+    initialTxn?.category &&
+    !out.includes(unsanitizeDisplay(initialTxn.category))
   ) {
-    unique.unshift(unsanitizeDisplay(initialTxn.category));
+    out.unshift(unsanitizeDisplay(initialTxn.category));
   }
-  if (unique.length === 0) {
-    unique.push(txnType === 'Savings' ? 'General Savings' : 'General Expense');
-  }
-  return unique;
-}
-
-interface QuickAddModalBodyProps {
-  initialTxn?: Transaction | null;
-  onClose: () => void;
-  onOpenSplit: (prefill?: SplitPrefillData) => void;
+  if (out.length === 0) out.push('Food & Dining');
+  return out;
 }
 
 function QuickAddModalBody({
   initialTxn,
   onClose,
   onOpenSplit,
-}: QuickAddModalBodyProps) {
+}: Omit<QuickAddModalProps, 'isOpen'>) {
   const {
     data,
     activeMonth,
     availableOwners,
+    categoryStyles,
+    setCategoryStyle,
     addTransaction,
     updateTransaction,
-    addCategory,
     pushToast,
   } = useFinance();
 
-  const isEdit = Boolean(initialTxn);
+  const isEditing = Boolean(initialTxn);
+  const initialMode: QuickMode =
+    initialTxn?.entryStatus === 'Transfer'
+      ? 'Transfer'
+      : initialTxn?.type === 'Income'
+        ? 'Income'
+        : 'Expense';
 
-  const [txnType, setTxnType] = useState<TransactionType>(
-    () => initialTxn?.type ?? 'Expense',
-  );
-  const [amountInput, setAmountInput] = useState(() =>
+  const [mode, setMode] = useState<QuickMode>(initialMode);
+  const [expr, setExpr] = useState<string>(
     initialTxn ? String(initialTxn.amountSgd) : '',
   );
-  const [category, setCategory] = useState(() =>
-    initialTxn ? unsanitizeDisplay(initialTxn.category) : '',
-  );
-  const [subcategory, setSubcategory] = useState(() =>
-    initialTxn?.subcategory ? unsanitizeDisplay(initialTxn.subcategory) : '',
-  );
-  const [owner, setOwner] = useState(() =>
-    initialTxn?.owner ? unsanitizeDisplay(initialTxn.owner) : '',
-  );
-  const [date, setDate] = useState(() =>
-    initialTxn ? initialTxn.date : getDefaultDate(activeMonth),
-  );
-  const [note, setNote] = useState(() =>
+  const [note, setNote] = useState<string>(
     initialTxn ? unsanitizeDisplay(initialTxn.note) : '',
   );
+  const [date, setDate] = useState<string>(
+    initialTxn?.date || getDefaultDate(activeMonth),
+  );
+  const [category, setCategory] = useState<string>(() => {
+    const opts = buildCategories(initialMode, data.budgets, initialTxn);
+    return initialTxn ? unsanitizeDisplay(initialTxn.category) : opts[0];
+  });
+  const [account, setAccount] = useState<string>(
+    initialTxn?.account
+      ? unsanitizeDisplay(initialTxn.account)
+      : data.accounts[0]?.name
+        ? unsanitizeDisplay(data.accounts[0].name)
+        : '',
+  );
+  const [owner, setOwner] = useState<string>(
+    initialTxn?.owner ? unsanitizeDisplay(initialTxn.owner) : '',
+  );
   const [error, setError] = useState<string | null>(null);
+  const [stylePickerOpen, setStylePickerOpen] = useState(false);
 
-  const [showQuickCat, setShowQuickCat] = useState(false);
-  const [quickCatName, setQuickCatName] = useState('');
-  const [quickCatBucket, setQuickCatBucket] = useState<BudgetBucket>('Wants');
-  const [quickCatLimit, setQuickCatLimit] = useState('200');
-
-  const categoryOptions = useMemo(
-    () => buildCategoryOptions(txnType, data.budgets, initialTxn),
-    [txnType, data.budgets, initialTxn],
+  const categories = useMemo(
+    () => buildCategories(mode, data.budgets, initialTxn),
+    [mode, data.budgets, initialTxn],
   );
 
-  const selectedCategory = categoryOptions.includes(category)
-    ? category
-    : (categoryOptions[0] ?? '');
+  const quickTags = useMemo(() => {
+    const subs = getSubcategoriesForCategory(category, data.transactions);
+    const set = new Set<string>([...subs, ...SG_QUICK_TAGS]);
+    return Array.from(set).slice(0, 6);
+  }, [category, data.transactions]);
 
-  const subcategorySuggestions = useMemo(
-    () => getSubcategoriesForCategory(selectedCategory, data.transactions),
-    [selectedCategory, data.transactions],
-  );
+  const evaluated = useMemo(() => evaluateCalcExpression(expr), [expr]);
+  const showEvalPreview = hasCalcOperator(expr) && evaluated !== null;
+  const activeStyle = getCategoryStyle(category, categoryStyles);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  const handleTypeSelect = (nextType: TransactionType) => {
-    setTxnType(nextType);
-    const nextOpts = buildCategoryOptions(nextType, data.budgets, initialTxn);
-    setCategory(nextOpts[0] ?? '');
-    setSubcategory('');
-    setShowQuickCat(false);
-    setQuickCatBucket(nextType === 'Savings' ? 'Savings' : 'Wants');
+  const handleModeChange = (next: QuickMode) => {
+    setMode(next);
+    const opts = buildCategories(next, data.budgets, null);
+    if (!opts.includes(category)) {
+      setCategory(opts[0]);
+    }
     setError(null);
   };
 
-  const handleSaveQuickCategory = () => {
-    const clean = quickCatName.trim();
-    if (!clean) {
-      setError('Enter a name for the new category.');
-      return;
-    }
-    const parsedLimit = Number(quickCatLimit);
-    if (quickCatLimit.trim() === '' || !validateNonNegativeNumber(parsedLimit)) {
-      setError('Enter a valid non-negative monthly cap for the new category.');
-      return;
-    }
-    const existing = data.budgets.find(
-      (b) =>
-        unsanitizeDisplay(b.category).trim().toLowerCase() ===
-        clean.toLowerCase(),
-    );
-    if (existing) {
-      setCategory(unsanitizeDisplay(existing.category));
-      setShowQuickCat(false);
-      setError(null);
-      return;
-    }
-
-    const created = addCategory({
-      category: clean,
-      bucket: txnType === 'Savings' ? 'Savings' : quickCatBucket,
-      monthlyLimitSgd: Number(parsedLimit.toFixed(2)),
-    });
-    setCategory(created.category);
-    setShowQuickCat(false);
-    setQuickCatName('');
+  const handleKeyPress = (token: string) => {
+    setExpr((prev) => appendCalcToken(prev, token));
     setError(null);
-    pushToast('success', `Category "${created.category}" created.`);
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const parsedAmount = Number(amountInput);
-    if (amountInput.trim() === '' || !validatePositiveNumber(parsedAmount)) {
-      setError('Enter a valid SGD amount greater than 0.');
+  const handleSubmit = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (showEvalPreview && evaluated !== null) {
+      setExpr(String(evaluated));
+      return;
+    }
+
+    const numericAmount = evaluateCalcExpression(expr);
+    if (numericAmount === null || !validatePositiveNumber(numericAmount)) {
+      setError('Enter a valid amount greater than 0.');
       return;
     }
     if (!validateISODate(date)) {
-      setError('Enter a valid calendar date (YYYY-MM-DD).');
-      return;
-    }
-    const cleanCategory = selectedCategory.trim();
-    if (!cleanCategory || cleanCategory === QUICK_NEW_VALUE) {
-      setError('Select or create a transaction category.');
+      setError('Enter a valid date (YYYY-MM-DD).');
       return;
     }
 
-    const cleanSubcategory = subcategory.trim();
-    const cleanOwner = owner.trim();
+    const txnType: TransactionType = mode === 'Income' ? 'Income' : 'Expense';
+    const entryStatus: TransactionEntryStatus =
+      mode === 'Transfer' ? 'Transfer' : 'Cleared';
     const payload = {
       date,
       type: txnType,
-      category: cleanCategory,
-      subcategory: cleanSubcategory || undefined,
-      owner: cleanOwner || undefined,
-      amountSgd: Number(parsedAmount.toFixed(2)),
-      note: note.trim(),
+      category: category || 'General Expense',
+      amountSgd: numericAmount,
+      note: note.trim() || category,
+      ...(account ? { account } : {}),
+      ...(owner ? { owner } : {}),
+      entryStatus,
     };
 
-    if (initialTxn) {
+    if (isEditing && initialTxn) {
       updateTransaction(initialTxn.id, payload);
       pushToast('success', 'Transaction updated.');
     } else {
       addTransaction(payload);
-      pushToast('success', `Logged ${txnType.toLowerCase()} in ${cleanCategory}.`);
+      pushToast('success', `Saved S$${numericAmount.toFixed(2)} (${category}).`);
     }
     onClose();
-  };
-
-  const handleSwitchToSplit = () => {
-    const parsedAmount = Number(amountInput);
-    onClose();
-    onOpenSplit({
-      date: validateISODate(date) ? date : getDefaultDate(activeMonth),
-      type: txnType === 'Income' ? 'Expense' : txnType,
-      totalAmount:
-        Number.isFinite(parsedAmount) && parsedAmount > 0
-          ? Number(parsedAmount.toFixed(2))
-          : 0,
-      note: note.trim(),
-    });
   };
 
   return (
@@ -276,349 +232,248 @@ function QuickAddModalBody({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="quick-add-modal-title"
+      aria-label={isEditing ? 'Edit transaction' : 'Quick add transaction'}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-sheet">
-        <div className="modal-header">
-          <h2 id="quick-add-modal-title" className="modal-title">
-            {isEdit ? 'Edit Transaction' : 'Quick Add Transaction'}
-          </h2>
+      <form className="modal-sheet spendee-quickadd-sheet" onSubmit={handleSubmit}>
+        {/* Top segmented bar */}
+        <div className="qa-head-row">
+          <div className="qa-mode-segmented" role="tablist" aria-label="Transaction type">
+            {(['Expense', 'Income', 'Transfer'] as QuickMode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                className={`qa-mode-btn${mode === m ? ` is-active is-${m.toLowerCase()}` : ''}`}
+                onClick={() => handleModeChange(m)}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
           <button
-            id="btn-close-quick-add"
             type="button"
             className="icon-btn"
             onClick={onClose}
-            aria-label="Close quick add modal"
+            aria-label="Close quick add"
           >
             <X size={20} aria-hidden="true" />
           </button>
         </div>
 
-        <button
-          id="btn-switch-to-split"
-          type="button"
-          className="btn btn-secondary"
-          onClick={handleSwitchToSplit}
-          aria-label="Split transaction across categories"
-        >
-          <Split size={16} aria-hidden="true" />
-          <span>Split across categories</span>
-        </button>
-
-        <form onSubmit={handleSubmit} className="tab-stack" noValidate>
-          {error ? (
-            <div className="form-error-banner" role="alert">
-              <AlertCircle size={16} aria-hidden="true" />
-              <span>{error}</span>
-            </div>
+        {/* Hero Amount Display */}
+        <div className="qa-amount-hero">
+          <span className="qa-currency-prefix">S$</span>
+          <input
+            id="quickadd-amount"
+            type="text"
+            inputMode="decimal"
+            className="qa-amount-input tabular-num"
+            placeholder="0.00"
+            value={expr}
+            onChange={(e) => {
+              setExpr(e.target.value);
+              setError(null);
+            }}
+            aria-label="Transaction amount or expression"
+          />
+          {showEvalPreview ? (
+            <span className="qa-eval-preview tabular-num">= {evaluated.toFixed(2)}</span>
           ) : null}
+        </div>
 
-          <div
-            className="segmented-control"
-            role="group"
-            aria-label="Transaction type"
-          >
-            {(['Expense', 'Income', 'Savings'] as const).map((typeOption) => {
-              const active = txnType === typeOption;
-              const activeClass = active
-                ? typeOption === 'Expense'
-                  ? ' is-active-expense'
-                  : typeOption === 'Income'
-                    ? ' is-active-income'
-                    : ' is-active-savings'
-                : '';
+        {error ? (
+          <div className="qa-error-banner" role="alert">
+            <AlertCircle size={14} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        {/* Description + SG Quick Tags */}
+        <div className="qa-note-box">
+          <input
+            id="quickadd-note"
+            type="text"
+            className="qa-note-input"
+            placeholder="Add note or merchant..."
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            aria-label="Transaction note"
+          />
+          <div className="qa-tags-row">
+            {quickTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="qa-tag-chip"
+                onClick={() => setNote(tag)}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 4-column Circular Category Icon Grid */}
+        <div className="qa-cat-section">
+          <div className="qa-cat-header">
+            <span className="field-label">Category</span>
+            <button
+              type="button"
+              className="qa-style-toggle"
+              onClick={() => setStylePickerOpen((v) => !v)}
+            >
+              <Palette size={13} aria-hidden="true" /> Icon/Color
+            </button>
+          </div>
+          <div className="qa-cat-grid" role="group" aria-label="Select category">
+            {categories.map((cat) => {
+              const selected = cat === category;
               return (
                 <button
-                  key={typeOption}
-                  id={`btn-txn-type-${typeOption}`}
+                  key={cat}
                   type="button"
-                  className={`segmented-btn${activeClass}`}
-                  onClick={() => handleTypeSelect(typeOption)}
-                  aria-pressed={active}
-                  aria-label={`Set transaction type to ${typeOption}`}
+                  className={`qa-cat-tile${selected ? ' is-selected' : ''}`}
+                  onClick={() => setCategory(cat)}
                 >
-                  {typeOption}
+                  <CategoryIconBadge
+                    category={cat}
+                    customStyles={categoryStyles}
+                    size={38}
+                    solid={selected}
+                  />
+                  <span className="qa-cat-label">{cat}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="field-group">
-            <label htmlFor="input-txn-amount" className="field-label">
-              Amount (SGD)
-            </label>
-            <div className="amount-hero-input-wrap">
-              <span className="amount-currency-prefix" aria-hidden="true">
-                S$
-              </span>
-              <input
-                id="input-txn-amount"
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                className="amount-hero-input"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                placeholder="0.00"
-                aria-label="Transaction amount in SGD"
-                autoFocus
-              />
-            </div>
-          </div>
-
-          <div className="field-group">
-            <div className="section-header-row">
-              <label htmlFor="select-txn-category" className="field-label">
-                Category
-              </label>
-              {txnType !== 'Income' ? (
-                <button
-                  id="btn-quick-new-cat"
-                  type="button"
-                  className="btn btn-ghost btn-compact"
-                  onClick={() => {
-                    setShowQuickCat((prev) => !prev);
-                    setQuickCatBucket(txnType === 'Savings' ? 'Savings' : 'Wants');
-                  }}
-                  aria-expanded={showQuickCat}
-                  aria-label="Toggle quick new category form"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  <span>Quick New Category</span>
-                </button>
-              ) : null}
-            </div>
-
-            <select
-              id="select-txn-category"
-              className="field-select"
-              value={selectedCategory}
-              onChange={(e) => {
-                const next = e.target.value;
-                if (next === QUICK_NEW_VALUE) {
-                  setShowQuickCat(true);
-                  setQuickCatBucket(txnType === 'Savings' ? 'Savings' : 'Wants');
-                } else {
-                  setCategory(next);
-                  setSubcategory('');
-                }
-              }}
-              aria-label="Transaction category"
-            >
-              {categoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-              {txnType !== 'Income' ? (
-                <option value={QUICK_NEW_VALUE}>+ Quick New Category…</option>
-              ) : null}
-            </select>
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="input-txn-subcategory" className="field-label">
-              Subcategory (Optional)
-            </label>
-            <input
-              id="input-txn-subcategory"
-              type="text"
-              list="quick-add-subcat-list"
-              className="field-input"
-              value={subcategory}
-              onChange={(e) => setSubcategory(e.target.value)}
-              placeholder={
-                subcategorySuggestions[0]
-                  ? `e.g., ${subcategorySuggestions[0]}`
-                  : 'e.g., Hawker Centre, Coffee, Flight'
-              }
-              aria-label="Transaction subcategory"
-            />
-            <datalist id="quick-add-subcat-list">
-              {subcategorySuggestions.map((sub) => (
-                <option key={sub} value={sub} />
-              ))}
-            </datalist>
-            {subcategorySuggestions.length > 0 ? (
-              <div className="quick-subcat-chips" role="group" aria-label="Subcategory suggestions">
-                {subcategorySuggestions.slice(0, 4).map((sub) => (
+          {stylePickerOpen ? (
+            <div className="qa-style-drawer">
+              <div className="qa-swatch-row">
+                {CATEGORY_COLOR_SWATCHES.map((sw) => (
                   <button
-                    key={sub}
+                    key={sw.label}
                     type="button"
-                    className={`pill-btn${subcategory === sub ? ' is-active' : ''}`}
-                    onClick={() => setSubcategory(subcategory === sub ? '' : sub)}
+                    aria-label={`Color ${sw.label}`}
+                    className={`qa-swatch-dot${activeStyle.color === sw.color ? ' is-active' : ''}`}
+                    style={{ backgroundColor: sw.color }}
+                    onClick={() =>
+                      setCategoryStyle(category, {
+                        ...activeStyle,
+                        color: sw.color,
+                        bg: sw.bg,
+                      })
+                    }
+                  />
+                ))}
+              </div>
+              <div className="qa-icon-pick-row">
+                {CATEGORY_ICON_OPTIONS.slice(0, 12).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    className={`qa-icon-pick-btn${activeStyle.icon === opt.key ? ' is-active' : ''}`}
+                    onClick={() =>
+                      setCategoryStyle(category, {
+                        ...activeStyle,
+                        icon: opt.key as CategoryIconKey,
+                      })
+                    }
+                    title={opt.label}
                   >
-                    {sub}
+                    {opt.label}
                   </button>
                 ))}
               </div>
-            ) : null}
-          </div>
-
-          {showQuickCat && txnType !== 'Income' ? (
-            <div className="inline-quick-cat">
-              <div className="field-group">
-                <label htmlFor="input-quick-cat-name" className="field-label">
-                  New Category Name
-                </label>
-                <input
-                  id="input-quick-cat-name"
-                  type="text"
-                  className="field-input"
-                  value={quickCatName}
-                  onChange={(e) => setQuickCatName(e.target.value)}
-                  placeholder="e.g., Grab & Taxi, Gym"
-                  aria-label="New category name"
-                />
-              </div>
-
-              <div className="form-row-2">
-                <div className="field-group">
-                  <label
-                    htmlFor="select-quick-cat-bucket"
-                    className="field-label"
-                  >
-                    Bucket
-                  </label>
-                  <select
-                    id="select-quick-cat-bucket"
-                    className="field-select"
-                    value={txnType === 'Savings' ? 'Savings' : quickCatBucket}
-                    onChange={(e) =>
-                      setQuickCatBucket(e.target.value as BudgetBucket)
-                    }
-                    disabled={txnType === 'Savings'}
-                    aria-label="New category bucket"
-                  >
-                    <option value="Needs">Needs</option>
-                    <option value="Wants">Wants</option>
-                    <option value="Savings">Savings</option>
-                  </select>
-                </div>
-
-                <div className="field-group">
-                  <label
-                    htmlFor="input-quick-cat-limit"
-                    className="field-label"
-                  >
-                    Monthly Cap (SGD)
-                  </label>
-                  <input
-                    id="input-quick-cat-limit"
-                    type="number"
-                    inputMode="decimal"
-                    step="1"
-                    min="0"
-                    className="field-input tabular-num"
-                    value={quickCatLimit}
-                    onChange={(e) => setQuickCatLimit(e.target.value)}
-                    aria-label="New category monthly cap"
-                  />
-                </div>
-              </div>
-
-              <div className="modal-actions-row">
-                <button
-                  id="btn-cancel-quick-cat"
-                  type="button"
-                  className="btn btn-secondary btn-compact"
-                  onClick={() => setShowQuickCat(false)}
-                  aria-label="Cancel creating quick category"
-                >
-                  Cancel
-                </button>
-                <button
-                  id="btn-save-quick-cat"
-                  type="button"
-                  className="btn btn-primary btn-compact"
-                  onClick={handleSaveQuickCategory}
-                  aria-label="Save quick category"
-                >
-                  Create &amp; Select
-                </button>
-              </div>
             </div>
           ) : null}
+        </div>
 
-          <div className="form-row-2">
-            <div className="field-group">
-              <label htmlFor="input-txn-date" className="field-label">
-                Date
-              </label>
-              <input
-                id="input-txn-date"
-                type="date"
-                className="field-input tabular-num"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                aria-label="Transaction date"
-              />
+        {/* Compact Metadata Chips */}
+        <div className="qa-meta-row">
+          <input
+            type="date"
+            aria-label="Transaction date"
+            className="qa-meta-chip qa-date-input"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+          {data.accounts.length > 0 ? (
+            <div className="qa-meta-chip qa-acct-wrap">
+              <BrandMonogramBadge label={account || 'Cash'} size={20} rounded="circle" />
+              <select
+                aria-label="Account"
+                className="qa-acct-select"
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+              >
+                {data.accounts.map((a) => (
+                  <option key={a.id} value={unsanitizeDisplay(a.name)}>
+                    {unsanitizeDisplay(a.name)}
+                  </option>
+                ))}
+              </select>
             </div>
-
-            <div className="field-group">
-              <label htmlFor="input-txn-note" className="field-label">
-                Note
-              </label>
-              <input
-                id="input-txn-note"
-                type="text"
-                className="field-input"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g., NTUC FairPrice groceries"
-                aria-label="Transaction note"
-              />
-            </div>
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="input-txn-owner" className="field-label">
-              Owner / Member (Optional)
-            </label>
-            <input
-              id="input-txn-owner"
-              type="text"
-              className="field-input"
-              list="txn-owner-suggestions"
+          ) : null}
+          {availableOwners.length > 0 ? (
+            <select
+              aria-label="Owner"
+              className="qa-meta-chip qa-acct-select"
               value={owner}
               onChange={(e) => setOwner(e.target.value)}
-              placeholder="e.g., Self, Partner, or Joint"
-              aria-label="Household owner or member tag"
-            />
-            <datalist id="txn-owner-suggestions">
-              {Array.from(new Set(['Self', 'Partner', 'Joint', ...availableOwners])).map(
-                (label) => (
-                  <option key={label} value={label} />
-                ),
-              )}
-            </datalist>
-          </div>
+            >
+              <option value="">No owner</option>
+              {availableOwners.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <button
+            type="button"
+            className="qa-meta-chip"
+            onClick={() =>
+              onOpenSplit({
+                date,
+                type: mode === 'Income' ? 'Income' : 'Expense',
+                totalAmount: evaluated ?? 0,
+                note,
+              })
+            }
+          >
+            <Split size={13} aria-hidden="true" /> Split
+          </button>
+        </div>
 
-          <div className="modal-actions-row">
-            <button
-              id="btn-cancel-txn"
-              type="button"
-              className="btn btn-secondary"
-              onClick={onClose}
-              aria-label="Cancel transaction"
-            >
-              Cancel
-            </button>
-            <button
-              id="btn-save-txn"
-              type="submit"
-              className="btn btn-primary"
-              aria-label={isEdit ? 'Save transaction changes' : 'Save transaction'}
-            >
-              {isEdit ? 'Save Changes' : 'Save Transaction'}
-            </button>
+        {/* Built-in Calculator Keypad */}
+        <div className="qa-keypad-wrap">
+          <div className="qa-keypad-grid">
+            {KEYPAD_ROWS.flat().map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={`qa-key${['÷', '×', '-', '+'].includes(key) ? ' is-op' : ''}`}
+                onClick={() => handleKeyPress(key)}
+              >
+                {key}
+              </button>
+            ))}
           </div>
-        </form>
-      </div>
+          <button
+            id="btn-quickadd-submit"
+            type="submit"
+            className="qa-submit-btn"
+            aria-label={showEvalPreview ? 'Evaluate expression' : isEditing ? 'Save changes' : 'Save transaction'}
+          >
+            {showEvalPreview ? '=' : <><Check size={20} aria-hidden="true" /><span>{isEditing ? 'Update' : 'Save'}</span></>}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -632,7 +487,7 @@ export function QuickAddModal({
   if (!isOpen) return null;
   return (
     <QuickAddModalBody
-      key={initialTxn?.id ?? 'new-txn'}
+      key={initialTxn?.id ?? 'new'}
       initialTxn={initialTxn}
       onClose={onClose}
       onOpenSplit={onOpenSplit}

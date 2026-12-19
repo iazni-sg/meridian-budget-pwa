@@ -107,7 +107,7 @@ export function NoApiGuideModal() {
               className="btn btn-secondary btn-compact btn-full"
               onClick={() => {
                 closeNoApiGuide();
-                setActiveTab('sheets');
+                setActiveTab('vault');
                 setActiveVaultSubtab('sync');
               }}
             >

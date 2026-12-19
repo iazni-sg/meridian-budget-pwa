@@ -82,7 +82,7 @@ export function InvestmentsTab() {
     pushToast,
   } = useFinance();
 
-  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'investments');
+  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'accounts');
 
   const [subView, setSubView] = useState<'holdings' | 'ledger'>('holdings');
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);

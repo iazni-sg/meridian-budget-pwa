@@ -1,5 +1,12 @@
 import type { ComponentType } from 'react';
-import { PieChart, ReceiptText, Repeat, Sheet, TrendingUp } from 'lucide-react';
+import {
+  Home,
+  PieChart,
+  Plus,
+  ShieldCheck,
+  Target,
+  Wallet,
+} from 'lucide-react';
 import { useFinance } from '../store/financeStore';
 import type { NavTab } from '../types/finance';
 import '../styles/budget.css';
@@ -13,72 +20,90 @@ interface NavItemConfig {
 }
 
 const NAV_ITEM_BY_TAB: Record<NavTab, NavItemConfig> = {
+  home: {
+    id: 'nav-home',
+    tab: 'home',
+    label: 'Home',
+    ariaLabel: 'Home feed tab',
+    Icon: Home,
+  },
+  accounts: {
+    id: 'nav-accounts',
+    tab: 'accounts',
+    label: 'Accounts',
+    ariaLabel: 'Accounts and investments tab',
+    Icon: Wallet,
+  },
   overview: {
     id: 'nav-overview',
     tab: 'overview',
     label: 'Overview',
-    ariaLabel: 'Overview tab',
+    ariaLabel: 'Overview analytics tab',
     Icon: PieChart,
   },
-  activity: {
-    id: 'nav-activity',
-    tab: 'activity',
-    label: 'Activity',
-    ariaLabel: 'Activity tab',
-    Icon: ReceiptText,
+  budgets: {
+    id: 'nav-budgets',
+    tab: 'budgets',
+    label: 'Budgets',
+    ariaLabel: 'Budgets, goals and recurring tab',
+    Icon: Target,
   },
-  recurring: {
-    id: 'nav-recurring',
-    tab: 'recurring',
-    label: 'Recurring',
-    ariaLabel: 'Recurring bills tab',
-    Icon: Repeat,
-  },
-  investments: {
-    id: 'nav-investments',
-    tab: 'investments',
-    label: 'Invest',
-    ariaLabel: 'Investments tab',
-    Icon: TrendingUp,
-  },
-  sheets: {
-    id: 'nav-sheets',
-    tab: 'sheets',
-    label: 'Sheets',
-    ariaLabel: 'Sheets vault tab',
-    Icon: Sheet,
+  vault: {
+    id: 'nav-vault',
+    tab: 'vault',
+    label: 'Vault',
+    ariaLabel: 'Vault and settings tab',
+    Icon: ShieldCheck,
   },
 };
 
-export function BottomNav() {
+export interface BottomNavProps {
+  onOpenQuickAdd?: () => void;
+}
+
+export function BottomNav({ onOpenQuickAdd }: BottomNavProps) {
   const { activeTab, setActiveTab, userLayoutConfig } = useFinance();
 
   return (
-    <nav className="bottom-nav" aria-label="Primary navigation">
-      {userLayoutConfig.tabOrder.map((tabKey, idx) => {
-        const item = NAV_ITEM_BY_TAB[tabKey];
-        if (!item) return null;
-        const { id, tab, label, ariaLabel, Icon } = item;
-        const isActive = activeTab === tab;
-        const isHero = idx === 2;
-        return (
-          <button
-            key={tab}
-            id={id}
-            type="button"
-            className={`bottom-nav-btn${isActive ? ' is-active' : ''}${isHero ? ' is-hero' : ''}`}
-            onClick={() => setActiveTab(tab)}
-            aria-label={ariaLabel}
-            aria-current={isActive ? 'page' : undefined}
-          >
-            <span className="bottom-nav-icon-wrap">
-              <Icon size={isHero ? 22 : 19} aria-hidden />
-            </span>
-            <span className="bottom-nav-label">{label}</span>
-          </button>
-        );
-      })}
-    </nav>
+    <div className="bottom-dock">
+      <nav className="bottom-nav is-floating-pill" aria-label="Primary navigation">
+        {userLayoutConfig.tabOrder.map((tabKey) => {
+          const item = NAV_ITEM_BY_TAB[tabKey];
+          if (!item) return null;
+          const { id, tab, label, ariaLabel, Icon } = item;
+          const isActive = activeTab === tab;
+          return (
+            <button
+              key={tab}
+              id={id}
+              type="button"
+              className={`bottom-nav-btn${isActive ? ' is-active' : ''}`}
+              onClick={() => setActiveTab(tab)}
+              aria-label={ariaLabel}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              <span className="bottom-nav-icon-wrap">
+                <Icon size={20} aria-hidden />
+              </span>
+              <span className="bottom-nav-label">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {onOpenQuickAdd ? (
+        <button
+          id="fab-quick-add"
+          type="button"
+          className="dock-add-fab"
+          onClick={onOpenQuickAdd}
+          aria-label="Quick add transaction"
+          title="Quick add transaction"
+        >
+          <Plus size={24} aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
   );
 }
 

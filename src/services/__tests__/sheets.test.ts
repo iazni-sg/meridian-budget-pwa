@@ -826,26 +826,28 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
   it('defaults Overview to centre slot index 2 and protects card/tab invariants', () => {
     const def = createDefaultLayoutConfig();
     expect(def.tabOrder).toEqual([
-      'activity',
-      'recurring',
+      'home',
+      'accounts',
       'overview',
-      'investments',
-      'sheets',
+      'budgets',
+      'vault',
     ]);
     expect(def.tabOrder[2]).toBe('overview');
-    expect(def.heroTab).toBe('overview');
+    expect(def.heroTab).toBe('home');
 
     const moved = moveArrayItem(def.tabOrder, 2, 0);
     expect(moved[0]).toBe('overview');
 
     // Sanitizes malformed inputs & never allows all cards on a tab to be hidden
     const sanitized = sanitizeLayoutConfig({
-      tabOrder: ['overview', 'overview', 'invalid' as unknown as 'sheets'],
+      tabOrder: ['overview', 'overview', 'invalid' as unknown as 'vault'],
       hiddenCards: {
         overview: [
           'overview-summary',
           'overview-allocation',
           'overview-categories',
+          'overview-sankey',
+          'overview-pace',
         ],
       },
     });

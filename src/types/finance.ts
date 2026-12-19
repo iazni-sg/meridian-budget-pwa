@@ -19,7 +19,7 @@ export type AccountKind =
   | 'CPF_RA'
   | 'SRS';
 
-export type NavTab = 'overview' | 'activity' | 'recurring' | 'investments' | 'sheets';
+export type NavTab = 'home' | 'accounts' | 'overview' | 'budgets' | 'vault';
 export type LayoutMode = 'auto' | 'compact' | 'wide';
 export type ThemeMode = 'auto' | 'dark' | 'light';
 export type DensityMode = 'standard' | 'compact';

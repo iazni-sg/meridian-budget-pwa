@@ -434,7 +434,7 @@ export function OverviewTab({
               className="btn btn-primary btn-compact"
               onClick={() => {
                 setActiveVaultSubtab('sync');
-                setActiveTab('sheets');
+                setActiveTab('vault');
                 setTimeout(() => {
                   document
                     .getElementById('card-vault-drive')

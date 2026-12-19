@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ActivityTab } from './components/ActivityTab';
 import { BottomNav } from './components/BottomNav';
+import { HomeTab } from './components/HomeTab';
 import { InvestmentsTab } from './components/InvestmentsTab';
 import { LayoutEditorModal } from './components/LayoutEditorModal';
 import { NoApiGuideModal } from './components/NoApiGuideModal';
@@ -52,18 +52,18 @@ export function App() {
         <TopBar onOpenQuickAdd={() => openQuickAdd(null)} />
 
         <main className="app-main" aria-hidden={locked}>
+          {activeTab === 'home' && (
+            <HomeTab onOpenQuickAdd={openQuickAdd} onOpenSplit={openSplit} />
+          )}
+          {activeTab === 'accounts' && <InvestmentsTab />}
           {activeTab === 'overview' && (
             <OverviewTab onOpenQuickAdd={() => openQuickAdd(null)} />
           )}
-          {activeTab === 'activity' && (
-            <ActivityTab onOpenQuickAdd={openQuickAdd} onOpenSplit={openSplit} />
-          )}
-          {activeTab === 'recurring' && <RecurringTab />}
-          {activeTab === 'investments' && <InvestmentsTab />}
-          {activeTab === 'sheets' && <SheetsVaultTab />}
+          {activeTab === 'budgets' && <RecurringTab />}
+          {activeTab === 'vault' && <SheetsVaultTab />}
         </main>
 
-        <BottomNav />
+        <BottomNav onOpenQuickAdd={() => openQuickAdd(null)} />
         <Toast />
 
         <QuickAddModal

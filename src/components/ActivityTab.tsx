@@ -61,7 +61,7 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
     pushToast,
   } = useFinance();
 
-  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'activity');
+  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'home');
 
   const [scope, setScope] = useState<ActivityScope>('month');
   const [searchQuery, setSearchQuery] = useState('');

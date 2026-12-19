@@ -59,6 +59,11 @@ import {
 } from '../services/appsScriptBridge';
 import { exportAllTabsCsvBundle } from '../services/csvExport';
 import {
+  parseCategoryStyles,
+  serializeCategoryStyles,
+  type CategoryStyle,
+} from '../services/visualRegistry';
+import {
   createBlankTemplateData,
   createCorruptedDemoRawTabs,
   createStarterSingaporeData,
@@ -216,6 +221,7 @@ interface StoredAppPrefs {
   budgetMode?: BudgetMode;
   uiPreset?: UiPreset;
   customBenchmarks?: string[];
+  categoryStyles?: Record<string, CategoryStyle>;
   layoutConfig?: UserLayoutConfig;
   clientId: string;
   activeSheet: SheetRecord | null;
@@ -255,6 +261,8 @@ export interface FinanceContextValue {
   budgetMode: BudgetMode;
   uiPreset: UiPreset;
   customBenchmarks: string[];
+  categoryStyles: Record<string, CategoryStyle>;
+  setCategoryStyle: (category: string, style: CategoryStyle | null) => void;
   ownerFilter: string;
   setOwnerFilter: (owner: string) => void;
   availableOwners: string[];
@@ -681,7 +689,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     initialPrefs.mode === 'live' && checkGoogleSignedIn() ? 'live' : 'demo',
   );
   const [activeMonth, setActiveMonthState] = useState<string>(initialMonth);
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [stealthMode, setStealthMode] = useState<boolean>(
     Boolean(initialPrefs.stealthMode),
   );
@@ -725,6 +733,29 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
   const [customBenchmarks, setCustomBenchmarksState] = useState<string[]>(() =>
     parseCustomBenchmarksSetting((initialPrefs.customBenchmarks ?? []).join(',')),
+  );
+  const [categoryStyles, setCategoryStylesState] = useState<
+    Record<string, CategoryStyle>
+  >(() =>
+    initialPrefs.categoryStyles
+      ? parseCategoryStyles(JSON.stringify(initialPrefs.categoryStyles))
+      : {},
+  );
+  const setCategoryStyle = useCallback(
+    (category: string, style: CategoryStyle | null) => {
+      const key = category.trim();
+      if (!key) return;
+      setCategoryStylesState((prev) => {
+        const next = { ...prev };
+        if (style) {
+          next[key] = style;
+        } else {
+          delete next[key];
+        }
+        return next;
+      });
+    },
+    [],
   );
   const [ownerFilter, setOwnerFilter] = useState<string>('ALL');
   const [isOffline, setIsOffline] = useState<boolean>(() =>
@@ -959,6 +990,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       budgetMode,
       uiPreset,
       customBenchmarks,
+      categoryStyles,
       layoutConfig: userLayoutConfig,
       clientId,
       activeSheet,
@@ -978,6 +1010,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     budgetMode,
     uiPreset,
     customBenchmarks,
+    categoryStyles,
     userLayoutConfig,
     clientId,
     activeSheet,
@@ -1908,6 +1941,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                   budget_mode: budgetMode,
                   ui_preset: uiPreset,
                   custom_benchmarks: customBenchmarks.join(','),
+                  category_styles: serializeCategoryStyles(categoryStyles),
                   drive_statement_folder: serializeDriveFolderConfig(driveFolder),
                 },
                 includePriceHistory: true,
@@ -2845,6 +2879,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           parseCustomBenchmarksSetting(settings.custom_benchmarks),
         );
       }
+      if (typeof settings.category_styles === 'string') {
+        setCategoryStylesState(parseCategoryStyles(settings.category_styles));
+      }
       if (typeof settings.drive_statement_folder === 'string') {
         const remoteDrive = parseDriveFolderConfigJson(
           settings.drive_statement_folder,
@@ -2968,6 +3005,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       budget_mode: budgetMode,
       ui_preset: uiPreset,
       custom_benchmarks: customBenchmarks.join(','),
+      category_styles: serializeCategoryStyles(categoryStyles),
       drive_statement_folder: serializeDriveFolderConfig(driveFolder),
     };
   }, [
@@ -2977,6 +3015,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     budgetMode,
     uiPreset,
     customBenchmarks,
+    categoryStyles,
     driveFolder,
   ]);
 
@@ -4620,7 +4659,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setPinMeta(rotated.meta);
         setPendingRecoveryKey(rotated.recoveryKey);
         setLocked(false);
-        setActiveTab('sheets');
+        setActiveTab('vault');
         setActiveVaultSubtab('security');
         setDismissedLegacyUpgrade(false);
         pushToast(
@@ -5224,6 +5263,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       budgetMode,
       uiPreset,
       customBenchmarks,
+      categoryStyles,
+      setCategoryStyle,
       ownerFilter,
       setOwnerFilter,
       availableOwners,
@@ -5382,6 +5423,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       budgetMode,
       uiPreset,
       customBenchmarks,
+      categoryStyles,
+      setCategoryStyle,
       ownerFilter,
       availableOwners,
       isOffline,

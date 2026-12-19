@@ -120,7 +120,7 @@ export function RecurringTab() {
     pushToast,
   } = useFinance();
 
-  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'recurring');
+  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'budgets');
 
   const todayIso = getTodayIso();
 

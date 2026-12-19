@@ -135,8 +135,8 @@ export function TopBar({ onOpenQuickAdd }: TopBarProps) {
           id="btn-sheet-pill"
           type="button"
           className="sheet-pill-btn"
-          onClick={() => setActiveTab('sheets')}
-          aria-label={`Open Sheets Vault (${sheetLabel})`}
+          onClick={() => setActiveTab('vault')}
+          aria-label={`Open Vault & Settings (${sheetLabel})`}
           title={sheetLabel}
         >
           <span className="sheet-pill-inner">

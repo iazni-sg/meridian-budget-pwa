@@ -417,7 +417,7 @@ export function SheetsVaultTab() {
     (item) => item.category === 'ibkr',
   );
 
-  const orderedVaultCards = getOrderedVisibleCards(userLayoutConfig, 'sheets');
+  const orderedVaultCards = getOrderedVisibleCards(userLayoutConfig, 'vault');
   const vaultOrderOf = (cardId: string) => orderedVaultCards.indexOf(cardId);
   const showCard1 =
     inSubtab('sync') &&
