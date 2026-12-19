@@ -401,12 +401,18 @@ async function checkCisaKev(root, ecosystems, pkgMap, osvVulnIds) {
   const globalNotable = [];
 
   for (const v of recent) {
-    const text =
-      `${v.vendorProject || ''} ${v.product || ''} ${v.vulnerabilityName || ''} ${v.shortDescription || ''}`.toLowerCase();
+    const headerText =
+      `${v.vendorProject || ''} ${v.product || ''} ${v.vulnerabilityName || ''}`.toLowerCase();
+    const text = `${headerText} ${v.shortDescription || ''}`.toLowerCase();
     const isPhp = /\bphp\b|wordpress|laravel|symfony/.test(text);
-    const isNodeNpm = /\bnode\.?js\b|\bnpm\b|\bvite\b|\breact\b|pdf\.?js/.test(
-      text,
-    );
+    const isNpmEcosystem =
+      /\bnpmjs\b|\bnode\s+package\s+manager\b|\bnpm\s+(?:cli|package|packages|registry|module|modules|ecosystem|script|scripts)\b/.test(
+        text,
+      ) ||
+      (/\bnpm\b/.test(headerText) &&
+        !/\(npm\)/i.test(`${v.product || ''} ${v.vulnerabilityName || ''}`));
+    const isNodeNpm =
+      /\bnode\.?js\b|\bvite\b|\breact\b|pdf\.?js/.test(text) || isNpmEcosystem;
     const isPython = /\bpython\b|django|flask|pypi\b/.test(text);
     const isGo = /\bgolang\b|\bgo\s/.test(text);
     const isDotnet = /\.net\b|asp\.net|\biis\b/.test(text);

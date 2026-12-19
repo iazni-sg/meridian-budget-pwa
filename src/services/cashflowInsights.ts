@@ -3,7 +3,9 @@ import type {
   MonthlySummary,
   RecurringItem,
   Transaction,
+  TransactionType,
 } from '../types/finance';
+import { unsanitizeDisplay } from '../security/sanitize';
 import { validateISODate } from '../security/validation';
 import { getMonthTransactions } from '../utils/calculations';
 
@@ -204,7 +206,7 @@ export function computeSafeToSpend({
     const itemType = item.type ?? 'Expense';
     if (itemType === 'Income') continue;
     if (!Number.isFinite(item.amountSgd) || item.amountSgd <= 0) continue;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(item.nextDueDate)) continue;
+    if (!isValidIsoDate(item.nextDueDate)) continue;
 
     const occurrences = expandOccurrences(item, monthStart, monthEnd);
 
@@ -361,11 +363,19 @@ export function buildCashflowSankeyData(
 
 export type ForecastHorizonDays = 30 | 60 | 90;
 
+export interface ForecastDayEvent {
+  recurringId: string;
+  name: string;
+  type: TransactionType;
+  amountSgd: number;
+}
+
 export interface ForecastDay {
   date: string;
   balanceSgd: number;
   inflowSgd: number;
   outflowSgd: number;
+  events: ForecastDayEvent[];
 }
 
 export interface CashflowForecastResult {
@@ -431,15 +441,27 @@ export function buildCashflowForecast(
 
   const inflowByDate = new Map<string, number>();
   const outflowByDate = new Map<string, number>();
+  const eventsByDate = new Map<string, ForecastDayEvent[]>();
 
   for (const item of input.recurring) {
     if (!isUsableRecurringAmount(item)) continue;
     if (!isValidIsoDate(item.nextDueDate)) continue;
 
+    const itemType: TransactionType = item.type ?? 'Expense';
+    const cleanAmount = round2(item.amountSgd);
+
     for (const dueDate of expandOccurrences(item, windowStart, windowEnd)) {
-      const target =
-        item.type === 'Income' ? inflowByDate : outflowByDate;
-      target.set(dueDate, round2((target.get(dueDate) ?? 0) + item.amountSgd));
+      const target = itemType === 'Income' ? inflowByDate : outflowByDate;
+      target.set(dueDate, round2((target.get(dueDate) ?? 0) + cleanAmount));
+
+      const dayEvents = eventsByDate.get(dueDate) ?? [];
+      dayEvents.push({
+        recurringId: item.id,
+        name: item.name,
+        type: itemType,
+        amountSgd: cleanAmount,
+      });
+      eventsByDate.set(dueDate, dayEvents);
     }
   }
 
@@ -462,7 +484,13 @@ export function buildCashflowForecast(
       firstBreachDate = date;
     }
 
-    days.push({ date, balanceSgd: running, inflowSgd, outflowSgd });
+    days.push({
+      date,
+      balanceSgd: running,
+      inflowSgd,
+      outflowSgd,
+      events: eventsByDate.get(date) ?? [],
+    });
   }
 
   if (days.length === 0 || !Number.isFinite(minBalanceSgd)) {
@@ -495,9 +523,28 @@ export interface ExportRecurringToIcsInput {
  * characters — applied to ICS text it would corrupt the calendar. Mirrors the
  * csvExport precedent of a format-specific sanitizer.
  */
+function stripIcsControlChars(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (
+      (code >= 0x00 && code <= 0x08) ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f ||
+      code === 0x2028 ||
+      code === 0x2029
+    ) {
+      continue;
+    }
+    out += value[i];
+  }
+  return out;
+}
+
 function escapeIcsText(value: string): string {
-  return value
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u2028\u2029]/g, '')
+  return stripIcsControlChars(value)
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
@@ -587,14 +634,16 @@ export function exportRecurringToIcs(
     for (const dueDate of expandOccurrences(item, windowStart, windowEnd)) {
       const itemType = item.type ?? 'Expense';
       const sign = itemType === 'Income' ? '+' : '-';
+      const cleanName = unsanitizeDisplay(item.name);
+      const cleanCategory = unsanitizeDisplay(item.category);
       lines.push(
         'BEGIN:VEVENT',
         `UID:${sanitizeIcsUidPart(item.id)}-${dueDate}@meridian`,
         `DTSTAMP:${dtStamp}`,
         `DTSTART;VALUE=DATE:${toIcsDate(dueDate)}`,
-        `SUMMARY:${escapeIcsText(item.name)}`,
+        `SUMMARY:${escapeIcsText(cleanName)}`,
         `DESCRIPTION:${escapeIcsText(
-          `${item.category} · ${sign}S$${round2(item.amountSgd).toFixed(2)}`,
+          `${cleanCategory} · ${sign}S$${round2(item.amountSgd).toFixed(2)}`,
         )}`,
         'END:VEVENT',
       );

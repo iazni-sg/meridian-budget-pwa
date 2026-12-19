@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { MonthlySummary } from '../../types/finance';
 import { CashflowSankeyCard } from '../CashflowSankeyCard';
@@ -35,7 +35,7 @@ describe('CashflowSankeyCard', () => {
     expect(document.querySelector('#sankey-focus-readout')?.textContent).toContain('S$1,430.00');
   });
 
-  it('marks overspend remaining distinctly', () => {
+  it('marks overspend remaining distinctly on both node and ribbon', () => {
     render(
       <CashflowSankeyCard
         monthlySummary={summary({
@@ -48,6 +48,7 @@ describe('CashflowSankeyCard', () => {
     );
 
     expect(document.querySelector('[data-sankey-overspend="true"]')).toBeInTheDocument();
+    expect(document.querySelector('.sankey-ribbon-3.is-over')).toBeInTheDocument();
   });
 });
 
@@ -75,6 +76,43 @@ describe('CashflowSankeyCard magnitude encoding', () => {
     // Needs (2665) must be visibly thicker than Savings (975).
     expect(heightOf('Needs')).toBeGreaterThan(heightOf('Savings'));
     expect(heightOf('Needs')).toBeCloseTo(heightOf('Wants') * (2665 / 1430), 0);
+  });
+
+  it('draws a 2px hairline for zero-spend buckets instead of a 6px band', () => {
+    render(
+      <CashflowSankeyCard
+        monthlySummary={summary({
+          buckets: [
+            { bucket: 'Needs', targetPct: 50, actualPctOfIncome: 40, budgetedSgd: 3250, actualSgd: 2600, remainingSgd: 650, status: 'ok' },
+            { bucket: 'Wants', targetPct: 30, actualPctOfIncome: 0, budgetedSgd: 1950, actualSgd: 0, remainingSgd: 1950, status: 'ok' },
+            { bucket: 'Savings', targetPct: 20, actualPctOfIncome: 10, budgetedSgd: 1300, actualSgd: 650, remainingSgd: 650, status: 'ok' },
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      document.querySelector('[data-sankey-band="Wants"]')?.getAttribute('data-band-height'),
+    ).toBe('2.00');
+  });
+
+  it('updates #sankey-focus-readout when clicking or pressing Enter on a bucket row', () => {
+    render(<CashflowSankeyCard monthlySummary={summary({})} />);
+
+    const needsBand = document.querySelector('[data-sankey-band="Needs"]') as Element;
+    fireEvent.click(needsBand);
+    expect(document.querySelector('#sankey-focus-readout')?.textContent).toContain(
+      'Needs 50%: S$2,665.00 (41.0% of income)',
+    );
+
+    fireEvent.click(needsBand);
+    expect(document.querySelector('.sankey-focused-detail')).not.toBeInTheDocument();
+
+    const rowBtn = needsBand.closest('[role="button"]') as Element;
+    fireEvent.keyDown(rowBtn, { key: 'Enter' });
+    expect(document.querySelector('.sankey-focused-detail')?.textContent).toContain(
+      'Needs 50%: S$2,665.00',
+    );
   });
 
   it('blurs every Sankey amount with Stealth Mode', () => {

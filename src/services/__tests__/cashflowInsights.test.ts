@@ -652,4 +652,93 @@ describe('cashflowInsights.exportRecurringToIcs', () => {
     expect(ics).not.toContain('BEGIN:VEVENT');
     expect(ics).not.toContain('DTSTART');
   });
+
+  it('strips Sheet formula-guard leading apostrophes before RFC-5545 escaping', () => {
+    const ics = exportRecurringToIcs({
+      recurring: [bill({ name: "'=PayNow Rent", category: "'+Housing" })],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+      dtStampUtc: '2026-12-18T00:00:00Z',
+    });
+
+    expect(ics).toContain('SUMMARY:=PayNow Rent');
+    expect(ics).toContain('DESCRIPTION:+Housing · -S$2000.00');
+  });
+});
+
+describe('cashflowInsights regression fixes', () => {
+  it('computeSafeToSpend accepts trimmed valid ISO dates and ignores impossible calendar dates', () => {
+    const txns: Transaction[] = [
+      { id: 't1', date: '2026-12-01', type: 'Income', category: 'Salary', amountSgd: 3000, note: 'Pay' },
+    ];
+    const recurring: RecurringItem[] = [
+      {
+        id: 'r-trim',
+        name: 'Trimmed Bill',
+        category: 'Bills',
+        type: 'Expense',
+        amountSgd: 100,
+        frequency: 'Monthly',
+        nextDueDate: ' 2026-12-22 ',
+        active: true,
+      },
+      {
+        id: 'r-bad',
+        name: 'Impossible Bill',
+        category: 'Bills',
+        type: 'Expense',
+        amountSgd: 999,
+        frequency: 'Monthly',
+        nextDueDate: '2026-02-30',
+        active: true,
+      },
+    ];
+    const result = computeSafeToSpend({
+      yearMonth: '2026-12',
+      monthlySummary: computeMonthlySummary(txns, [], '2026-12'),
+      transactions: txns,
+      recurring,
+      referenceDate: '2026-12-18',
+    });
+
+    expect(result.unpaidBills.map((b) => b.recurringId)).toEqual(['r-trim']);
+    expect(result.unpaidBillsSgd).toBe(100);
+  });
+
+  it('buildCashflowForecast attaches recurring item events to each scheduled day', () => {
+    const result = buildCashflowForecast({
+      openingBalanceSgd: 2000,
+      recurring: [
+        {
+          id: 'r-a',
+          name: 'Fiber Plan',
+          category: 'Utilities',
+          type: 'Expense',
+          amountSgd: 40,
+          frequency: 'Monthly',
+          nextDueDate: '2026-12-20',
+          active: true,
+        },
+        {
+          id: 'r-b',
+          name: 'Mobile',
+          category: 'Utilities',
+          type: 'Expense',
+          amountSgd: 18,
+          frequency: 'Monthly',
+          nextDueDate: '2026-12-20',
+          active: true,
+        },
+      ],
+      referenceDate: '2026-12-18',
+      horizonDays: 30,
+    });
+
+    const day20 = result.days.find((d) => d.date === '2026-12-20');
+    expect(day20?.outflowSgd).toBe(58);
+    expect(day20?.events).toEqual([
+      { recurringId: 'r-a', name: 'Fiber Plan', type: 'Expense', amountSgd: 40 },
+      { recurringId: 'r-b', name: 'Mobile', type: 'Expense', amountSgd: 18 },
+    ]);
+  });
 });

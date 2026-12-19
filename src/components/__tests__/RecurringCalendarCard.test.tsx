@@ -111,4 +111,35 @@ describe('RecurringCalendarCard', () => {
     expect(document.querySelector('.forecast-breach')?.textContent).toContain('2026-12-25');
     expect(document.querySelector('.forecast-breach')?.textContent).toContain('-S$1,500.00');
   });
+
+  it('renders unsanitized bill names in the timeline and a threshold line in the SVG', () => {
+    render(
+      <RecurringCalendarCard
+        openingBalanceSgd={3000}
+        recurring={[{ ...recurring[0], name: "'=Rent Bill" }]}
+        referenceDate="2026-12-18"
+      />,
+    );
+
+    fireEvent.change(document.querySelector('#input-forecast-threshold') as HTMLElement, {
+      target: { value: '1500' },
+    });
+
+    expect(document.querySelector('.forecast-event-names')?.textContent).toBe('=Rent Bill');
+    expect(document.querySelector('#forecast-balance-svg .forecast-threshold-line')).toBeInTheDocument();
+  });
+
+  it('shows a helpful empty-state message when no active recurring items are scheduled', () => {
+    render(
+      <RecurringCalendarCard
+        openingBalanceSgd={3000}
+        recurring={[{ ...recurring[0], active: false }]}
+        referenceDate="2026-12-18"
+      />,
+    );
+
+    expect(
+      screen.getByText(/No active recurring items scheduled in the next 30 days/i),
+    ).toBeInTheDocument();
+  });
 });

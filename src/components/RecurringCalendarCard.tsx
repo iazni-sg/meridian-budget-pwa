@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { unsanitizeDisplay } from '../security/sanitize';
 import {
   buildCashflowForecast,
   exportRecurringToIcs,
@@ -72,8 +73,10 @@ export function RecurringCalendarCard({
   // Scale the Y axis to the actual balance range (plus a little headroom)
   // rather than anchoring to zero: a healthy balance dwarfs the day-to-day
   // swing, and including 0 flattened the runway into a featureless line.
-  const points = useMemo(() => {
-    if (forecast.days.length === 0) return '';
+  const chart = useMemo(() => {
+    if (forecast.days.length === 0) {
+      return { points: '', thresholdY: null as number | null };
+    }
     const balances = [
       forecast.openingBalanceSgd,
       ...forecast.days.map((d) => d.balanceSgd),
@@ -87,14 +90,25 @@ export function RecurringCalendarCard({
     const innerW = VIEW_W - PAD * 2;
     const innerH = VIEW_H - PAD * 2;
 
-    return forecast.days
+    const points = forecast.days
       .map((day, index) => {
         const x = PAD + (innerW * index) / Math.max(1, forecast.days.length - 1);
         const y = PAD + innerH - ((day.balanceSgd - min) / span) * innerH;
         return `${x.toFixed(2)},${y.toFixed(2)}`;
       })
       .join(' ');
-  }, [forecast]);
+
+    const thresholdInView =
+      (thresholdSgd >= min && thresholdSgd <= max) ||
+      forecast.firstBreachDate !== null;
+    const rawThresholdY =
+      PAD + innerH - ((thresholdSgd - min) / span) * innerH;
+    const thresholdY = thresholdInView
+      ? Math.max(PAD, Math.min(VIEW_H - PAD, rawThresholdY))
+      : null;
+
+    return { points, thresholdY };
+  }, [forecast, thresholdSgd]);
 
   const upcoming = forecast.days.filter((d) => d.outflowSgd > 0 || d.inflowSgd > 0);
 
@@ -114,7 +128,7 @@ export function RecurringCalendarCard({
       aria-label="30/60/90-Day Bill Calendar"
     >
       <div className="forecast-header">
-        <h3 className="card-title">Bill Calendar</h3>
+        <h2 className="section-heading">Bill Calendar</h2>
         <div className="forecast-horizons" role="group" aria-label="Forecast horizon">
           {HORIZONS.map((h) => (
             <button
@@ -149,7 +163,16 @@ export function RecurringCalendarCard({
         aria-label={`Projected balance over ${horizonDays} days`}
         preserveAspectRatio="none"
       >
-        <polyline className="forecast-line" points={points} />
+        {chart.thresholdY !== null ? (
+          <line
+            className="forecast-threshold-line"
+            x1={PAD}
+            x2={VIEW_W - PAD}
+            y1={chart.thresholdY}
+            y2={chart.thresholdY}
+          />
+        ) : null}
+        <polyline className="forecast-line" points={chart.points} />
       </svg>
 
       <div className="forecast-stats">
@@ -169,23 +192,43 @@ export function RecurringCalendarCard({
         </p>
       ) : null}
 
-      <ul className="forecast-timeline">
-        {upcoming.map((day) => (
-          <li key={day.date}>
-            <span className="forecast-date">{day.date}</span>
-            {day.outflowSgd > 0 ? (
-              <span className="stealth-value text-neg">
-                -{formatCurrency(day.outflowSgd)}
-              </span>
-            ) : null}
-            {day.inflowSgd > 0 ? (
-              <span className="stealth-value text-pos">
-                +{formatCurrency(day.inflowSgd)}
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      {upcoming.length === 0 ? (
+        <p className="forecast-empty">
+          No active recurring items scheduled in the next {horizonDays} days.
+        </p>
+      ) : (
+        <ul className="forecast-timeline">
+          {upcoming.map((day) => {
+            const eventNames = day.events
+              .map((evt) => unsanitizeDisplay(evt.name))
+              .join(', ');
+            return (
+              <li key={day.date}>
+                <div className="forecast-day-left">
+                  <span className="forecast-date">{day.date}</span>
+                  {eventNames ? (
+                    <span className="forecast-event-names" title={eventNames}>
+                      {eventNames}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="forecast-day-amounts">
+                  {day.outflowSgd > 0 ? (
+                    <span className="stealth-value text-neg">
+                      -{formatCurrency(day.outflowSgd)}
+                    </span>
+                  ) : null}
+                  {day.inflowSgd > 0 ? (
+                    <span className="stealth-value text-pos">
+                      +{formatCurrency(day.inflowSgd)}
+                    </span>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <button
         id="btn-export-recurring-ics"

@@ -32,10 +32,10 @@ Make Meridian immediately testable by **anyone with any Gmail account** at `$0/m
 - [ ] **Milestone M1b — Dynamic Origin & Public Quickstarts (`SheetsVaultTab.tsx`, `README.md`, `SETUP.md`):** Replace hardcoded origin examples with dynamic `window.location.origin` in `SheetsVaultTab.tsx`; rewrite `README.md` and `SETUP.md` with **"Try Meridian in 3 Ways"** (`1` Instant 1-Tap Demo Mode -> `2` 2-Min Any-Gmail Apps Script Bridge -> `3` Optional Self-Hosted BYO OAuth).
 - **Checkpoint Gate:** Playwright Scenario 13 verifies blank `"Sheet1"` Bridge auto-bootstrap; full `meridian-qa-verify` + CI green.
 
-### Track F1 — Safe-to-Spend, Cashflow Sankey & 30/60/90-Day Bill Calendar `[IN PROGRESS — F1a Complete]`
+### Track F1 — Safe-to-Spend, Cashflow Sankey & 30/60/90-Day Bill Calendar `[COMPLETE]`
 **Zero Google Sheets schema changes** — pure client-side intelligence built on existing `Transactions`, `Budgets`, `Recurring`, and `Accounts`:
 - [x] **Track F1a — Monthly Safe-to-Spend & Overview FAB Clearance (`COMPLETE`):** Built `computeSafeToSpend` (`src/services/cashflowInsights.ts`, conservative actual-income formula deducting unpaid Expense & Savings recurring occurrences including overdue-in-month bills + Weekly/Biweekly projections + `S$/day` allowance), embedded `#overview-safe-to-spend` with expandable unpaid bills list in `OverviewTab.tsx`, and docked `#fab-quick-add` as a sticky `+ Add` pill at `<=480px` (resolving legacy **Track E1**) with unit tests + `13/13` Playwright E2E + `390×844` Dark/Light screenshot audit.
-- [x] **Track F1b & F1c — Cashflow Sankey & 30/60/90-Day Bill Calendar (`NEXT`):** Add `buildCashflowSankeyData`, `buildCashflowForecast`, and RFC-5545 `exportRecurringToIcs` (satisfies legacy **Track D2**) in `cashflowInsights.ts`; register `'overview-sankey'` and `'recurring-calendar'` in `layoutConfig.ts`; build `<CashflowSankeyCard />` and `<RecurringCalendarCard />` (`30d`/`60d`/`90d` toggle, low-balance threshold, runway SVG, daily timeline, `.ics` export).
+- [x] **Track F1b & F1c — Cashflow Sankey & 30/60/90-Day Bill Calendar (`COMPLETE`):** Added `buildCashflowSankeyData`, `buildCashflowForecast`, and RFC-5545 `exportRecurringToIcs` (satisfies legacy **Track D2**) in `cashflowInsights.ts`; registered `'overview-sankey'` and `'recurring-calendar'` in `layoutConfig.ts`; built `<CashflowSankeyCard />` (proportional ribbons, Coral overspend style, interactive click/keyboard focus readout) and `<RecurringCalendarCard />` (`30d`/`60d`/`90d` toggle, low-balance threshold + dashed Coral line, bill names, empty state, runway SVG, `.ics` export).
 - **Checkpoint Gate:** Unit tests (`cashflowInsights.test.ts`), Playwright E2E assertions across desktop/tablet/mobile, retaken `390×844` dark screenshots confirming clean Sankey links and crisp calendar chart strokes.
 
 ### Track F2 — Savings Goals, Sinking Funds & Debt Payoff Planner `[PLANNED]`
@@ -72,6 +72,7 @@ Make Meridian immediately testable by **anyone with any Gmail account** at `$0/m
 - **Zero-Tap Seamless Bridge, Recurring Overlap Sync & Emerald Invest Charts (`COMPLETE`):** AES-256-GCM encrypted Apps Script Bridge sync & Drive proxy, 1-to-1 recurring overlap merge without double-advance, Emerald/Coral SVG chart fixes.
 - **Workflow & Planning Milestone (`COMPLETE`):** Workspace skills (`.agents/skills/meridian-qa-verify`, `meridian-release-handoff`, `meridian-parser-tdd`), Pragmatic Superpowers calibration in `AGENTS.md`, and this unified v2 roadmap.
 - **Track F1a (`COMPLETE`):** Monthly Safe-to-Spend (`cashflowInsights.ts`, `#overview-safe-to-spend` with expandable unpaid recurring bills) + `<=480px` Overview sticky `+ Add` clearance fix (Track E1).
+- **Track F1b/F1c (`COMPLETE`):** Cashflow Sankey (`CashflowSankeyCard.tsx`, proportional ribbons, Coral overspend style, interactive click/keyboard focus readout), 30/60/90-Day Bill Calendar (`RecurringCalendarCard.tsx`, bill names, dashed Coral threshold line, empty state, runway SVG), and RFC-5545 `.ics` export (Track D2).
 
 ---
 

@@ -313,6 +313,28 @@ def main() -> int:
         inc_rec_card.locator('[id^="btn-log-recurring-"]').click()
         inc_rec_card.get_by_text("Next due: 2027-01-12").wait_for(state="visible")
 
+        # Verify populated RFC-5545 .ics export while recurring schedules are active
+        page.locator("#card-recurring-calendar").scroll_into_view_if_needed()
+        with page.expect_download() as pop_dl_info:
+            page.locator("#btn-export-recurring-ics").click()
+        pop_download = pop_dl_info.value
+        assert pop_download.suggested_filename.endswith(".ics"), (
+            f"Expected .ics filename in Scenario 5, got {pop_download.suggested_filename}"
+        )
+        with open(pop_download.path(), "r", encoding="utf-8") as fh:
+            pop_ics = fh.read()
+        pop_event_count = pop_ics.count("BEGIN:VEVENT")
+        assert pop_event_count >= 1, (
+            f"Expected populated .ics export (>=1 VEVENT) in Scenario 5, got {pop_event_count}"
+        )
+        assert pop_event_count == pop_ics.count("END:VEVENT"), (
+            "Unbalanced VEVENT blocks in populated Scenario 5 .ics export"
+        )
+        for block in pop_ics.split("BEGIN:VEVENT")[1:]:
+            assert "UID:" in block and "DTSTART;VALUE=DATE:" in block and "SUMMARY:" in block, (
+                f"Populated VEVENT missing required fields: {block[:120]}"
+            )
+
         # Scenario 6: Investments Tab + Search + Ticker Detail Modal
         print("6/12 Verifying Yahoo Finance Investments tab, search, Sparklines, Detail Modal & BUY trade...")
         page.locator("#nav-investments").click()
@@ -1155,6 +1177,24 @@ def main() -> int:
             assert sankey["bands"] == 3, f"Expected 3 Sankey bands, got {sankey}"
             assert "Remaining" in sankey["readout"] or "Overspent" in sankey["readout"], (
                 f"Sankey readout missing remaining/overspent figure: {sankey}"
+            )
+            first_row = page.locator("#card-overview-sankey g.sankey-row-group").first
+            assert first_row.get_attribute("aria-pressed") == "false", (
+                "Sankey row must start unfocused"
+            )
+            first_row.click()
+            focused_detail = page.locator("#sankey-focus-readout .sankey-focused-detail")
+            focused_detail.wait_for(state="visible")
+            assert "% of income" in (focused_detail.text_content() or ""), (
+                "Sankey focused detail missing percentage of income"
+            )
+            assert first_row.get_attribute("aria-pressed") == "true", (
+                "Sankey row aria-pressed did not toggle to true"
+            )
+            first_row.click()
+            focused_detail.wait_for(state="hidden")
+            assert first_row.get_attribute("aria-pressed") == "false", (
+                "Sankey row aria-pressed did not toggle back to false"
             )
 
         # Month picker must keep the same card mounted and still NaN-free,

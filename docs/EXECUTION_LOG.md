@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F1A_COMPLETE
-LAST_COMPLETED_STAGE: Track F1a (Monthly Safe-to-Spend + Overview Mobile FAB Clearance)
-NEXT_STAGE: Track F0 (Multi-User Bridge Bootstrap) + Track F1b (Cashflow Sankey) + Track F1c (30/60/90-Day Bill Calendar)
-RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1 / remaining M2-M3)
+CURRENT_STAGE: TRACK_F1BC_COMPLETE
+LAST_COMPLETED_STAGE: Track F1b/F1c (Cashflow Sankey, 30/60/90-Day Bill Calendar & .ics Export)
+NEXT_STAGE: Track F0 (Multi-User Bridge Auto-Bootstrap, Dynamic Origin & Public Quickstarts)
+RESUME_FROM: docs/EXECUTION_PLAN.md (v2 Execution Plan Milestone M1 / Track F0)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -244,4 +244,11 @@ READONLY_USER_SHEET_ENFORCED: true
   - PII audit: matches are synthetic fixtures only (`U0000000`, `0000-0000-0000-1234`, placeholder/sample Sheet URLs).
   - Playwright `e2e/run_qa.py`: **`16/16`** passed, `0` console errors, `0` page errors, `0` horizontal overflow; 390×844 Dark/Light Sankey and Bill Calendar screenshots re-captured and inspected clean.
   - Draft PR [#1](https://github.com/iazni-sg/meridian-budget-pwa/pull/1) updated with review outcomes; still draft, not merged, not deployed.
-- **Next Action:** Track F0 (Multi-User Bridge Auto-Bootstrap) remains **Antigravity-owned** — its risk is `spreadsheets.create` against a live Apps Script Bridge, which this harness cannot exercise. Next local slice is **Track F2** (Savings Goals, Sinking Funds & Debt Payoff Planner).
+- **Antigravity Review, Polish & Merge Hardening (2026-12-19):**
+  - Fixed remaining UX/correctness gaps across `CashflowSankeyCard.tsx`, `RecurringCalendarCard.tsx`, `cashflowInsights.ts`, `wealth.css`: switched card headings to `.section-heading`, added Coral `.sankey-ribbon-3.is-over` overspend styling, `2px` hairline height for `$0` buckets, interactive click/keyboard focus readout toggle inside `#sankey-focus-readout`, bill/income names in Calendar timeline, dashed Coral `.forecast-threshold-line`, `.forecast-empty` state for inactive recurring schedules, `isValidIsoDate` validation in `computeSafeToSpend`, `unsanitizeDisplay` before `.ics` escaping, and `stripIcsControlChars` (zero `oxlint` warnings without disable comments).
+  - Hardened CI coverage in `e2e/run_qa.py`: Scenario 5 now asserts populated `.ics` download (`>= 1` `VEVENT` with `UID`, `DTSTART;VALUE=DATE:`, `SUMMARY`); Scenario 14 asserts click-to-focus readout toggle and `aria-pressed` state.
+  - Fixed CISA KEV false positive in `scripts/security-check.mjs` (`CVE-2026-155117` Mitel MiCollab `"NuPoint Unified Messaging (NPM)"` acronym matched `\bnpm\b`) while keeping `CVE-2026-140097` Vite mitigated tracking intact.
+  - Scrubbed residual local/personal notes in `docs/superpowers/specs/2026-12-18-track-f1bc-agent-operating-model-design.md` and updated `AGENTS.md` / `CLAUDE.md` `.ics` notes; squash-merged PR `#1` to erase earlier branch commit messages/metadata.
+  - Final Milestone A gates: `tsc -b` `0` errors · `oxlint` `0` warnings / `0` errors (`75` files, `116` rules) · `vitest` `13` files, `163/163` passed · `vite build` PASS (`15` precache entries) · `security:check --strict` exit `0` (`501` packages, `0` KEV) · Playwright `16/16` passed (`0` console/page errors, `0` overflow) · toast-free `390×844` Dark/Light screenshots inspected (`2-overview.png`, `4-recurring.png`, Sankey, Calendar w/ dashed threshold at `33000`).
+- **Next Action:** Execute **Track F0** (Multi-User Bridge Auto-Bootstrap via bound-script `repairWorkbook` on blank `sheets.new` workbooks — no `spreadsheets.create` required — plus dynamic `window.location.origin` and rewritten `README.md`/`SETUP.md` quickstarts) directly on `main`.
+

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { buildCashflowSankeyData } from '../services/cashflowInsights';
 import type { MonthlySummary } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
@@ -20,6 +20,7 @@ const RIGHT_X = VIEW_W - LABEL_GUTTER - NODE_W;
 const PAD_Y = 24;
 
 export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) {
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const sankey = useMemo(
     () => buildCashflowSankeyData(monthlySummary),
     [monthlySummary],
@@ -33,7 +34,7 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
         aria-label="Cashflow Sankey"
       >
         <div className="sankey-header">
-          <h3 className="card-title">Cashflow Sankey</h3>
+          <h2 className="section-heading">Cashflow Sankey</h2>
         </div>
         <p className="sankey-empty">No income recorded for this month.</p>
       </section>
@@ -67,13 +68,12 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
   const maxSgd = Math.max(1, ...rows.map((r) => r.sgd));
 
   // Ribbon thickness ENCODES actual spend: a Sankey whose bands are all equal
-  // height shows nothing about where money went. Each band is centred in its
-  // row so the rail still reads as aligned rather than floating.
+  // height shows nothing about where money went. Zero-spend rows draw a subtle
+  // 2px hairline so empty buckets stay distinguishable from positive flows.
   const laidOut = rows.map((row, index) => {
     const rowY = PAD_Y + index * (rowHeight + rowGap);
     const share = Math.max(0, Math.min(1, row.sgd / maxSgd));
-    // Keep a visible floor so a tiny-but-real flow is not drawn as nothing.
-    const height = Math.max(6, share * rowHeight);
+    const height = row.sgd > 0 ? Math.max(6, share * rowHeight) : 2;
     return {
       ...row,
       y: rowY + (rowHeight - height) / 2,
@@ -82,6 +82,22 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
     };
   });
 
+  const focusedRow = laidOut.find((row) => row.key === focusedKey) ?? null;
+  const focusedPct =
+    focusedRow && sankey.totalIncomeSgd > 0
+      ? ((focusedRow.sgd / sankey.totalIncomeSgd) * 100).toFixed(1)
+      : '0.0';
+
+  const toggleFocus = (key: string) => {
+    setFocusedKey((prev) => (prev === key ? null : key));
+  };
+
+  const handleRowKeyDown = (event: KeyboardEvent<SVGGElement>, key: string) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggleFocus(key);
+    }
+  };
 
   return (
     <section
@@ -90,7 +106,7 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
       aria-label="Cashflow Sankey"
     >
       <div className="sankey-header">
-        <h3 className="card-title">Cashflow Sankey</h3>
+        <h2 className="section-heading">Cashflow Sankey</h2>
         <span className="sankey-subtitle">{monthlySummary.yearMonth}</span>
       </div>
 
@@ -141,55 +157,62 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
             `C ${targetX - 60} ${row.y + row.height}, ${sourceX + 60} ${row.y + row.height}, ${sourceX} ${row.y + row.height}`,
             'Z',
           ].join(' ');
+          const isOver = row.isRemaining && sankey.remainingIsOverspend;
+          const isFocused = focusedKey === row.key;
+
           return (
-            <path
-              key={`ribbon-${row.key}`}
-              {...(row.isRemaining
-                ? {}
-                : {
-                    'data-sankey-band': row.key,
-                    'data-band-height': row.height.toFixed(2),
-                  })}
-              className={`sankey-ribbon sankey-ribbon-${row.tone}`}
-              d={path}
-            />
+            <g
+              key={`row-${row.key}`}
+              className={`sankey-row-group${isFocused ? ' is-focused' : ''}`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isFocused}
+              aria-label={`Inspect ${row.label}: ${formatCurrency(row.sgd)}`}
+              onClick={() => toggleFocus(row.key)}
+              onKeyDown={(e) => handleRowKeyDown(e, row.key)}
+            >
+              <path
+                {...(row.isRemaining
+                  ? {}
+                  : {
+                      'data-sankey-band': row.key,
+                      'data-band-height': row.height.toFixed(2),
+                    })}
+                className={`sankey-ribbon sankey-ribbon-${row.tone}${
+                  isOver ? ' is-over' : ''
+                }`}
+                d={path}
+              />
+              <rect
+                className={`sankey-node sankey-node-${row.tone}${
+                  isOver ? ' is-over' : ''
+                }`}
+                {...(row.isRemaining
+                  ? { 'data-sankey-overspend': isOver ? 'true' : 'false' }
+                  : {})}
+                x={RIGHT_X}
+                y={row.y}
+                width={NODE_W}
+                height={row.height}
+                rx={3}
+              />
+              <text
+                className={`sankey-label${row.isRemaining ? ' sankey-label-muted' : ''}`}
+                x={RIGHT_X + NODE_W + 8}
+                y={row.y + row.height / 2 - 1}
+              >
+                {row.label}
+              </text>
+              <text
+                className="sankey-label-amount stealth-value"
+                x={RIGHT_X + NODE_W + 8}
+                y={row.y + row.height / 2 + 15}
+              >
+                {formatCurrency(row.sgd)}
+              </text>
+            </g>
           );
         })}
-
-        {laidOut.map((row) => (
-          <g key={`node-${row.key}`}>
-            <rect
-              className={`sankey-node sankey-node-${row.tone}${
-                row.isRemaining && sankey.remainingIsOverspend ? ' is-over' : ''
-              }`}
-              {...(row.isRemaining
-                ? { 'data-sankey-overspend': sankey.remainingIsOverspend ? 'true' : 'false' }
-                : {})}
-              x={RIGHT_X}
-              y={row.y}
-              width={NODE_W}
-              height={row.height}
-              rx={3}
-            />
-            <text
-              className={`sankey-label${row.isRemaining ? ' sankey-label-muted' : ''}`}
-              x={RIGHT_X + NODE_W + 8}
-              y={row.y + row.height / 2 - 1}
-              // The label carries the ACTUAL amount: the target percentage is
-              // already shown by the Allocation card, and a Sankey that only
-              // repeats it says nothing about where money went.
-            >
-              {row.label}
-            </text>
-            <text
-              className="sankey-label-amount stealth-value"
-              x={RIGHT_X + NODE_W + 8}
-              y={row.y + row.height / 2 + 15}
-            >
-              {formatCurrency(row.sgd)}
-            </text>
-          </g>
-        ))}
       </svg>
 
       <div id="sankey-focus-readout" className="sankey-readout">
@@ -202,6 +225,11 @@ export function CashflowSankeyCard({ monthlySummary }: CashflowSankeyCardProps) 
           {sankey.remainingIsOverspend ? 'Overspent by ' : 'Remaining '}
           {formatCurrency(Math.abs(sankey.remainingSgd))}
         </span>
+        {focusedRow ? (
+          <span className="sankey-focused-detail stealth-value">
+            {focusedRow.label}: {formatCurrency(focusedRow.sgd)} ({focusedPct}% of income)
+          </span>
+        ) : null}
       </div>
     </section>
   );

@@ -85,7 +85,7 @@ Stop any background preview daemon cleanly once Playwright completes and verify 
 **E2E notes (learned during Track F1b/F1c):**
 - **The suite is cumulative and stateful.** All scenarios share one browser session. Earlier scenarios log transactions into the active month and later scenarios delete recurring rows; Scenario 13 reloads onto a mock workbook with no recurring rows. New scenarios must assert **contracts and invariants** (valid empty state, finite SVG geometry, toggle behaviour) rather than a particular month's demo content.
 - **It runs on macOS as well as Linux.** `e2e/run_qa.py` uses `/usr/bin/google-chrome` when present and otherwise falls back to Playwright's bundled Chromium. On a machine without the Python `playwright` package, install Chromium once with `uvx --from playwright playwright install chromium`, then run the suite with `uv run --with playwright python3 -u e2e/run_qa.py`.
-- **The populated `.ics` export is not asserted in CI.** It was verified manually in-browser (8 VEVENTs with correct `UID`, `DTSTART`, `SUMMARY`), but Scenario 13 leaves no recurring rows. To pin it in CI, seed recurring rows after the mock reload in a later scenario.
+- **Both populated and empty `.ics` exports are asserted in CI.** Scenario 5 exports a populated calendar while demo and QA recurring rows are active (`>= 1` `VEVENT` with `UID`, `DTSTART;VALUE=DATE:`, `SUMMARY`), and Scenario 16 asserts an empty-calendar `VCALENDAR` remains valid after Scenario 13 reloads onto a mock workbook with no recurring rows.
 - **Inspect charts for magnitude encoding, not just presence.** A chart can render with zero `NaN` geometry while every ribbon has the same height. Check the Dark and Light screenshots before declaring UI work done.
 
 ---
