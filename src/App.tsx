@@ -1,14 +1,14 @@
 import { useState } from 'react';
+import { AccountsInvestTab } from './components/AccountsInvestTab';
 import { BottomNav } from './components/BottomNav';
+import { BudgetsGoalsTab } from './components/BudgetsGoalsTab';
 import { HomeTab } from './components/HomeTab';
-import { InvestmentsTab } from './components/InvestmentsTab';
 import { LayoutEditorModal } from './components/LayoutEditorModal';
 import { NoApiGuideModal } from './components/NoApiGuideModal';
 import { OverviewTab } from './components/OverviewTab';
 import { PinLockScreen } from './components/PinLockScreen';
 import { QuickAddModal, type SplitPrefillData } from './components/QuickAddModal';
 import { QuickUiSwitcher } from './components/QuickUiSwitcher';
-import { RecurringTab } from './components/RecurringTab';
 import { SheetsVaultTab } from './components/SheetsVaultTab';
 import { SplitTransactionModal } from './components/SplitTransactionModal';
 import { TemplateCleanupModal } from './components/TemplateCleanupModal';
@@ -55,11 +55,11 @@ export function App() {
           {activeTab === 'home' && (
             <HomeTab onOpenQuickAdd={openQuickAdd} onOpenSplit={openSplit} />
           )}
-          {activeTab === 'accounts' && <InvestmentsTab />}
+          {activeTab === 'accounts' && <AccountsInvestTab />}
           {activeTab === 'overview' && (
             <OverviewTab onOpenQuickAdd={() => openQuickAdd(null)} />
           )}
-          {activeTab === 'budgets' && <RecurringTab />}
+          {activeTab === 'budgets' && <BudgetsGoalsTab />}
           {activeTab === 'vault' && <SheetsVaultTab />}
         </main>
 

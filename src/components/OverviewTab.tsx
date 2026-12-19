@@ -1,1185 +1,445 @@
 import { useMemo, useState } from 'react';
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  FolderSync,
-  KeyRound,
-  Plus,
-  RefreshCw,
-  Search,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react';
-import { unsanitizeDisplay } from '../security/sanitize';
-import {
-  computeFlexBudgetSummary,
-  computeRolloverBalances,
-} from '../services/budgetModes';
-import {
-  computeSafeToSpend,
-  type SafeToSpendStatus,
-} from '../services/cashflowInsights';
-import { getOrderedVisibleCards } from '../services/layoutConfig';
-import {
-  filterAccountsByOwner,
-  filterTransactionsByOwner,
-} from '../services/singaporeWealth';
+import { ChevronRight } from 'lucide-react';
+import { computeSafeToSpend } from '../services/cashflowInsights';
+import { getCategoryStyle } from '../services/visualRegistry';
 import { useFinance } from '../store/financeStore';
-import type { BudgetBucket, BudgetCategory } from '../types/finance';
-import {
-  computeMonthlySummary,
-  computeNetWorth,
-  formatCurrency,
-  formatMonthLabel,
-  getMonthTransactions,
-  shiftYearMonth,
-} from '../utils/calculations';
-import AccountsModal from './AccountsModal';
+import { formatCurrency, formatMonthLabel, shiftYearMonth } from '../utils/calculations';
 import { CashflowSankeyCard } from './CashflowSankeyCard';
-import CategoryModal from './CategoryModal';
-import { GoalsDebtPanel } from './GoalsDebtPanel';
-import NetWorthCard from './NetWorthCard';
-import QuickAddModal, { type SplitPrefillData } from './QuickAddModal';
-import { SingaporeWealthCard } from './SingaporeWealthCard';
+import { CategoryIconBadge } from './CategoryIconBadge';
+import { DetailSheetModal } from './DetailSheetModal';
 import { SpendingPaceCard } from './SpendingPaceCard';
-import SplitTransactionModal from './SplitTransactionModal';
 import { SyncConflictBanner } from './SyncConflictBanner';
-import '../styles/budget.css';
+import '../styles/revamp.css';
 
 export interface OverviewTabProps {
-  onOpenQuickAdd?: () => void;
-  onOpenCategory?: (category?: BudgetCategory | null) => void;
-  onManageAccounts?: () => void;
+  onOpenQuickAdd: () => void;
 }
 
-const BUCKET_ORDER: ReadonlyArray<BudgetBucket> = ['Needs', 'Wants', 'Savings'];
-const SHORT_MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
+type OverviewSheet = 'expenses' | 'cashflow' | 'safe' | 'income' | null;
 
-function getBucketBadgeClass(bucket: BudgetBucket): string {
-  if (bucket === 'Needs') return 'pill pill-sky';
-  if (bucket === 'Wants') return 'pill pill-warn';
-  return 'pill pill-pos';
+function shortMonth(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1, 1);
+  return Number.isNaN(d.getTime())
+    ? ym
+    : d.toLocaleDateString('en-SG', { month: 'short' });
 }
 
-function getProgressFillClass(status: 'ok' | 'warn' | 'over'): string {
-  if (status === 'over') return 'progress-fill progress-fill-over';
-  if (status === 'warn') return 'progress-fill progress-fill-warn';
-  return 'progress-fill progress-fill-ok';
-}
-
-function getSafeStatusBadge(status: SafeToSpendStatus): {
-  label: string;
-  pillClass: string;
-} {
-  switch (status) {
-    case 'comfortable':
-      return { label: 'Comfortable', pillClass: 'pill pill-pos' };
-    case 'tight':
-      return { label: 'Tight', pillClass: 'pill pill-warn' };
-    case 'overspent':
-      return { label: 'Overspent', pillClass: 'pill pill-neg' };
-    case 'closed':
-      return { label: 'Month Closed', pillClass: 'pill pill-neutral' };
-  }
-}
-
-function formatShortDueDate(isoDate: string): string {
-  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(isoDate.trim());
-  if (!match) return isoDate;
-  const monthIdx = Number(match[1]) - 1;
-  const day = Number(match[2]);
-  const monthShort = SHORT_MONTHS[monthIdx];
-  if (!monthShort || !Number.isFinite(day)) return isoDate;
-  return `${monthShort} ${day}`;
-}
-
-export function OverviewTab({
-  onOpenQuickAdd,
-  onOpenCategory,
-  onManageAccounts,
-}: OverviewTabProps) {
+export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProps) {
   const {
     data,
     activeMonth,
-    monthlySummary,
-    portfolio,
+    setActiveMonth,
+    setActiveTab,
     ownerFilter,
     setOwnerFilter,
     availableOwners,
-    shiftActiveMonth,
-    needsGoogleReconnect,
-    bridgeConnected,
-    legacyPinNeedsUpgrade,
-    activeSheet,
-    isSyncing,
-    driveFolder,
-    driveScanItems,
-    driveBannerDismissed,
-    userLayoutConfig,
-    budgetMode,
-    setBudgetMode,
-    uiPreset,
-    openLayoutEditor,
-    setActiveTab,
-    setActiveVaultSubtab,
-    signInGoogle,
-    dismissReconnectBanner,
-    dismissDriveBanner,
-    migrateToSixDigitPin,
-    dismissLegacyUpgradePrompt,
+    categoryStyles,
+    monthlySummary,
+    netWorth,
   } = useFinance();
 
-  const pendingDriveCount = driveScanItems.filter(
-    (item) => item.status === 'new' || item.status === 'updated',
-  ).length;
+  const [openSheet, setOpenSheet] = useState<OverviewSheet>(null);
 
-  // Local modal fallbacks when parent App does not pass external modal handlers
-  const [accountsOpen, setAccountsOpen] = useState(false);
-  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-  const [editingCategory, setEditingCategory] =
-    useState<BudgetCategory | null>(null);
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [splitOpen, setSplitOpen] = useState(false);
-  const [splitPrefill, setSplitPrefill] = useState<SplitPrefillData | null>(
-    null,
-  );
-  const [categorySearch, setCategorySearch] = useState('');
-  const [upgradePinInput, setUpgradePinInput] = useState('');
-  const [safeBillsExpanded, setSafeBillsExpanded] = useState(false);
-  const [overviewSubView, setOverviewSubView] = useState<'cashflow' | 'goals'>('cashflow');
-
-  const isOwnerFiltered = ownerFilter !== 'ALL';
-  const scopedTransactions = useMemo(
-    () =>
-      isOwnerFiltered
-        ? filterTransactionsByOwner(data.transactions, ownerFilter)
-        : data.transactions,
-    [data.transactions, ownerFilter, isOwnerFiltered],
-  );
-  const scopedAccounts = useMemo(
-    () =>
-      isOwnerFiltered
-        ? filterAccountsByOwner(data.accounts, ownerFilter)
-        : data.accounts,
-    [data.accounts, ownerFilter, isOwnerFiltered],
-  );
-  const effectiveMonthlySummary = useMemo(
-    () =>
-      isOwnerFiltered
-        ? computeMonthlySummary(scopedTransactions, data.budgets, activeMonth)
-        : monthlySummary,
-    [isOwnerFiltered, scopedTransactions, data.budgets, activeMonth, monthlySummary],
-  );
-  const scopedNetWorthOverride = useMemo(
-    () =>
-      isOwnerFiltered
-        ? computeNetWorth(scopedAccounts, 0, data.priceHistory, portfolio.holdings)
-        : undefined,
-    [isOwnerFiltered, scopedAccounts, data.priceHistory, portfolio.holdings],
+  const monthPills = useMemo(
+    () => [
+      shiftYearMonth(activeMonth, -3),
+      shiftYearMonth(activeMonth, -2),
+      shiftYearMonth(activeMonth, -1),
+      activeMonth,
+    ],
+    [activeMonth],
   );
 
-  const handleManageAccounts = () => {
-    if (onManageAccounts) {
-      onManageAccounts();
-    } else {
-      setAccountsOpen(true);
-    }
-  };
-
-  const handleNewCategory = () => {
-    if (onOpenCategory) {
-      onOpenCategory(null);
-    } else {
-      setEditingCategory(null);
-      setCategoryModalOpen(true);
-    }
-  };
-
-  const handleEditCategory = (catId: string) => {
-    const matched = data.budgets.find((b) => b.id === catId) ?? null;
-    if (!matched) return;
-    if (onOpenCategory) {
-      onOpenCategory(matched);
-    } else {
-      setEditingCategory(matched);
-      setCategoryModalOpen(true);
-    }
-  };
-
-  const handleQuickAdd = () => {
-    if (onOpenQuickAdd) {
-      onOpenQuickAdd();
-    } else {
-      setQuickAddOpen(true);
-    }
-  };
-
-  const priorMonthSummary = useMemo(() => {
-    const prevYm = shiftYearMonth(activeMonth, -1);
-    const hasPrevActivity = getMonthTransactions(scopedTransactions, prevYm).some(
-      (t) => t.entryStatus !== 'Transfer' && t.entryStatus !== 'Excluded',
+  const ownerTxns = useMemo(() => {
+    if (ownerFilter === 'ALL') return data.transactions;
+    return data.transactions.filter(
+      (t) => (t.owner ?? '').trim().toLowerCase() === ownerFilter.trim().toLowerCase(),
     );
-    if (!hasPrevActivity) return null;
-    return computeMonthlySummary(scopedTransactions, data.budgets, prevYm);
-  }, [activeMonth, scopedTransactions, data.budgets]);
-
-  const cashflowDeltaSgd = priorMonthSummary
-    ? Number(
-        (
-          effectiveMonthlySummary.netCashflowSgd - priorMonthSummary.netCashflowSgd
-        ).toFixed(2),
-      )
-    : null;
+  }, [data.transactions, ownerFilter]);
 
   const safeToSpend = useMemo(
     () =>
       computeSafeToSpend({
         yearMonth: activeMonth,
-        monthlySummary: effectiveMonthlySummary,
-        transactions: scopedTransactions,
+        monthlySummary,
+        transactions: ownerTxns,
         recurring: data.recurring,
       }),
-    [activeMonth, effectiveMonthlySummary, scopedTransactions, data.recurring],
-  );
-  const safeBadge = getSafeStatusBadge(safeToSpend.status);
-
-  const rolloverBalances = useMemo(
-    () => computeRolloverBalances(data.budgets, scopedTransactions, activeMonth, 6),
-    [data.budgets, scopedTransactions, activeMonth],
+    [activeMonth, monthlySummary, ownerTxns, data.recurring],
   );
 
-  const flexSummary = useMemo(
+  const expenseCategories = useMemo(
     () =>
-      computeFlexBudgetSummary({
-        yearMonth: activeMonth,
-        monthlySummary: effectiveMonthlySummary,
-        budgets: data.budgets,
-        transactions: scopedTransactions,
-        recurring: data.recurring,
-      }),
-    [activeMonth, effectiveMonthlySummary, data.budgets, scopedTransactions, data.recurring],
+      [...monthlySummary.categories]
+        .filter((c) => c.spentSgd > 0 && c.bucket !== 'Savings')
+        .sort((a, b) => b.spentSgd - a.spentSgd),
+    [monthlySummary.categories],
   );
 
-  const monthlyExpenseCapSgd = useMemo(
-    () =>
-      data.budgets
-        .filter((b) => b.bucket !== 'Savings')
-        .reduce((sum, b) => sum + Math.max(0, b.monthlyLimitSgd), 0),
+  const totalExpense = useMemo(
+    () => expenseCategories.reduce((sum, c) => sum + c.spentSgd, 0),
+    [expenseCategories],
+  );
+
+  const incomeRows = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of ownerTxns) {
+      if (!t.date.startsWith(activeMonth)) continue;
+      if (t.type !== 'Income' || t.entryStatus === 'Excluded' || t.entryStatus === 'Transfer') continue;
+      map.set(t.category, (map.get(t.category) ?? 0) + t.amountSgd);
+    }
+    return Array.from(map.entries())
+      .map(([category, amountSgd]) => ({ category, amountSgd }))
+      .sort((a, b) => b.amountSgd - a.amountSgd);
+  }, [ownerTxns, activeMonth]);
+
+  const sixMonthIncome = useMemo(() => {
+    return [-5, -4, -3, -2, -1, 0].map((offset) => {
+      const ym = shiftYearMonth(activeMonth, offset);
+      const total = ownerTxns
+        .filter((t) => t.date.startsWith(ym) && t.type === 'Income' && t.entryStatus !== 'Excluded' && t.entryStatus !== 'Transfer')
+        .reduce((s, t) => s + t.amountSgd, 0);
+      return { ym, label: shortMonth(ym), total };
+    });
+  }, [ownerTxns, activeMonth]);
+
+  const incomeMax = Math.max(100, ...sixMonthIncome.map((m) => m.total));
+
+  const monthlyBudgetLimit = useMemo(
+    () => data.budgets.filter((b) => b.bucket !== 'Savings').reduce((s, b) => s + b.monthlyLimitSgd, 0),
     [data.budgets],
   );
 
-  const cashflowBarMax = Math.max(
+  const donutSegments = useMemo(() => {
+    const r = 34;
+    const circ = 2 * Math.PI * r;
+    const segments = expenseCategories.slice(0, 4).map((cat) => ({
+      cat: cat.category,
+      pct: totalExpense > 0 ? cat.spentSgd / totalExpense : 0,
+      color: getCategoryStyle(cat.category, categoryStyles).color,
+    }));
+    return segments.reduce<Array<{ cat: string; color: string; dash: number; gap: number; offset: number }>>(
+      (acc, seg) => {
+        const used = acc.reduce((s, item) => s + item.dash, 0);
+        const dash = seg.pct * circ;
+        return [...acc, { cat: seg.cat, color: seg.color, dash, gap: circ - dash, offset: -used }];
+      },
+      [],
+    );
+  }, [expenseCategories, totalExpense, categoryStyles]);
+
+  const netCashflow =
+    monthlySummary.totalIncomeSgd -
+    monthlySummary.totalExpensesSgd -
+    monthlySummary.totalSavingsSgd;
+  const maxFlow = Math.max(
     1,
-    effectiveMonthlySummary.totalIncomeSgd,
-    effectiveMonthlySummary.totalExpensesSgd,
-    effectiveMonthlySummary.totalSavingsSgd,
+    monthlySummary.totalIncomeSgd,
+    monthlySummary.totalExpensesSgd,
   );
-
-  const savingsRateClass =
-    effectiveMonthlySummary.savingsRatePct >= 20
-      ? 'pill pill-pos'
-      : effectiveMonthlySummary.savingsRatePct > 0
-        ? 'pill pill-sky'
-        : 'pill pill-neutral';
-
-  const normalizedCatQuery = categorySearch.trim().toLowerCase();
-  const filteredCategories = normalizedCatQuery
-    ? effectiveMonthlySummary.categories.filter(
-        (c) =>
-          unsanitizeDisplay(c.category).toLowerCase().includes(normalizedCatQuery) ||
-          c.bucket.toLowerCase().includes(normalizedCatQuery),
-      )
-    : effectiveMonthlySummary.categories;
-
-  const rawOrderedCards = getOrderedVisibleCards(userLayoutConfig, 'overview');
-  const orderedCards =
-    uiPreset === 'simple'
-      ? rawOrderedCards.filter(
-          (id) => id !== 'overview-sankey' && id !== 'overview-pace',
-        )
-      : rawOrderedCards;
 
   return (
     <div className="tab-stack">
-      <div className="tab-header-row">
-        <h1 className="page-title">Budget Overview</h1>
-        <button
-          id="btn-customize-layout-overview"
-          type="button"
-          className="btn btn-secondary btn-compact"
-          onClick={openLayoutEditor}
-          aria-label="Customize navigation and dashboard cards"
-        >
-          <SlidersHorizontal size={15} aria-hidden="true" />
-          <span>Customize</span>
-        </button>
-      </div>
-
-      <div
-        className="sticky-date-bar has-quick-add"
-        role="region"
-        aria-label="Active month selector and quick add"
-      >
-        <button
-          id="fab-quick-add"
-          type="button"
-          className="fab-quick-add"
-          onClick={handleQuickAdd}
-          aria-label="Quick add transaction"
-          title="Quick add transaction"
-        >
-          <Plus size={20} className="fab-quick-add-icon" aria-hidden="true" />
-          <span className="fab-quick-add-label">Add</span>
-        </button>
-
-        <div className="sticky-date-pill">
-          <div className="month-picker" role="group" aria-label="Active month picker">
-            <button
-              id="btn-prev-month"
-              type="button"
-              className="icon-btn month-picker-btn"
-              onClick={() => shiftActiveMonth(-1)}
-              aria-label="Previous month"
-              title="Previous month"
-            >
-              <ChevronLeft size={18} aria-hidden="true" />
-            </button>
-
-            <span className="month-picker-label">
-              {formatMonthLabel(activeMonth)}
-            </span>
-
-            <button
-              id="btn-next-month"
-              type="button"
-              className="icon-btn month-picker-btn"
-              onClick={() => shiftActiveMonth(1)}
-              aria-label="Next month"
-              title="Next month"
-            >
-              <ChevronRight size={18} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {needsGoogleReconnect && !bridgeConnected ? (
-        <div
-          id="banner-google-reconnect"
-          className="reconnect-banner"
-          role="region"
-          aria-label="Reconnect Google Sheets sync"
-        >
-          <span>
-            Tap once to resume syncing with{' '}
-            <strong>{activeSheet?.title ?? 'your Google Sheet'}</strong>.
-          </span>
-          <div className="reconnect-banner-actions">
-            <button
-              id="btn-banner-google-signin"
-              type="button"
-              className="btn btn-primary btn-compact"
-              disabled={isSyncing}
-              onClick={() => {
-                void signInGoogle();
-              }}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              <span>Sync with Google</span>
-            </button>
-            <button
-              id="btn-banner-google-dismiss"
-              type="button"
-              className="icon-btn"
-              aria-label="Dismiss Google reconnect banner"
-              onClick={dismissReconnectBanner}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {driveFolder && pendingDriveCount > 0 && !driveBannerDismissed ? (
-        <div
-          id="banner-drive-new-statements"
-          className="reconnect-banner"
-          role="region"
-          aria-label="New Google Drive statements ready"
-        >
-          <span>
-            <strong>{pendingDriveCount}</strong> new statement
-            {pendingDriveCount === 1 ? '' : 's'} ready in{' '}
-            <strong>{driveFolder.folderName}</strong>.
-          </span>
-          <div className="reconnect-banner-actions">
-            <button
-              id="btn-banner-drive-review"
-              type="button"
-              className="btn btn-primary btn-compact"
-              onClick={() => {
-                setActiveVaultSubtab('sync');
-                setActiveTab('vault');
-                setTimeout(() => {
-                  document
-                    .getElementById('card-vault-drive')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }, 80);
-              }}
-            >
-              <FolderSync size={14} aria-hidden="true" />
-              <span>Review Statements</span>
-            </button>
-            <button
-              id="btn-banner-drive-dismiss"
-              type="button"
-              className="icon-btn"
-              aria-label="Dismiss Drive statement banner"
-              onClick={dismissDriveBanner}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {legacyPinNeedsUpgrade ? (
-        <div
-          id="banner-upgrade-pin-6"
-          className="reconnect-banner"
-          role="region"
-          aria-label="Upgrade to 6-digit auto-unlock PIN"
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 220px' }}>
-            <KeyRound size={16} className="text-sky" aria-hidden="true" />
-            <span>
-              Upgrade to a fixed <strong>6-digit PIN</strong> for instant auto-unlock on entry.
-            </span>
-          </div>
-          <div className="reconnect-banner-actions">
-            <input
-              id="input-upgrade-six-pin"
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={6}
-              placeholder="New 6-digit PIN"
-              className="field-input mono-num"
-              style={{ width: 136, minHeight: 38, padding: '6px 10px' }}
-              value={upgradePinInput}
-              onChange={(e) =>
-                setUpgradePinInput(e.target.value.replace(/\D/g, '').slice(0, 6))
-              }
-            />
-            <button
-              id="btn-upgrade-six-pin"
-              type="button"
-              className="btn btn-primary btn-compact"
-              disabled={upgradePinInput.length !== 6}
-              onClick={() => {
-                void migrateToSixDigitPin(upgradePinInput).then((res) => {
-                  if (res.ok) setUpgradePinInput('');
-                });
-              }}
-            >
-              Update
-            </button>
-            <button
-              id="btn-dismiss-upgrade-six-pin"
-              type="button"
-              className="icon-btn"
-              aria-label="Dismiss 6-digit PIN upgrade prompt"
-              onClick={dismissLegacyUpgradePrompt}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       <SyncConflictBanner />
 
-      <div
-        id="overview-subview-tabs"
-        className="segmented-bar"
-        role="tablist"
-        aria-label="Overview view selector"
-      >
-        <button
-          id="btn-overview-cashflow"
-          type="button"
-          role="tab"
-          aria-selected={overviewSubView === 'cashflow'}
-          className={`segmented-btn${overviewSubView === 'cashflow' ? ' is-active' : ''}`}
-          onClick={() => setOverviewSubView('cashflow')}
-        >
-          Cashflow
-        </button>
-        <button
-          id="btn-overview-goals"
-          type="button"
-          role="tab"
-          aria-selected={overviewSubView === 'goals'}
-          className={`segmented-btn${overviewSubView === 'goals' ? ' is-active' : ''}`}
-          onClick={() => setOverviewSubView('goals')}
-        >
-          Goals &amp; Debt
-        </button>
+      <div className="home-top-strip">
+        <div className="month-pill-row" role="tablist" aria-label="Overview month">
+          {monthPills.map((ym) => (
+            <button
+              key={ym}
+              type="button"
+              role="tab"
+              aria-selected={ym === activeMonth}
+              className={`month-pill-btn${ym === activeMonth ? ' is-active' : ''}`}
+              onClick={() => setActiveMonth(ym)}
+            >
+              {shortMonth(ym)}
+            </button>
+          ))}
+        </div>
+        {availableOwners.length > 0 ? (
+          <select
+            aria-label="Filter by household owner"
+            className="qa-meta-chip qa-acct-select"
+            value={ownerFilter}
+            onChange={(e) => setOwnerFilter(e.target.value)}
+          >
+            <option value="ALL">All</option>
+            {availableOwners.map((o) => (
+              <option key={o} value={o}>{o}</option>
+            ))}
+          </select>
+        ) : null}
       </div>
 
-      {availableOwners.length > 0 ? (
-        <div
-          id="household-owner-filter"
-          className="owner-filter-strip"
-          role="group"
-          aria-label="Filter Overview by household member"
-        >
-          <button
-            id="btn-owner-filter-ALL"
-            type="button"
-            className={`owner-filter-pill${ownerFilter === 'ALL' ? ' is-active' : ''}`}
-            aria-pressed={ownerFilter === 'ALL'}
-            onClick={() => setOwnerFilter('ALL')}
-          >
-            All
-          </button>
-          {availableOwners.map((member) => {
-            const active = ownerFilter.toLowerCase() === member.toLowerCase();
-            return (
-              <button
-                key={member}
-                id={`btn-owner-filter-${member.replace(/[^a-zA-Z0-9_-]/g, '_')}`}
-                type="button"
-                className={`owner-filter-pill${active ? ' is-active' : ''}`}
-                aria-pressed={active}
-                onClick={() => setOwnerFilter(member)}
-              >
-                {member}
-              </button>
-            );
-          })}
+      {/* 1. Expenses Donut Card */}
+      <button
+        id="ov-card-expenses"
+        type="button"
+        className="ov-summary-card"
+        onClick={() => setOpenSheet('expenses')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Expenses</div>
+            <div className="ov-card-sub">{formatMonthLabel(activeMonth)}</div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className="tabular-num stealth-value text-neg">
+              {formatCurrency(totalExpense, 'SGD')}
+            </strong>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
         </div>
-      ) : null}
 
-      {overviewSubView === 'goals' ? (
-        <>
-          <GoalsDebtPanel />
-          <SingaporeWealthCard accounts={scopedAccounts} />
-        </>
-      ) : (
-      orderedCards.map((cardId) => {
-        if (cardId === 'overview-sankey') {
-          return <CashflowSankeyCard key={cardId} monthlySummary={effectiveMonthlySummary} />;
-        }
-
-        if (cardId === 'overview-pace') {
-          return (
-            <SpendingPaceCard
-              key={cardId}
-              yearMonth={activeMonth}
-              transactions={scopedTransactions}
-              accounts={scopedAccounts}
-              monthlyBudgetLimitSgd={monthlyExpenseCapSgd}
-            />
-          );
-        }
-
-        if (cardId === 'overview-summary') {
-          return (
-            <div key={cardId} className="overview-hero-grid">
-              <NetWorthCard
-                onManageAccounts={handleManageAccounts}
-                netWorthOverride={scopedNetWorthOverride}
-                accountCountOverride={
-                  isOwnerFiltered ? scopedAccounts.length : undefined
-                }
+        <div className="ov-donut-layout">
+          <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
+            <circle cx="44" cy="44" r="34" fill="none" stroke="var(--bg-elevated)" strokeWidth="10" />
+            {donutSegments.map((seg) => (
+              <circle
+                key={seg.cat}
+                cx="44"
+                cy="44"
+                r="34"
+                fill="none"
+                stroke={seg.color}
+                strokeWidth="10"
+                strokeDasharray={`${seg.dash} ${seg.gap}`}
+                strokeDashoffset={seg.offset}
+                transform="rotate(-90 44 44)"
               />
+            ))}
+          </svg>
+          <div className="ov-donut-legend">
+            {expenseCategories.slice(0, 3).map((cat) => (
+              <div key={cat.category} className="ov-donut-row">
+                <CategoryIconBadge category={cat.category} customStyles={categoryStyles} size={24} />
+                <span className="ov-donut-name">{cat.category}</span>
+                <span className="tabular-num stealth-value text-muted">
+                  {formatCurrency(cat.spentSgd, 'SGD')}
+                </span>
+              </div>
+            ))}
+            {expenseCategories.length === 0 ? (
+              <span className="ov-card-sub">No expenses logged yet</span>
+            ) : null}
+          </div>
+        </div>
+      </button>
 
-              <section
-                className="card cashflow-card"
-                aria-label="Monthly Cashflow Summary"
-              >
-                <div className="cashflow-header">
-                  <h2 className="section-heading">Monthly Cashflow</h2>
-                  <span className={savingsRateClass}>
-                    Savings Rate {effectiveMonthlySummary.savingsRatePct.toFixed(1)}%
-                  </span>
-                </div>
+      {/* 2. Cash Flow Summary Card (opens Sankey sheet) */}
+      <button
+        id="ov-card-cashflow"
+        type="button"
+        className="ov-summary-card"
+        onClick={() => setOpenSheet('cashflow')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Cash Flow</div>
+            <div className="ov-card-sub">Tap for interactive Sankey flow</div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className={`tabular-num stealth-value ${netCashflow >= 0 ? 'text-pos' : 'text-neg'}`}>
+              {netCashflow >= 0 ? '+' : ''}
+              {formatCurrency(netCashflow, 'SGD')}
+            </strong>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
 
-                <div className="cashflow-grid">
-                  <div className="cashflow-cell">
-                    <span className="cashflow-cell-label">Income</span>
-                    <span className="tabular-num stealth-value cashflow-cell-value text-pos">
-                      {formatCurrency(effectiveMonthlySummary.totalIncomeSgd)}
-                    </span>
-                  </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <div className="budget-cat-top">
+            <span className="text-muted">Income</span>
+            <span className="tabular-num stealth-value text-pos">{formatCurrency(monthlySummary.totalIncomeSgd, 'SGD')}</span>
+          </div>
+          <div className="budget-cat-track">
+            <div className="budget-cat-fill" style={{ width: `${(monthlySummary.totalIncomeSgd / maxFlow) * 100}%`, backgroundColor: 'var(--accent-emerald)' }} />
+          </div>
+          <div className="budget-cat-top">
+            <span className="text-muted">Expense</span>
+            <span className="tabular-num stealth-value text-neg">{formatCurrency(monthlySummary.totalExpensesSgd, 'SGD')}</span>
+          </div>
+          <div className="budget-cat-track">
+            <div className="budget-cat-fill" style={{ width: `${(monthlySummary.totalExpensesSgd / maxFlow) * 100}%`, backgroundColor: 'var(--accent-coral)' }} />
+          </div>
+        </div>
+      </button>
 
-                  <div className="cashflow-cell">
-                    <span className="cashflow-cell-label">Spent</span>
-                    <span className="tabular-num stealth-value cashflow-cell-value text-neg">
-                      {formatCurrency(effectiveMonthlySummary.totalExpensesSgd)}
-                    </span>
-                  </div>
-
-                  <div className="cashflow-cell">
-                    <span className="cashflow-cell-label">Saved</span>
-                    <span className="tabular-num stealth-value cashflow-cell-value text-sky">
-                      {formatCurrency(effectiveMonthlySummary.totalSavingsSgd)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="cashflow-bars" aria-label="Cashflow bar comparison">
-                  {[
-                    {
-                      id: 'income',
-                      label: 'Income',
-                      value: effectiveMonthlySummary.totalIncomeSgd,
-                      cls: 'is-income',
-                    },
-                    {
-                      id: 'spent',
-                      label: 'Spent',
-                      value: effectiveMonthlySummary.totalExpensesSgd,
-                      cls: 'is-spent',
-                    },
-                    {
-                      id: 'saved',
-                      label: 'Saved',
-                      value: effectiveMonthlySummary.totalSavingsSgd,
-                      cls: 'is-saved',
-                    },
-                  ].map((bar) => (
-                    <div key={bar.id} className="cashflow-bar-row">
-                      <span className="cashflow-bar-label">{bar.label}</span>
-                      <div className="cashflow-bar-track">
-                        <div
-                          className={`cashflow-bar-fill ${bar.cls}`}
-                          style={{
-                            width: `${Math.min(
-                              100,
-                              (Math.max(0, bar.value) / cashflowBarMax) * 100,
-                            ).toFixed(1)}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="cashflow-footer">
-                  <span>Unallocated Cashflow</span>
-                  <div className="cashflow-footer-right">
-                    {cashflowDeltaSgd !== null ? (
-                      <span
-                        id="cashflow-delta-mom"
-                        className={`nw-delta-chip tabular-num ${
-                          cashflowDeltaSgd >= 0 ? 'is-pos' : 'is-neg'
-                        }`}
-                      >
-                        <span className="stealth-value">
-                          {formatCurrency(cashflowDeltaSgd, 'SGD', {
-                            signed: true,
-                          })}
-                        </span>
-                        <span> vs last mo</span>
-                      </span>
-                    ) : null}
-                    <span
-                      className={`tabular-num stealth-value ${
-                        effectiveMonthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
-                      }`}
-                    >
-                      {formatCurrency(effectiveMonthlySummary.netCashflowSgd, 'SGD', {
-                        signed: true,
-                      })}
-                    </span>
-                  </div>
-                </div>
-                {(effectiveMonthlySummary.unbudgetedSpentSgd ?? 0) > 0 ? (
-                  <p className="cashflow-unbudgeted-note">
-                    Includes{' '}
-                    <span className="tabular-num stealth-value">
-                      {formatCurrency(effectiveMonthlySummary.unbudgetedSpentSgd ?? 0)}
-                    </span>{' '}
-                    unbudgeted spend counted in Wants.
-                  </p>
-                ) : null}
-
-                <div
-                  id="overview-safe-to-spend"
-                  className={`safe-to-spend-box is-${safeToSpend.status}`}
-                  aria-label="Monthly Safe to Spend"
-                >
-                  <div className="safe-to-spend-top">
-                    <div className="safe-to-spend-title-group">
-                      <span className="safe-to-spend-label">Safe to Spend</span>
-                      <span className={safeBadge.pillClass}>{safeBadge.label}</span>
-                    </div>
-                    <strong
-                      id="safe-to-spend-amount"
-                      className={`safe-to-spend-amount tabular-num stealth-value ${
-                        safeToSpend.status === 'overspent'
-                          ? 'text-neg'
-                          : safeToSpend.status === 'tight'
-                            ? 'text-warn'
-                            : safeToSpend.status === 'closed'
-                              ? ''
-                              : 'text-pos'
-                      }`}
-                    >
-                      {formatCurrency(safeToSpend.safeToSpendSgd)}
-                    </strong>
-                  </div>
-
-                  <div className="safe-to-spend-meta">
-                    <span id="safe-to-spend-daily" className="safe-to-spend-daily">
-                      {safeToSpend.monthPeriod === 'past' ? (
-                        'Month closed · final unallocated cashflow'
-                      ) : safeToSpend.safeToSpendSgd < 0 ? (
-                        <>
-                          Over by{' '}
-                          <span className="tabular-num stealth-value text-neg">
-                            {formatCurrency(Math.abs(safeToSpend.safeToSpendSgd))}
-                          </span>
-                          {' · '}
-                          {safeToSpend.daysRemaining}{' '}
-                          {safeToSpend.daysRemaining === 1 ? 'day' : 'days'} left
-                        </>
-                      ) : (
-                        <>
-                          <span className="tabular-num stealth-value">
-                            {formatCurrency(safeToSpend.dailyAllowanceSgd ?? 0)}
-                          </span>
-                          /day · {safeToSpend.daysRemaining}{' '}
-                          {safeToSpend.daysRemaining === 1 ? 'day' : 'days'} left
-                        </>
-                      )}
-                    </span>
-
-                    {safeToSpend.monthPeriod === 'past' ? null : safeToSpend.unpaidBills.length >
-                      0 ? (
-                      <button
-                        id="btn-toggle-safe-bills"
-                        type="button"
-                        className="safe-bills-toggle"
-                        aria-expanded={safeBillsExpanded}
-                        aria-controls="safe-to-spend-bills-list"
-                        onClick={() => setSafeBillsExpanded((prev) => !prev)}
-                      >
-                        <span>
-                          After {safeToSpend.unpaidBills.length} unpaid{' '}
-                          {safeToSpend.unpaidBills.length === 1 ? 'bill' : 'bills'} (
-                          <span className="tabular-num stealth-value">
-                            {formatCurrency(safeToSpend.unpaidBillsSgd)}
-                          </span>
-                          )
-                        </span>
-                        {safeBillsExpanded ? (
-                          <ChevronUp size={14} aria-hidden="true" />
-                        ) : (
-                          <ChevronDown size={14} aria-hidden="true" />
-                        )}
-                      </button>
-                    ) : (
-                      <span className="safe-bills-none">No unpaid bills left</span>
-                    )}
-                  </div>
-
-                  {safeBillsExpanded && safeToSpend.unpaidBills.length > 0 ? (
-                    <ul id="safe-to-spend-bills-list" className="safe-bills-list">
-                      {safeToSpend.unpaidBills.map((bill) => (
-                        <li
-                          key={`${bill.recurringId}-${bill.dueDate}`}
-                          className="safe-bill-row"
-                        >
-                          <div className="safe-bill-info">
-                            <span className="safe-bill-name">
-                              {unsanitizeDisplay(bill.name)}
-                            </span>
-                            <div className="safe-bill-meta">
-                              <span>Due {formatShortDueDate(bill.dueDate)}</span>
-                              {bill.overdue ? (
-                                <span className="safe-bill-tag is-overdue">Overdue</span>
-                              ) : null}
-                              {bill.type === 'Savings' ? (
-                                <span className="safe-bill-tag is-savings">Savings</span>
-                              ) : null}
-                            </div>
-                          </div>
-                          <span className="safe-bill-amount tabular-num stealth-value">
-                            -{formatCurrency(bill.amountSgd)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              </section>
+      {/* 3. Safe-to-Spend & Pace Card */}
+      <button
+        id="overview-safe-to-spend"
+        type="button"
+        className="ov-summary-card"
+        onClick={() => setOpenSheet('safe')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Safe-to-Spend &amp; Pace</div>
+            <div className="ov-card-sub">
+              {safeToSpend.dailyAllowanceSgd !== null
+                ? `${formatCurrency(safeToSpend.dailyAllowanceSgd, 'SGD')}/day · ${safeToSpend.daysRemaining} days left`
+                : 'After upcoming unpaid bills'}
             </div>
-          );
-        }
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className={`tabular-num stealth-value ${safeToSpend.safeToSpendSgd >= 0 ? 'text-pos' : 'text-neg'}`}>
+              {formatCurrency(safeToSpend.safeToSpendSgd, 'SGD')}
+            </strong>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
+      </button>
 
-        if (cardId === 'overview-allocation') {
-          return (
-            <section
-              key={cardId}
-              id="card-overview-allocation"
-              className="card allocation-card"
-              aria-label={budgetMode === 'flex' ? 'Flex Mode Allocation' : '50 30 20 Allocation'}
-            >
-              <div className="cashflow-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <div>
-                  <h2 className="section-heading" style={{ marginBottom: 2 }}>
-                    {budgetMode === 'flex' ? 'Flex Mode Allocation' : '50 / 30 / 20 Allocation'}
-                  </h2>
-                  <span className="networth-subcaption">
-                    {budgetMode === 'flex'
-                      ? 'Fixed, non-monthly sinking & flexible spend'
-                      : 'Target % of income'}
-                  </span>
-                </div>
-                <div className="budget-mode-toggle" role="group" aria-label="Budget view mode">
-                  <button
-                    id="btn-budget-mode-503020"
-                    type="button"
-                    className={`budget-mode-btn${budgetMode === '50-30-20' ? ' is-active' : ''}`}
-                    onClick={() => setBudgetMode('50-30-20')}
-                  >
-                    50/30/20
-                  </button>
-                  <button
-                    id="btn-budget-mode-flex"
-                    type="button"
-                    className={`budget-mode-btn${budgetMode === 'flex' ? ' is-active' : ''}`}
-                    onClick={() => setBudgetMode('flex')}
-                  >
-                    Flex
-                  </button>
-                </div>
-              </div>
-
-              {budgetMode === 'flex' ? (
-                <div className="allocation-list">
-                  {(
-                    [
-                      { key: 'fixed', label: 'Fixed Bills' },
-                      { key: 'non_monthly', label: 'Non-Monthly / Sinking' },
-                      { key: 'flexible', label: 'Flexible Spend' },
-                      { key: 'savings', label: 'Savings & Investing' },
-                    ] as const
-                  ).map(({ key, label }) => {
-                    const g = flexSummary.groups[key];
-                    const fillClass =
-                      g.budgetedSgd > 0 && g.actualSgd > g.budgetedSgd
-                        ? 'over'
-                        : g.pctUsed >= 85
-                          ? 'warn'
-                          : 'ok';
-                    return (
-                      <div key={key} className="allocation-row">
-                        <div className="allocation-row-top">
-                          <div className="allocation-title-wrap">
-                            <span className="allocation-name">{label}</span>
-                            <span className="allocation-income-pct">
-                              {g.categories.length} {g.categories.length === 1 ? 'category' : 'categories'}
-                            </span>
-                          </div>
-                          <div className="allocation-amounts">
-                            <strong className="tabular-num stealth-value">
-                              {formatCurrency(g.actualSgd)}
-                            </strong>
-                            {' / '}
-                            <span className="tabular-num stealth-value">
-                              {formatCurrency(g.budgetedSgd)}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="progress-track" aria-hidden="true">
-                          <div
-                            className={getProgressFillClass(fillClass)}
-                            style={{ width: `${g.pctUsed}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                  <div className="cashflow-footer" style={{ paddingTop: 4 }}>
-                    <span>Flexible Remaining</span>
-                    <strong
-                      className={`tabular-num stealth-value ${
-                        flexSummary.safeFlexibleRemainingSgd < 0 ? 'text-neg' : 'text-pos'
-                      }`}
-                    >
-                      {formatCurrency(flexSummary.safeFlexibleRemainingSgd)}
-                    </strong>
-                  </div>
-                </div>
-              ) : (
-                <div className="allocation-list">
-                  {effectiveMonthlySummary.buckets.map((b) => {
-                    const pctFill = Math.min(
-                      100,
-                      Math.max(
-                        0,
-                        b.budgetedSgd > 0
-                          ? (b.actualSgd / b.budgetedSgd) * 100
-                          : b.actualSgd > 0
-                            ? 100
-                            : 0,
-                      ),
-                    );
-                    return (
-                      <div key={b.bucket} className="allocation-row">
-                        <div className="allocation-row-top">
-                          <div className="allocation-title-wrap">
-                            <span className="allocation-name">
-                              {b.bucket} {b.targetPct}%
-                            </span>
-                            <span className="allocation-income-pct">
-                              {b.actualPctOfIncome.toFixed(1)}% of income
-                            </span>
-                          </div>
-
-                          <div className="allocation-amounts">
-                            <strong className="tabular-num stealth-value">
-                              {formatCurrency(b.actualSgd)}
-                            </strong>
-                            {' / '}
-                            <span className="tabular-num stealth-value">
-                              {formatCurrency(b.budgetedSgd)}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="progress-track" aria-hidden="true">
-                          <div
-                            className={getProgressFillClass(b.status)}
-                            style={{ width: `${pctFill}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          );
-        }
-
-        if (cardId === 'overview-categories') {
-          return (
-            <section
-              key={cardId}
-              className="tab-stack"
-              aria-label="Category Caps"
-            >
-              <div className="section-header-row">
-                <h2 className="section-heading">Category Caps</h2>
-                <button
-                  id="btn-add-category"
-                  type="button"
-                  className="btn btn-secondary btn-compact"
-                  onClick={handleNewCategory}
-                  aria-label="Create new budget category"
-                >
-                  <Plus size={15} aria-hidden="true" />
-                  <span>New Category</span>
-                </button>
-              </div>
-
-              <div className="tab-search-bar">
-                <Search
-                  size={16}
-                  className="search-input-icon"
-                  aria-hidden="true"
+      {/* 4. Income Trend Card */}
+      <button
+        id="ov-card-income"
+        type="button"
+        className="ov-summary-card"
+        onClick={() => setOpenSheet('income')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Income Trend</div>
+            <div className="ov-card-sub">6-month trajectory</div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className="tabular-num stealth-value text-pos">
+              {formatCurrency(monthlySummary.totalIncomeSgd, 'SGD')}
+            </strong>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
+        <div className="spendee-bars-wrap">
+          {sixMonthIncome.map((m) => (
+            <div key={m.ym} className="spendee-bar-col">
+              <span className="spendee-bar-pair" style={{ height: 42 }}>
+                <span
+                  className="spendee-bar is-inc"
+                  style={{ height: Math.max(m.total > 0 ? 5 : 2, Math.round((m.total / incomeMax) * 40)), width: 14 }}
                 />
-                <input
-                  id="input-overview-search"
-                  type="search"
-                  className="field-input"
-                  value={categorySearch}
-                  onChange={(e) => setCategorySearch(e.target.value)}
-                  placeholder="Search categories or buckets..."
-                  aria-label="Search overview budget categories"
-                />
+              </span>
+              <span className="spendee-bar-label">{m.label}</span>
+            </div>
+          ))}
+        </div>
+      </button>
+
+      {/* 5. Net Worth Split Card */}
+      <button
+        id="ov-card-networth"
+        type="button"
+        className="ov-summary-card"
+        onClick={() => setActiveTab('accounts')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Net Worth Split</div>
+            <div className="ov-card-sub">Cash · Investments · CPF &amp; SRS · Debt</div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className="tabular-num stealth-value">
+              {formatCurrency(netWorth.netWorthSgd, 'SGD')}
+            </strong>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
+        <div className="yf-legend-row">
+          <span className="text-pos tabular-num stealth-value">Cash {formatCurrency(netWorth.cashAndSavingsSgd, 'SGD')}</span>
+          <span className="text-sky tabular-num stealth-value">Invest {formatCurrency(netWorth.investmentsSgd, 'SGD')}</span>
+          <span className="tabular-num stealth-value" style={{ color: 'var(--accent-violet)' }}>
+            CPF/SRS {formatCurrency(netWorth.retirementSgd ?? 0, 'SGD')}
+          </span>
+        </div>
+      </button>
+
+      {/* Slide-Over Detail Sheets */}
+      <DetailSheetModal
+        isOpen={openSheet === 'expenses'}
+        title={`Expenses · ${formatMonthLabel(activeMonth)}`}
+        onClose={() => setOpenSheet(null)}
+      >
+        <section className="card wallet-group-card">
+          {expenseCategories.map((cat) => (
+            <div key={cat.category} className="wallet-row">
+              <CategoryIconBadge category={cat.category} customStyles={categoryStyles} size={34} />
+              <div className="wallet-row-main">
+                <div className="wallet-row-name">{cat.category}</div>
+                <div className="wallet-row-sub">
+                  {totalExpense > 0 ? `${((cat.spentSgd / totalExpense) * 100).toFixed(1)}% of spend` : ''}
+                </div>
               </div>
+              <span className="wallet-row-amt tabular-num stealth-value">
+                {formatCurrency(cat.spentSgd, 'SGD')}
+              </span>
+            </div>
+          ))}
+        </section>
+      </DetailSheetModal>
 
-              <div className="card category-list-card">
-                {effectiveMonthlySummary.categories.length === 0 ? (
-                  <div className="empty-state-box">
-                    <span>No budget categories configured yet.</span>
-                    <button
-                      id="btn-empty-add-category"
-                      type="button"
-                      className="btn btn-primary btn-compact"
-                      onClick={handleNewCategory}
-                      aria-label="Add your first budget category"
-                    >
-                      <Plus size={15} aria-hidden="true" />
-                      <span>Add First Category</span>
-                    </button>
-                  </div>
-                ) : filteredCategories.length === 0 ? (
-                  <div className="empty-state-box">
-                    <span>No categories match &ldquo;{categorySearch}&rdquo;.</span>
-                  </div>
-                ) : (
-                  <div className="category-groups-grid">
-                    {BUCKET_ORDER.map((bucketName) => {
-                      const items = filteredCategories.filter(
-                        (c) => c.bucket === bucketName,
-                      );
-                      if (items.length === 0) return null;
+      <DetailSheetModal
+        isOpen={openSheet === 'cashflow'}
+        title={`Cashflow Sankey · ${formatMonthLabel(activeMonth)}`}
+        onClose={() => setOpenSheet(null)}
+      >
+        <CashflowSankeyCard monthlySummary={monthlySummary} />
+      </DetailSheetModal>
 
-                      return (
-                        <div key={bucketName} className="category-group-col">
-                          <div className="category-group-label">{bucketName}</div>
-                          {items.map((cat) => {
-                            const displayName = unsanitizeDisplay(cat.category);
-                            const rollInfo = rolloverBalances[cat.id];
-                            const effectiveLimit = rollInfo
-                              ? rollInfo.effectiveLimitSgd
-                              : cat.monthlyLimitSgd;
-                            const effectiveRemaining = rollInfo
-                              ? rollInfo.remainingWithRolloverSgd
-                              : cat.remainingSgd;
-                            const pctFill =
-                              effectiveLimit > 0
-                                ? Math.min(100, Math.max(0, (cat.spentSgd / effectiveLimit) * 100))
-                                : Math.min(100, Math.max(0, cat.pctUsed));
-                            const isOver = effectiveRemaining < 0;
-
-                            return (
-                              <button
-                                key={cat.id}
-                                id={`btn-edit-category-${cat.id}`}
-                                type="button"
-                                className="category-row-btn"
-                                onClick={() => handleEditCategory(cat.id)}
-                                aria-label={`Edit ${displayName} budget category`}
-                              >
-                                <div className="category-row-top">
-                                  <div className="category-row-name-wrap">
-                                    <span className="category-row-name">
-                                      {displayName}
-                                    </span>
-                                    <span className={getBucketBadgeClass(cat.bucket)}>
-                                      {cat.bucket}
-                                    </span>
-                                    {rollInfo ? (
-                                      <span
-                                        id={`rollover-pill-${cat.id}`}
-                                        className="pill pill-neutral"
-                                      >
-                                        {rollInfo.carryInSgd > 0
-                                          ? `+${formatCurrency(rollInfo.carryInSgd)} carry`
-                                          : 'Rollover'}
-                                      </span>
-                                    ) : null}
-                                  </div>
-
-                                  <div className="category-row-nums">
-                                    <span className="category-row-spent">
-                                      <span className="tabular-num stealth-value">
-                                        {formatCurrency(cat.spentSgd)}
-                                      </span>
-                                      <span className="category-row-limit">
-                                        {' / '}
-                                        <span className="tabular-num stealth-value">
-                                          {formatCurrency(effectiveLimit)}
-                                        </span>
-                                      </span>
-                                    </span>
-                                    <span
-                                      className={`category-row-remaining${
-                                        isOver ? ' text-neg' : ''
-                                      }`}
-                                    >
-                                      <span className="tabular-num stealth-value">
-                                        {formatCurrency(Math.abs(effectiveRemaining))}
-                                      </span>{' '}
-                                      {isOver ? 'over' : 'left'}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div className="progress-track" aria-hidden="true">
-                                  <div
-                                    className={getProgressFillClass(isOver ? 'over' : cat.status)}
-                                    style={{ width: `${pctFill}%` }}
-                                  />
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+      <DetailSheetModal
+        isOpen={openSheet === 'safe'}
+        title="Safe-to-Spend & Pace"
+        onClose={() => setOpenSheet(null)}
+      >
+        <SpendingPaceCard
+          yearMonth={activeMonth}
+          transactions={ownerTxns}
+          accounts={data.accounts}
+          monthlyBudgetLimitSgd={monthlyBudgetLimit}
+        />
+        <section className="card wallet-group-card">
+          <div className="ov-card-title">Unpaid Recurring Bills This Month</div>
+          {safeToSpend.unpaidBills.length === 0 ? (
+            <p className="ov-card-sub" style={{ margin: 0 }}>All scheduled bills covered for this month.</p>
+          ) : (
+            safeToSpend.unpaidBills.map((bill, idx) => (
+              <div key={`${bill.recurringId}-${idx}`} className="wallet-row">
+                <div className="wallet-row-main">
+                  <div className="wallet-row-name">{bill.name}</div>
+                  <div className="wallet-row-sub">Due {bill.dueDate}</div>
+                </div>
+                <span className="wallet-row-amt tabular-num stealth-value text-neg">
+                  {formatCurrency(bill.amountSgd, 'SGD')}
+                </span>
               </div>
-            </section>
-          );
-        }
+            ))
+          )}
+        </section>
+      </DetailSheetModal>
 
-        return null;
-      })
-      )}
-
-      {!onManageAccounts ? (
-        <AccountsModal
-          isOpen={accountsOpen}
-          onClose={() => setAccountsOpen(false)}
-        />
-      ) : null}
-
-      {!onOpenCategory ? (
-        <CategoryModal
-          isOpen={categoryModalOpen}
-          initialCategory={editingCategory}
-          onClose={() => {
-            setCategoryModalOpen(false);
-            setEditingCategory(null);
-          }}
-        />
-      ) : null}
-
-      {!onOpenQuickAdd ? (
-        <>
-          <QuickAddModal
-            isOpen={quickAddOpen}
-            onClose={() => setQuickAddOpen(false)}
-            onOpenSplit={(prefill) => {
-              setSplitPrefill(prefill ?? null);
-              setSplitOpen(true);
-            }}
-          />
-          <SplitTransactionModal
-            isOpen={splitOpen}
-            prefill={splitPrefill}
-            onClose={() => {
-              setSplitOpen(false);
-              setSplitPrefill(null);
-            }}
-          />
-        </>
-      ) : null}
+      <DetailSheetModal
+        isOpen={openSheet === 'income'}
+        title={`Income · ${formatMonthLabel(activeMonth)}`}
+        onClose={() => setOpenSheet(null)}
+      >
+        <section className="card wallet-group-card">
+          {incomeRows.length === 0 ? (
+            <p className="ov-card-sub" style={{ margin: 0 }}>No income recorded this month.</p>
+          ) : (
+            incomeRows.map((row) => (
+              <div key={row.category} className="wallet-row">
+                <CategoryIconBadge category={row.category} customStyles={categoryStyles} size={34} />
+                <div className="wallet-row-main">
+                  <div className="wallet-row-name">{row.category}</div>
+                </div>
+                <span className="wallet-row-amt text-pos tabular-num stealth-value">
+                  +{formatCurrency(row.amountSgd, 'SGD')}
+                </span>
+              </div>
+            ))
+          )}
+        </section>
+      </DetailSheetModal>
     </div>
   );
 }
