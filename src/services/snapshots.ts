@@ -30,7 +30,17 @@ const VALID_BUCKETS = new Set(['Needs', 'Wants', 'Savings']);
 const VALID_FREQUENCIES = new Set(['Weekly', 'Biweekly', 'Monthly', 'Quarterly', 'Yearly']);
 const VALID_ACTIONS = new Set(['BUY', 'SELL', 'DIVIDEND']);
 const VALID_CURRENCIES = new Set(['SGD', 'USD', 'GBP', 'HKD', 'EUR', 'CNH']);
-const VALID_ACCOUNT_KINDS = new Set(['Cash', 'Savings', 'Debt', 'CreditCard']);
+const VALID_ACCOUNT_KINDS = new Set([
+  'Cash',
+  'Savings',
+  'Debt',
+  'CreditCard',
+  'CPF_OA',
+  'CPF_SA',
+  'CPF_MA',
+  'CPF_RA',
+  'SRS',
+]);
 
 function cloneAppData(data: AppDataState): AppDataState {
   if (typeof structuredClone === 'function') {
@@ -96,6 +106,9 @@ function validateTransaction(item: unknown, idx: number): Transaction {
   }
   if (typeof item.subcategory === 'string' && item.subcategory.trim()) {
     out.subcategory = item.subcategory.trim();
+  }
+  if (typeof item.owner === 'string' && item.owner.trim()) {
+    out.owner = item.owner.trim();
   }
   return out;
 }
@@ -270,6 +283,19 @@ function validateAccount(item: unknown, idx: number): AccountItem {
   };
   if (typeof item.note === 'string' && item.note.length > 0) {
     out.note = item.note;
+  }
+  if (typeof item.currency === 'string' && VALID_CURRENCIES.has(item.currency)) {
+    out.currency = item.currency as AccountItem['currency'];
+  }
+  if (
+    typeof item.nativeBalance === 'number' &&
+    Number.isFinite(item.nativeBalance) &&
+    item.nativeBalance >= 0
+  ) {
+    out.nativeBalance = item.nativeBalance;
+  }
+  if (typeof item.owner === 'string' && item.owner.trim()) {
+    out.owner = item.owner.trim();
   }
   return out;
 }

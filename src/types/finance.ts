@@ -8,7 +8,16 @@ export type RecurringFrequency =
   | 'Yearly';
 export type InvestmentAction = 'BUY' | 'SELL' | 'DIVIDEND';
 export type CurrencyCode = 'SGD' | 'USD' | 'GBP' | 'HKD' | 'EUR' | 'CNH';
-export type AccountKind = 'Cash' | 'Savings' | 'Debt' | 'CreditCard';
+export type AccountKind =
+  | 'Cash'
+  | 'Savings'
+  | 'Debt'
+  | 'CreditCard'
+  | 'CPF_OA'
+  | 'CPF_SA'
+  | 'CPF_MA'
+  | 'CPF_RA'
+  | 'SRS';
 
 export type NavTab = 'overview' | 'activity' | 'recurring' | 'investments' | 'sheets';
 export type LayoutMode = 'auto' | 'compact' | 'wide';
@@ -56,6 +65,7 @@ export interface Transaction {
   importSource?: string;
   externalRef?: string;
   entryStatus?: TransactionEntryStatus;
+  owner?: string;
 }
 
 export interface BudgetCategory {
@@ -124,6 +134,9 @@ export interface AccountItem {
   institution: string;
   updatedAt: string; // YYYY-MM-DD
   note?: string;
+  currency?: CurrencyCode;
+  nativeBalance?: number;
+  owner?: string;
 }
 
 export interface MerchantRule {
@@ -177,7 +190,8 @@ export type PerformanceMetric = 'value' | 'pnl' | 'twr';
 
 export type DisplayCurrency = 'SGD' | 'USD' | 'GBP';
 
-export type BenchmarkId = 'LON:CSPX' | 'LON:CNDX' | 'LON:VWRA' | 'LON:VALU';
+export type BuiltInBenchmarkId = 'LON:CSPX' | 'LON:CNDX' | 'LON:VWRA' | 'LON:VALU';
+export type BenchmarkId = BuiltInBenchmarkId | (string & {});
 
 export interface AppDataState {
   transactions: Transaction[];
@@ -360,7 +374,32 @@ export interface NetWorthSummary {
   cashAndSavingsSgd: number;
   investmentsSgd: number;
   liabilitiesSgd: number;
+  retirementSgd?: number;
+  liquidNetWorthSgd?: number;
   netWorthSgd: number;
+}
+
+export interface SyncConflictCounts {
+  transactions: number;
+  budgets: number;
+  recurring: number;
+  investmentTxns: number;
+  accounts: number;
+  goals: number;
+}
+
+export interface SyncConflictSummary {
+  detectedAt: string;
+  localDirtyCount: number;
+  localCounts: SyncConflictCounts;
+  remoteCounts: SyncConflictCounts;
+  addedLocallyCount: number;
+  addedRemotelyCount: number;
+  modifiedBothCount: number;
+  remoteTitle: string;
+  remoteData: AppDataState;
+  remoteRawTabs?: Record<string, string[][]>;
+  remoteTabTitles?: string[];
 }
 
 export type IbkrStatementKind =

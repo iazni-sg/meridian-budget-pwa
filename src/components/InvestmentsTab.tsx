@@ -14,6 +14,7 @@ import type {
   InvestmentTxn,
 } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
+import { DividendCalendarCard } from './DividendCalendarCard';
 import { IbkrImportModal } from './IbkrImportModal';
 import { PerformanceChart } from './PerformanceChart';
 import { Sparkline } from './Sparkline';
@@ -74,6 +75,9 @@ export function InvestmentsTab() {
     updateInvestmentTxn,
     deleteInvestmentTxn,
     syncPriceHistoryToSheet,
+    customBenchmarks,
+    addCustomBenchmark,
+    removeCustomBenchmark,
     backfillPriceHistoryWithApi,
     pushToast,
   } = useFinance();
@@ -364,6 +368,9 @@ export function InvestmentsTab() {
                 onBackfillApi={backfillPriceHistoryWithApi}
                 isLiveConnected={mode === 'live' && Boolean(activeSheet) && (signedIn || bridgeConnected)}
                 theme={resolvedTheme}
+                customBenchmarks={customBenchmarks}
+                onAddCustomBenchmark={addCustomBenchmark}
+                onRemoveCustomBenchmark={removeCustomBenchmark}
               />
 
               <details id="invest-yahoo-note" className="invest-yahoo-disclosure">
@@ -376,6 +383,18 @@ export function InvestmentsTab() {
                 </p>
               </details>
             </div>
+          );
+        }
+
+        if (cardId === 'invest-dividends') {
+          return (
+            <DividendCalendarCard
+              key={cardId}
+              investmentTxns={data.investmentTxns}
+              holdings={portfolio.holdings}
+              priceHistory={data.priceHistory}
+              asOfDate={mode === 'demo' ? '2026-12-12' : undefined}
+            />
           );
         }
 

@@ -153,7 +153,33 @@ export function diagnoseWorkbook(
           severity: 'info',
           code: 'SCHEMA_UPGRADE_AVAILABLE',
           message:
-            'Transactions uses Schema v2 headers (A:L). Optional Subcategory column M will be added cleanly on Sync.',
+            'Transactions uses Schema v2 headers (A:L). Optional Subcategory (M) and Owner (N) columns will be added cleanly on Sync.',
+          repairable: true,
+        });
+      } else if (
+        tab === 'Transactions' &&
+        headersMatch(rows[0], expectedHeaders.slice(0, 13))
+      ) {
+        pushIssue({
+          tab,
+          row: 1,
+          severity: 'info',
+          code: 'SCHEMA_UPGRADE_AVAILABLE',
+          message:
+            'Transactions uses 13-column headers (A:M). Optional Owner column N will be added cleanly on Sync.',
+          repairable: true,
+        });
+      } else if (
+        tab === 'Accounts' &&
+        headersMatch(rows[0], expectedHeaders.slice(0, 7))
+      ) {
+        pushIssue({
+          tab,
+          row: 1,
+          severity: 'info',
+          code: 'SCHEMA_UPGRADE_AVAILABLE',
+          message:
+            'Accounts uses legacy 7-column headers (A:G). Optional Currency, NativeBalance, and Owner columns (H:J) will be added cleanly on Sync.',
           repairable: true,
         });
       } else if (

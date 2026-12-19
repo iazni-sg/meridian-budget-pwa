@@ -131,11 +131,11 @@ describe('sheetsSchema & formula builders', () => {
       'Import_Log',
     ]);
     expect(INPUT_COLUMN_RANGES).toEqual({
-      Transactions: 'A2:M',
+      Transactions: 'A2:N',
       Budgets: 'A2:D',
       Recurring: 'A2:I',
       Investment_Txns: 'A2:I',
-      Accounts: 'A2:G',
+      Accounts: 'A2:J',
     });
     expect(V2_INPUT_COLUMN_RANGES.Merchant_Rules).toBe('A2:F');
     expect(V2_INPUT_COLUMN_RANGES.Import_Log).toBe('A2:I');
@@ -364,7 +364,7 @@ describe('csvExport OWASP sanitization', () => {
     const csv = exportTabCsv('Transactions', data);
     const lines = csv.split('\n');
     expect(lines[0]).toBe(
-      'ID,Date,Type,Category,Amount_SGD,Note,RecurringID,SplitGroupID,Account,ImportSource,ExternalRef,EntryStatus,Subcategory',
+      'ID,Date,Type,Category,Amount_SGD,Note,RecurringID,SplitGroupID,Account,ImportSource,ExternalRef,EntryStatus,Subcategory,Owner',
     );
     // Formula payloads must start with leading apostrophe (inside quotes if containing commas)
     expect(lines[1]).toContain('"\'=HYPERLINK(""http://evil.example"",""Click"")"');
@@ -520,11 +520,11 @@ describe('sheetsApi input-range protection and error handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
     const clearBody = JSON.parse(String(fetchMock.mock.calls[2][1]?.body));
     expect(clearBody.ranges).toEqual([
-      'Transactions!A2:M',
+      'Transactions!A2:N',
       'Budgets!A2:D',
       'Recurring!A2:I',
       'Investment_Txns!A2:I',
-      'Accounts!A2:G',
+      'Accounts!A2:J',
       'Merchant_Rules!A2:F',
       'Import_Log!A2:I',
       `Budgets!E${2 + starter.budgets.length}:F`,
@@ -536,11 +536,11 @@ describe('sheetsApi input-range protection and error handling', () => {
     expect(updateBody.valueInputOption).toBe('USER_ENTERED');
     const updatedRanges = updateBody.data.map((d: { range: string }) => d.range);
     expect(updatedRanges).toEqual([
-      'Transactions!A2:M',
+      'Transactions!A2:N',
       'Budgets!A2:D',
       'Recurring!A2:I',
       'Investment_Txns!A2:I',
-      'Accounts!A2:G',
+      'Accounts!A2:J',
       'Merchant_Rules!A2:F',
       `Budgets!E2:F${1 + starter.budgets.length}`,
       `Budgets!G2:H${1 + starter.budgets.length}`,
@@ -800,11 +800,11 @@ describe('googleAuth memory-only OAuth & demoData invariants', () => {
     ).rejects.toThrow(/Drive read-only permission was not granted/i);
   });
 
-  it('starter Singapore data covers 2026-11 and 2026-12, 11 budgets, 5 recurring, 4 holdings, 3 accounts', () => {
+  it('starter Singapore data covers 2026-11 and 2026-12, 11 budgets, 6 recurring, 4 holdings, 8 accounts', () => {
     const starter = createStarterSingaporeData();
     expect(starter.budgets).toHaveLength(11);
     expect(starter.recurring).toHaveLength(6);
-    expect(starter.accounts).toHaveLength(3);
+    expect(starter.accounts).toHaveLength(8);
     expect(starter.holdingsMeta).toHaveLength(4);
     expect(starter.transactions.some((t) => t.date.startsWith('2026-12'))).toBe(true);
     expect(starter.transactions.some((t) => t.date.startsWith('2026-11'))).toBe(true);
@@ -1092,6 +1092,63 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
       diag.issues.some(
         (i) => i.tab === 'Budgets' && i.code === 'SCHEMA_UPGRADE_AVAILABLE' && i.severity === 'info',
       ),
+    ).toBe(true);
+  });
+
+  it('round-trips Track F4 CPF/SRS kinds, FX nativeBalance, Owner tags, and keeps legacy 7-col Accounts / 13-col Transactions at 100/100', () => {
+    const rawTabs = appDataToHealthyRawTabs(createStarterSingaporeData());
+    rawTabs.Transactions = [
+      [...TAB_HEADERS.Transactions],
+      [
+        't-owner',
+        '2026-12-01',
+        'Expense',
+        'Groceries',
+        '80',
+        'Joint shop',
+        '',
+        '',
+        'DBS',
+        'Manual',
+        '',
+        'Cleared',
+        'Supermarket',
+        'Joint',
+      ],
+    ];
+    rawTabs.Accounts = [
+      [...TAB_HEADERS.Accounts],
+      ['a-cpf', 'CPF Ordinary', 'CPF_OA', '42000', 'CPF Board', '2026-12-10', 'Housing/Invest', 'SGD', '42000', 'Self'],
+      ['a-wise', 'Wise USD', 'Cash', '1340', 'Wise', '2026-12-10', 'Travel USD', 'USD', '1000', 'Joint'],
+    ];
+
+    const parsed = parseWorkbookRawTabs(rawTabs);
+    expect(parsed.transactions[0].owner).toBe('Joint');
+    expect(parsed.accounts[0].kind).toBe('CPF_OA');
+    expect(parsed.accounts[0].owner).toBe('Self');
+    expect(parsed.accounts[1].currency).toBe('USD');
+    expect(parsed.accounts[1].nativeBalance).toBe(1000);
+    expect(parsed.accounts[1].owner).toBe('Joint');
+
+    const serialized = serializeAppDataToTabRows(parsed);
+    expect(serialized.Transactions[0][13]).toBe('Joint');
+    expect(serialized.Accounts[1][7]).toBe('USD');
+    expect(serialized.Accounts[1][8]).toBe(1000);
+    expect(serialized.Accounts[1][9]).toBe('Joint');
+
+    const legacyTabs = {
+      ...rawTabs,
+      Transactions: rawTabs.Transactions.map((r) => r.slice(0, 13)),
+      Accounts: rawTabs.Accounts.map((r) => r.slice(0, 7)),
+    };
+    const diag = diagnoseWorkbook(legacyTabs, [...ALL_WORKBOOK_TABS]);
+    expect(diag.status).toBe('healthy');
+    expect(diag.score).toBe(100);
+    expect(
+      diag.issues.some((i) => i.tab === 'Transactions' && i.code === 'SCHEMA_UPGRADE_AVAILABLE' && i.severity === 'info'),
+    ).toBe(true);
+    expect(
+      diag.issues.some((i) => i.tab === 'Accounts' && i.code === 'SCHEMA_UPGRADE_AVAILABLE' && i.severity === 'info'),
     ).toBe(true);
   });
 });

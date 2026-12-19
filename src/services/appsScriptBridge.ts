@@ -207,6 +207,7 @@ export async function syncWorkbookViaBridge(
   options?: {
     settings?: Record<string, string>;
     includePriceHistory?: boolean;
+    customBenchmarks?: readonly string[];
   },
 ): Promise<{ spreadsheetId: string; title: string; url?: string; lastSyncedAt: string }> {
   const ensureTabs: BridgeEnsureTabSpec[] = ALL_WORKBOOK_TABS.map((tab) => ({
@@ -255,6 +256,12 @@ export async function syncWorkbookViaBridge(
       startRow: 1,
       startCol: 1,
       values: [[...TAB_HEADERS.Recurring]],
+    },
+    {
+      tab: 'Accounts',
+      startRow: 1,
+      startCol: 1,
+      values: [[...TAB_HEADERS.Accounts]],
     },
   ];
 
@@ -358,6 +365,8 @@ export async function syncWorkbookViaBridge(
     const priceRows = buildPriceHistoryRows(
       data.holdingsMeta.map((h) => h.exchangeTicker),
       data.priceHistory,
+      undefined,
+      options?.customBenchmarks,
     );
     if (priceRows.length > 0) {
       ensureTabs.push({
@@ -528,6 +537,7 @@ export async function initializeWorkbookViaBridge(
   options?: {
     settings?: Record<string, string>;
     includePriceHistory?: boolean;
+    customBenchmarks?: readonly string[];
   },
 ): Promise<{
   spreadsheetId: string;
@@ -663,6 +673,8 @@ export async function initializeWorkbookViaBridge(
     const priceRows = buildPriceHistoryRows(
       cleanData.holdingsMeta.map((h) => h.exchangeTicker),
       cleanData.priceHistory,
+      undefined,
+      options?.customBenchmarks,
     );
     if (priceRows.length > 0) {
       ensureTabs.push({

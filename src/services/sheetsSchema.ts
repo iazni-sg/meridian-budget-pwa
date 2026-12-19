@@ -137,6 +137,7 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
     'ExternalRef',
     'EntryStatus',
     'Subcategory',
+    'Owner',
   ],
   Budgets: [
     'ID',
@@ -197,6 +198,9 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
     'Institution',
     'UpdatedAt',
     'Note',
+    'Currency',
+    'NativeBalance',
+    'Owner',
   ],
   Merchant_Rules: [
     'ID',
@@ -220,11 +224,11 @@ export const TAB_HEADERS: Record<WorkbookTabName, string[]> = {
 };
 
 export const INPUT_COLUMN_RANGES: Record<EditableTabName, string> = {
-  Transactions: 'A2:M',
+  Transactions: 'A2:N',
   Budgets: 'A2:D',
   Recurring: 'A2:I',
   Investment_Txns: 'A2:I',
-  Accounts: 'A2:G',
+  Accounts: 'A2:J',
 };
 
 export const V2_INPUT_COLUMN_RANGES: Record<EditableV2TabName, string> = {
@@ -234,12 +238,12 @@ export const V2_INPUT_COLUMN_RANGES: Record<EditableV2TabName, string> = {
 };
 
 export const TAB_FULL_RANGES: Record<WorkbookTabName, string> = {
-  Transactions: 'A1:M',
+  Transactions: 'A1:N',
   Budgets: 'A1:H',
   Recurring: 'A1:I',
   Investment_Txns: 'A1:I',
   Holdings: 'A1:Q',
-  Accounts: 'A1:G',
+  Accounts: 'A1:J',
   Merchant_Rules: 'A1:F',
   Import_Log: 'A1:I',
 };
@@ -400,6 +404,24 @@ export function normalizeAccountKind(value: string): AccountKind | null {
   if (normalized === 'creditcard' || normalized === 'credit card' || normalized === 'credit_card') {
     return 'CreditCard';
   }
+  if (normalized === 'cpf_oa' || normalized === 'cpf oa' || normalized === 'oa') {
+    return 'CPF_OA';
+  }
+  if (normalized === 'cpf_sa' || normalized === 'cpf sa' || normalized === 'sa') {
+    return 'CPF_SA';
+  }
+  if (
+    normalized === 'cpf_ma' ||
+    normalized === 'cpf ma' ||
+    normalized === 'ma' ||
+    normalized === 'medisave'
+  ) {
+    return 'CPF_MA';
+  }
+  if (normalized === 'cpf_ra' || normalized === 'cpf ra' || normalized === 'ra') {
+    return 'CPF_RA';
+  }
+  if (normalized === 'srs') return 'SRS';
   return null;
 }
 
@@ -441,6 +463,7 @@ export function parseWorkbookRawTabs(
     const externalRef = unsanitizeDisplay(getCell(row, 10));
     const rawEntryStatus = getCell(row, 11);
     const subcategory = unsanitizeDisplay(getCell(row, 12));
+    const owner = unsanitizeDisplay(getCell(row, 13));
 
     if (
       !id ||
@@ -465,6 +488,9 @@ export function parseWorkbookRawTabs(
     };
     if (subcategory && !isFormulaErrorCell(subcategory)) {
       txn.subcategory = subcategory;
+    }
+    if (owner && !isFormulaErrorCell(owner)) {
+      txn.owner = owner;
     }
     if (recurringId && !isFormulaErrorCell(recurringId)) {
       txn.recurringId = recurringId;
@@ -720,6 +746,9 @@ export function parseWorkbookRawTabs(
     const institution = unsanitizeDisplay(getCell(row, 4));
     const updatedAt = getCell(row, 5);
     const note = unsanitizeDisplay(getCell(row, 6));
+    const rawCurrency = getCell(row, 7);
+    const rawNativeBalance = getCell(row, 8);
+    const owner = unsanitizeDisplay(getCell(row, 9));
 
     if (
       !id ||
@@ -745,6 +774,21 @@ export function parseWorkbookRawTabs(
     };
     if (note && !isFormulaErrorCell(note)) {
       account.note = note;
+    }
+    const parsedCurrency = rawCurrency && !isFormulaErrorCell(rawCurrency)
+      ? normalizeCurrencyCode(rawCurrency)
+      : null;
+    if (parsedCurrency) {
+      account.currency = parsedCurrency;
+    }
+    if (rawNativeBalance) {
+      const parsedNative = parseNumberCell(rawNativeBalance);
+      if (Number.isFinite(parsedNative) && parsedNative >= 0) {
+        account.nativeBalance = parsedNative;
+      }
+    }
+    if (owner && !isFormulaErrorCell(owner)) {
+      account.owner = owner;
     }
     accounts.push(account);
   }
@@ -1061,6 +1105,7 @@ export function serializeAppDataToTabRows(
       sanitizeForSheetCell(t.externalRef ?? ''),
       t.entryStatus ?? 'Cleared',
       sanitizeForSheetCell(t.subcategory ?? ''),
+      sanitizeForSheetCell(t.owner ?? ''),
     ]),
     Budgets: data.budgets.map((b) => [
       b.id,
@@ -1098,6 +1143,9 @@ export function serializeAppDataToTabRows(
       sanitizeForSheetCell(a.institution),
       a.updatedAt,
       sanitizeForSheetCell(a.note ?? ''),
+      a.currency ?? 'SGD',
+      a.nativeBalance ?? (a.currency && a.currency !== 'SGD' ? '' : a.balanceSgd),
+      sanitizeForSheetCell(a.owner ?? ''),
     ]),
     Merchant_Rules: (data.merchantRules ?? []).map((rule) => [
       rule.id,

@@ -455,5 +455,29 @@ describe('Stage 3 integrity fixes, Net Worth deltas & initial month detection', 
     expect(updatedSameDay.filter((e) => e.date === '2026-12-12')).toHaveLength(1);
     expect(updatedSameDay.find((e) => e.date === '2026-12-12')?.netWorthSgd).toBe(81000);
   });
+
+  it('keeps CPF/SRS separate from liquid cash and converts multi-currency Cash via live FX', () => {
+    const accounts: AccountItem[] = [
+      { id: 'c1', name: 'DBS', kind: 'Cash', balanceSgd: 5000, institution: 'DBS', updatedAt: '2026-12-12' },
+      { id: 'c2', name: 'Wise USD', kind: 'Cash', currency: 'USD', nativeBalance: 1000, balanceSgd: 1300, institution: 'Wise', updatedAt: '2026-12-12' },
+      { id: 'r1', name: 'CPF OA', kind: 'CPF_OA', balanceSgd: 40000, institution: 'CPF', updatedAt: '2026-12-12' },
+      { id: 'r2', name: 'SRS', kind: 'SRS', balanceSgd: 10000, institution: 'DBS', updatedAt: '2026-12-12' },
+      { id: 'd1', name: 'Card', kind: 'CreditCard', balanceSgd: 500, institution: 'Citi', updatedAt: '2026-12-12' },
+    ];
+    const nw = computeNetWorth(accounts, 20000, {
+      'CURRENCY:USDSGD': {
+        exchangeTicker: 'CURRENCY:USDSGD',
+        currency: 'SGD',
+        points: [{ date: '2026-12-12', close: 1.35 }],
+      },
+    });
+    expect(nw.cashAndSavingsSgd).toBeCloseTo(6350, 2);
+    expect(nw.retirementSgd).toBe(50000);
+    expect(nw.liquidNetWorthSgd).toBeCloseTo(25850, 2);
+    expect(nw.netWorthSgd).toBeCloseTo(75850, 2);
+
+    const segs = computeNetWorthSegments(nw);
+    expect(segs.retirementPct).toBeCloseTo((50000 / 76850) * 100, 3);
+  });
 });
 

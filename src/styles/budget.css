@@ -1692,3 +1692,61 @@
   }
 }
 
+/* Track F4: CPF/SRS Net Worth Segment, Violet Pill & Responsive 4-Metric Grid */
+.nw-seg-cpf {
+  background-color: var(--accent-violet);
+}
+
+.pill-violet {
+  background-color: rgba(167, 139, 250, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  color: var(--accent-violet);
+}
+
+:root[data-theme='light'] .pill-violet {
+  background-color: rgba(109, 40, 217, 0.1);
+  border-color: rgba(109, 40, 217, 0.25);
+}
+
+.networth-breakdown.has-retirement {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) {
+  .networth-breakdown.has-retirement {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.owner-filter-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+
+.owner-filter-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.owner-filter-pill {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.owner-filter-pill.is-active {
+  background: var(--accent-emerald-dim);
+  border-color: var(--accent-emerald);
+  color: var(--accent-emerald);
+}

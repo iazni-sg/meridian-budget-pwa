@@ -36,6 +36,7 @@ import {
   validateAppsScriptBridgeUrl,
   validateBridgeSecret,
   validateClientId,
+  validateExchangeTicker,
 } from '../security/validation';
 import {
   clearStoredBridgeConfig,
@@ -114,6 +115,8 @@ import {
   fetchHistoricalPricesFromApi,
   inferSeriesCurrency,
   mergePricePoints,
+  parseCustomBenchmarksSetting,
+  synthesizeDemoPriceSeries,
   upsertDailyPriceSnapshots,
 } from '../services/priceHistory';
 import {
@@ -205,6 +208,7 @@ interface StoredAppPrefs {
   densityMode: DensityMode;
   budgetMode?: BudgetMode;
   uiPreset?: UiPreset;
+  customBenchmarks?: string[];
   layoutConfig?: UserLayoutConfig;
   clientId: string;
   activeSheet: SheetRecord | null;
@@ -243,6 +247,7 @@ export interface FinanceContextValue {
   densityMode: DensityMode;
   budgetMode: BudgetMode;
   uiPreset: UiPreset;
+  customBenchmarks: string[];
   userLayoutConfig: UserLayoutConfig;
   layoutEditorOpen: boolean;
   uiSwitcherOpen: boolean;
@@ -343,6 +348,8 @@ export interface FinanceContextValue {
   importIbkrStatement: (input: IbkrImportApplyInput) => Promise<IbkrImportSummary>;
   importBankStatements: (input: BankImportApplyInput) => Promise<BankImportApplyResult>;
   syncPriceHistoryToSheet: () => Promise<boolean>;
+  addCustomBenchmark: (rawTicker: string) => { ok: boolean; error?: string };
+  removeCustomBenchmark: (ticker: string) => void;
   backfillPriceHistoryWithApi: (
     provider: 'twelvedata' | 'eodhd',
     apiKey: string,
@@ -701,6 +708,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [uiPreset, setUiPresetState] = useState<UiPreset>(() =>
     initialPrefs.uiPreset === 'simple' ? 'simple' : 'full',
   );
+  const [customBenchmarks, setCustomBenchmarksState] = useState<string[]>(() =>
+    parseCustomBenchmarksSetting((initialPrefs.customBenchmarks ?? []).join(',')),
+  );
   const [userLayoutConfig, setUserLayoutConfigState] =
     useState<UserLayoutConfig>(() =>
       sanitizeLayoutConfig(initialPrefs.layoutConfig),
@@ -897,6 +907,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       densityMode,
       budgetMode,
       uiPreset,
+      customBenchmarks,
       layoutConfig: userLayoutConfig,
       clientId,
       activeSheet,
@@ -915,6 +926,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     densityMode,
     budgetMode,
     uiPreset,
+    customBenchmarks,
     userLayoutConfig,
     clientId,
     activeSheet,
@@ -1844,9 +1856,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                   density_mode: densityMode,
                   budget_mode: budgetMode,
                   ui_preset: uiPreset,
+                  custom_benchmarks: customBenchmarks.join(','),
                   drive_statement_folder: serializeDriveFolderConfig(driveFolder),
                 },
                 includePriceHistory: true,
+                customBenchmarks,
               })
             : await syncAllInputTabs(
                 activeSheet!.spreadsheetId,
@@ -1933,6 +1947,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       densityMode,
       budgetMode,
       uiPreset,
+      customBenchmarks,
       driveFolder,
       persistSnapshotList,
       withDailyCheckpoint,
@@ -2574,13 +2589,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
     try {
       if (bridge) {
-        await syncWorkbookViaBridge(bridge, data, { includePriceHistory: true });
+        await syncWorkbookViaBridge(bridge, data, {
+          includePriceHistory: true,
+          customBenchmarks,
+        });
       } else {
         await syncOptionalPriceHistoryTab(
           activeSheet!.spreadsheetId,
           token!,
           data.holdingsMeta.map((h) => h.exchangeTicker),
           data.priceHistory,
+          customBenchmarks,
         );
       }
       pushToast(
@@ -2592,7 +2611,69 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       pushToast('error', err instanceof Error ? err.message : 'Price history sync failed.');
       return false;
     }
-  }, [mode, activeSheet, data, pushToast]);
+  }, [mode, activeSheet, data, customBenchmarks, pushToast]);
+
+  const addCustomBenchmark = useCallback(
+    (rawTicker: string): { ok: boolean; error?: string } => {
+      const checked = validateExchangeTicker(rawTicker.trim());
+      if (!checked.valid) {
+        return {
+          ok: false,
+          error: checked.error ?? 'Use EXCHANGE:TICKER format (e.g., SGX:ES3).',
+        };
+      }
+      const norm = checked.normalized;
+      if (
+        norm === 'LON:CSPX' ||
+        norm === 'LON:CNDX' ||
+        norm === 'LON:VWRA' ||
+        norm === 'LON:VALU'
+      ) {
+        return { ok: false, error: `${norm} is already a built-in benchmark.` };
+      }
+      if (customBenchmarks.includes(norm)) {
+        return { ok: false, error: `${norm} is already added.` };
+      }
+      if (customBenchmarks.length >= 6) {
+        return { ok: false, error: 'Maximum of 6 custom benchmarks reached.' };
+      }
+      setCustomBenchmarksState((prev) =>
+        prev.includes(norm) ? prev : [...prev, norm],
+      );
+      if (mode === 'demo' || localOnlyMode || !data.priceHistory?.[norm]) {
+        const series = synthesizeDemoPriceSeries(norm, data.holdingsMeta);
+        setData((prev) =>
+          prev.priceHistory?.[norm]
+            ? prev
+            : {
+                ...prev,
+                priceHistory: {
+                  ...(prev.priceHistory ?? {}),
+                  [norm]: series,
+                },
+              },
+        );
+      }
+      if (mode === 'live') {
+        markLocalEdit(`Custom benchmark ${norm} queued for sync`);
+      }
+      pushToast('success', `Added custom benchmark ${norm}.`);
+      return { ok: true };
+    },
+    [customBenchmarks, data.holdingsMeta, data.priceHistory, localOnlyMode, mode, markLocalEdit, pushToast],
+  );
+
+  const removeCustomBenchmark = useCallback(
+    (ticker: string) => {
+      const norm = ticker.trim().toUpperCase();
+      setCustomBenchmarksState((prev) => prev.filter((item) => item !== norm));
+      if (mode === 'live') {
+        markLocalEdit(`Removed custom benchmark ${norm}`);
+      }
+      pushToast('info', `Removed benchmark ${norm}.`);
+    },
+    [mode, markLocalEdit, pushToast],
+  );
 
   const backfillPriceHistoryWithApi = useCallback(
     async (
@@ -2707,6 +2788,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
       if (settings.ui_preset === 'full' || settings.ui_preset === 'simple') {
         setUiPresetState(settings.ui_preset);
+      }
+      if (typeof settings.custom_benchmarks === 'string') {
+        setCustomBenchmarksState(
+          parseCustomBenchmarksSetting(settings.custom_benchmarks),
+        );
       }
       if (typeof settings.drive_statement_folder === 'string') {
         const remoteDrive = parseDriveFolderConfigJson(
@@ -2828,9 +2914,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       density_mode: densityMode,
       budget_mode: budgetMode,
       ui_preset: uiPreset,
+      custom_benchmarks: customBenchmarks.join(','),
       drive_statement_folder: serializeDriveFolderConfig(driveFolder),
     };
-  }, [userLayoutConfig, themeMode, densityMode, budgetMode, uiPreset, driveFolder]);
+  }, [
+    userLayoutConfig,
+    themeMode,
+    densityMode,
+    budgetMode,
+    uiPreset,
+    customBenchmarks,
+    driveFolder,
+  ]);
 
   const latestSettingsRef =
     useRef<() => Record<string, string>>(buildSettingsPayload);
@@ -3298,6 +3393,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           ? await syncWorkbookViaBridge(bridge, data, {
               settings: buildSettingsPayload(),
               includePriceHistory: true,
+              customBenchmarks,
             })
           : await syncAllInputTabs(
               activeSheet!.spreadsheetId,
@@ -3324,6 +3420,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 token!,
                 data.holdingsMeta.map((h) => h.exchangeTicker),
                 data.priceHistory,
+                customBenchmarks,
               );
             }
             if (data.goals && data.goals.length > 0) {
@@ -3388,7 +3485,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     });
     pushToast('success', 'Demo Mode changes saved locally.');
     return true;
-  }, [mode, activeSheet, data, buildSettingsPayload, pushToast]);
+  }, [mode, activeSheet, data, customBenchmarks, buildSettingsPayload, pushToast]);
 
   const performBackgroundPush = useCallback(async (): Promise<void> => {
     const bridge = bridgeConfigRef.current;
@@ -3438,6 +3535,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ? await syncWorkbookViaBridge(bridge, data, {
             settings: buildSettingsPayload(),
             includePriceHistory: true,
+            customBenchmarks,
           })
         : await syncAllInputTabs(
             activeSheet!.spreadsheetId,
@@ -3464,6 +3562,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               token,
               data.holdingsMeta.map((h) => h.exchangeTicker),
               data.priceHistory,
+              customBenchmarks,
             );
           }
           if (data.goals && data.goals.length > 0) {
@@ -3518,6 +3617,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     clientId,
     pinMeta.enabled,
     data,
+    customBenchmarks,
     buildSettingsPayload,
   ]);
 
@@ -4857,8 +4957,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
 
   const netWorth = useMemo(
-    () => computeNetWorth(data.accounts, portfolio.totalValueSgd),
-    [data.accounts, portfolio.totalValueSgd],
+    () =>
+      computeNetWorth(
+        data.accounts,
+        portfolio.totalValueSgd,
+        data.priceHistory,
+        portfolio.holdings,
+      ),
+    [data.accounts, portfolio.totalValueSgd, data.priceHistory, portfolio.holdings],
   );
 
   const monthlyRecurringTotalSgd = useMemo(
@@ -4884,6 +4990,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       densityMode,
       budgetMode,
       uiPreset,
+      customBenchmarks,
       userLayoutConfig,
       layoutEditorOpen,
       uiSwitcherOpen,
@@ -4988,6 +5095,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       exportBackupJson,
       exportAllCsv,
       syncPriceHistoryToSheet,
+      addCustomBenchmark,
+      removeCustomBenchmark,
       backfillPriceHistoryWithApi,
       hasDriveScope,
       driveFolder,
@@ -5031,6 +5140,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       densityMode,
       budgetMode,
       uiPreset,
+      customBenchmarks,
       userLayoutConfig,
       layoutEditorOpen,
       uiSwitcherOpen,
@@ -5134,6 +5244,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       exportBackupJson,
       exportAllCsv,
       syncPriceHistoryToSheet,
+      addCustomBenchmark,
+      removeCustomBenchmark,
       backfillPriceHistoryWithApi,
       hasDriveScope,
       driveFolder,

@@ -506,8 +506,14 @@ export async function syncOptionalPriceHistoryTab(
   token: string,
   holdingsTickers: readonly string[],
   existingPriceHistory?: PriceHistoryMap,
+  customBenchmarks?: readonly string[],
 ): Promise<void> {
-  const rows = buildPriceHistoryRows(holdingsTickers, existingPriceHistory);
+  const rows = buildPriceHistoryRows(
+    holdingsTickers,
+    existingPriceHistory,
+    undefined,
+    customBenchmarks,
+  );
   if (rows.length === 0) return;
 
   const id = resolveSpreadsheetId(spreadsheetId);
@@ -669,7 +675,7 @@ export async function ensureSchemaV2(
     majorDimension: 'ROWS',
     valueRenderOption: 'FORMULA',
   });
-  checkParams.append('ranges', 'Transactions!A1:M1');
+  checkParams.append('ranges', 'Transactions!A1:N1');
   const checksBudgetFormula = existingTitles.has('Budgets') && budgets.length > 0;
   if (checksBudgetFormula) {
     checkParams.append('ranges', 'Budgets!E2:E2');
@@ -682,6 +688,11 @@ export async function ensureSchemaV2(
     recRangeIdx + (existingTitles.has('Recurring') ? 1 : 0);
   if (existingTitles.has('Budgets')) {
     checkParams.append('ranges', 'Budgets!A1:H1');
+  }
+  const accountsHeaderRangeIdx =
+    budgetHeaderRangeIdx + (existingTitles.has('Budgets') ? 1 : 0);
+  if (existingTitles.has('Accounts')) {
+    checkParams.append('ranges', 'Accounts!A1:J1');
   }
 
   const checkResp = await sheetsFetch<BatchGetResponse>(
@@ -716,6 +727,14 @@ export async function ensureSchemaV2(
     budgetHeaderRow.length > 0 &&
     budgetHeaderRow.length < TAB_HEADERS.Budgets.length;
 
+  const accountsHeaderRow = existingTitles.has('Accounts')
+    ? checkResp.valueRanges?.[accountsHeaderRangeIdx]?.values?.[0] ?? []
+    : [];
+  const needsAccountsHeader =
+    existingTitles.has('Accounts') &&
+    accountsHeaderRow.length > 0 &&
+    accountsHeaderRow.length < TAB_HEADERS.Accounts.length;
+
   const headerAndFormulaUpdates: Array<{
     range: string;
     majorDimension: 'ROWS';
@@ -743,6 +762,14 @@ export async function ensureSchemaV2(
       range: 'Recurring!A1',
       majorDimension: 'ROWS',
       values: [[...TAB_HEADERS.Recurring]],
+    });
+  }
+
+  if (needsAccountsHeader) {
+    headerAndFormulaUpdates.push({
+      range: 'Accounts!A1',
+      majorDimension: 'ROWS',
+      values: [[...TAB_HEADERS.Accounts]],
     });
   }
 

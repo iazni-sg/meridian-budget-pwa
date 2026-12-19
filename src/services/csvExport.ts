@@ -48,6 +48,7 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           t.externalRef ?? '',
           t.entryStatus ?? 'Cleared',
           t.subcategory ?? '',
+          t.owner ?? '',
         ]),
       );
 
@@ -148,6 +149,9 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
           a.institution,
           a.updatedAt,
           a.note ?? '',
+          a.currency ?? 'SGD',
+          a.nativeBalance ?? (a.currency && a.currency !== 'SGD' ? '' : a.balanceSgd),
+          a.owner ?? '',
         ]),
       );
 

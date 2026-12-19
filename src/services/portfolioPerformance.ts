@@ -9,7 +9,11 @@ import type {
   PriceHistoryPoint,
 } from '../types/finance';
 import { DEFAULT_FX_TO_SGD } from '../utils/calculations';
-import { BENCHMARK_SPECS } from './priceHistory';
+import {
+  BENCHMARK_SPECS,
+  inferSeriesCurrency,
+  type BenchmarkSpec,
+} from './priceHistory';
 
 export interface PerformancePoint {
   date: string;
@@ -116,6 +120,11 @@ export function getFxToSgdAtDate(
     const series = priceHistory?.['CURRENCY:GBPSGD']?.points;
     const holdingFx = holdings?.find((h) => h.currency === 'GBP' && h.fxToSgd > 0)?.fxToSgd;
     return lookupCloseOnOrBefore(series, date, holdingFx ?? DEFAULT_FX_TO_SGD.GBP);
+  }
+  if (sourceCurrency === 'EUR') {
+    const series = priceHistory?.['CURRENCY:EURSGD']?.points;
+    const holdingFx = holdings?.find((h) => h.currency === 'EUR' && h.fxToSgd > 0)?.fxToSgd;
+    return lookupCloseOnOrBefore(series, date, holdingFx ?? DEFAULT_FX_TO_SGD.EUR);
   }
   const matched = holdings?.find(
     (h) => h.currency === sourceCurrency && h.fxToSgd > 0,
@@ -589,9 +598,20 @@ export function computeBenchmarkPerformance(opts: {
   priceHistory?: PriceHistoryMap;
   currency: DisplayCurrency;
   holdings?: ReadonlyArray<Holding>;
+  spec?: BenchmarkSpec;
 }): BenchmarkSeriesResult {
-  const { benchmarkId, dates, priceHistory, currency, holdings } = opts;
-  const spec = BENCHMARK_SPECS.find((b) => b.id === benchmarkId) ?? BENCHMARK_SPECS[0];
+  const { benchmarkId, dates, priceHistory, currency, holdings, spec: explicitSpec } = opts;
+  const upperId = benchmarkId.trim().toUpperCase();
+  const spec =
+    explicitSpec ??
+    BENCHMARK_SPECS.find((b) => b.id === upperId) ?? {
+      id: upperId,
+      label: upperId,
+      shortLabel: upperId.split(':')[1] || upperId,
+      proxyName: 'Custom benchmark',
+      currency: inferSeriesCurrency(upperId, holdings),
+      color: '#2DD4BF',
+    };
 
   if (dates.length < 2) {
     return {

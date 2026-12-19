@@ -1,9 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, HelpCircle, Pencil, Trash2, X } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
 import { validateNonNegativeNumber } from '../security/validation';
+import {
+  collectHouseholdOwners,
+  formatAccountKindLabel,
+  isLiquidCashAccountKind,
+  isRetirementAccountKind,
+  resolveAccountBalanceSgd,
+  resolveLiveFxRates,
+} from '../services/singaporeWealth';
 import { useFinance } from '../store/financeStore';
-import type { AccountItem, AccountKind } from '../types/finance';
+import type { AccountItem, AccountKind, CurrencyCode } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
 import '../styles/budget.css';
 
@@ -11,6 +19,27 @@ export interface AccountsModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+const ACCOUNT_KIND_OPTIONS: ReadonlyArray<AccountKind> = [
+  'Cash',
+  'Savings',
+  'CPF_OA',
+  'CPF_SA',
+  'CPF_MA',
+  'CPF_RA',
+  'SRS',
+  'CreditCard',
+  'Debt',
+];
+
+const CURRENCY_OPTIONS: ReadonlyArray<CurrencyCode> = [
+  'SGD',
+  'USD',
+  'GBP',
+  'EUR',
+  'HKD',
+  'CNH',
+];
 
 function getLocalIsoToday(): string {
   const now = new Date();
@@ -21,23 +50,35 @@ function getLocalIsoToday(): string {
 }
 
 function getKindBadgeClass(kind: AccountKind): string {
+  if (isRetirementAccountKind(kind)) return 'pill pill-violet';
   if (kind === 'Savings') return 'pill pill-pos';
   if (kind === 'Cash') return 'pill pill-sky';
   return 'pill pill-neg';
 }
 
 function AccountsModalBody({ onClose }: { onClose: () => void }) {
-  const { data, addAccount, updateAccount, deleteAccount, pushToast } =
+  const { data, portfolio, addAccount, updateAccount, deleteAccount, pushToast } =
     useFinance();
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
+  const fx = useMemo(
+    () => resolveLiveFxRates(data.priceHistory, portfolio.holdings),
+    [data.priceHistory, portfolio.holdings],
+  );
+  const existingOwners = useMemo(
+    () => collectHouseholdOwners(data.transactions, data.accounts),
+    [data.transactions, data.accounts],
+  );
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<AccountKind>('Cash');
+  const [currency, setCurrency] = useState<CurrencyCode>('SGD');
   const [balanceInput, setBalanceInput] = useState('');
   const [institution, setInstitution] = useState('');
+  const [owner, setOwner] = useState('');
   const [note, setNote] = useState('');
   const [showGuide, setShowGuide] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,8 +87,10 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
     setEditingId(null);
     setName('');
     setKind('Cash');
+    setCurrency('SGD');
     setBalanceInput('');
     setInstitution('');
+    setOwner('');
     setNote('');
     setError(null);
   };
@@ -63,11 +106,20 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   const startEdit = (acc: AccountItem) => {
+    const accCurrency: CurrencyCode =
+      isLiquidCashAccountKind(acc.kind) && acc.currency ? acc.currency : 'SGD';
+    const editableAmount =
+      accCurrency !== 'SGD' && typeof acc.nativeBalance === 'number'
+        ? acc.nativeBalance
+        : acc.balanceSgd;
+
     setEditingId(acc.id);
     setName(unsanitizeDisplay(acc.name));
     setKind(acc.kind);
-    setBalanceInput(String(acc.balanceSgd));
+    setCurrency(accCurrency);
+    setBalanceInput(String(editableAmount));
     setInstitution(unsanitizeDisplay(acc.institution));
+    setOwner(unsanitizeDisplay(acc.owner ?? ''));
     setNote(unsanitizeDisplay(acc.note ?? ''));
     setError(null);
     requestAnimationFrame(() => {
@@ -84,10 +136,23 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
     pushToast('info', `Deleted account "${unsanitizeDisplay(acc.name)}".`);
   };
 
+  const supportsFx = isLiquidCashAccountKind(kind);
+  const activeCurrency: CurrencyCode = supportsFx ? currency : 'SGD';
+  const parsedPreviewNum = Number(balanceInput);
+  const fxRate = fx.rates[activeCurrency] ?? 1;
+  const previewSgd =
+    activeCurrency !== 'SGD' &&
+    balanceInput.trim() !== '' &&
+    Number.isFinite(parsedPreviewNum) &&
+    parsedPreviewNum >= 0
+      ? Number((parsedPreviewNum * fxRate).toFixed(2))
+      : null;
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleanName = name.trim();
     const cleanInstitution = institution.trim();
+    const cleanOwner = owner.trim();
     const cleanNote = note.trim();
     const parsedBalance = Number(balanceInput);
 
@@ -96,33 +161,35 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
       return;
     }
     if (balanceInput.trim() === '' || !validateNonNegativeNumber(parsedBalance)) {
-      setError('Enter a valid non-negative balance in SGD.');
+      setError(`Enter a valid non-negative balance in ${activeCurrency}.`);
       return;
     }
 
     const today = getLocalIsoToday();
-    const roundedBalance = Number(parsedBalance.toFixed(2));
+    const roundedNative = Number(parsedBalance.toFixed(2));
+    const resolvedSgd =
+      activeCurrency === 'SGD'
+        ? roundedNative
+        : Number((roundedNative * fxRate).toFixed(2));
+
+    const payload: Omit<AccountItem, 'id'> = {
+      name: cleanName,
+      kind,
+      balanceSgd: resolvedSgd,
+      institution: cleanInstitution || (isRetirementAccountKind(kind) ? 'CPF Board' : 'Personal'),
+      updatedAt: today,
+      note: cleanNote,
+      currency: activeCurrency,
+      nativeBalance: roundedNative,
+      ...(cleanOwner ? { owner: cleanOwner } : { owner: undefined }),
+    };
 
     if (editingId) {
-      updateAccount(editingId, {
-        name: cleanName,
-        kind,
-        balanceSgd: roundedBalance,
-        institution: cleanInstitution || 'Personal',
-        updatedAt: today,
-        note: cleanNote,
-      });
+      updateAccount(editingId, payload);
       pushToast('success', `Updated account "${cleanName}".`);
       resetForm();
     } else {
-      addAccount({
-        name: cleanName,
-        kind,
-        balanceSgd: roundedBalance,
-        institution: cleanInstitution || 'Personal',
-        updatedAt: today,
-        note: cleanNote,
-      });
+      addAccount(payload);
       pushToast('success', `Added account "${cleanName}".`);
       resetForm();
     }
@@ -170,25 +237,24 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
 
         {showGuide ? (
           <div id="accounts-usage-guide" className="accounts-guide-box">
-            <strong>How to organize Accounts &amp; Salary</strong>
+            <strong>How to organize Accounts, CPF/SRS &amp; FX Cash</strong>
             <ul>
               <li>
-                <strong>Bank Accounts (Cash / Savings):</strong> Add checking, salary, or
-                high-yield accounts (DBS Multiplier, OCBC 360, UOB One).
+                <strong>Bank Accounts (Cash / Savings):</strong> Add SGD checking, high-yield,
+                or foreign-currency wallets (USD, GBP, EUR) converted via{' '}
+                <code>CURRENCY:*SGD</code> rates.
+              </li>
+              <li>
+                <strong>CPF OA/SA/MA/RA &amp; SRS:</strong> Tracked separately from liquid
+                cashflow and emergency runway, while contributing to Total Net Worth.
               </li>
               <li>
                 <strong>Credit Cards (CreditCard):</strong> Enter your current unpaid card
-                balance as a positive amount — Meridian subtracts it from Net Worth automatically.
+                balance as a positive amount — Meridian subtracts it automatically.
               </li>
               <li>
-                <strong>Travel &amp; Sinking Funds:</strong> Create a dedicated{' '}
-                <em>Savings</em> account (e.g., &ldquo;Trip Pot&rdquo;) or log overseas spending
-                under the <em>Holiday Trips</em> category.
-              </li>
-              <li>
-                <strong>Monthly Salary:</strong> Log Salary via <strong>+ Quick Add → Income</strong>{' '}
-                or schedule it under the <strong>Recurring</strong> tab so cashflow stays separate
-                from bank balances.
+                <strong>Household Owners:</strong> Tag accounts as <em>Self</em>,{' '}
+                <em>Partner</em>, or <em>Joint</em> to filter Overview &amp; Activity views.
               </li>
             </ul>
           </div>
@@ -197,15 +263,21 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
         <div className="accounts-list" aria-label="Linked accounts list">
           {data.accounts.length === 0 ? (
             <div className="empty-state-box">
-              <span>No cash, savings, or liability accounts yet.</span>
+              <span>No cash, savings, CPF/SRS, or liability accounts yet.</span>
             </div>
           ) : (
             data.accounts.map((acc) => {
               const displayName = unsanitizeDisplay(acc.name);
               const displayInst = unsanitizeDisplay(acc.institution);
               const displayNote = unsanitizeDisplay(acc.note ?? '');
+              const displayOwner = acc.owner ? unsanitizeDisplay(acc.owner) : '';
               const isDebt = acc.kind === 'Debt' || acc.kind === 'CreditCard';
               const isBeingEdited = editingId === acc.id;
+              const resolvedSgd = resolveAccountBalanceSgd(acc, fx.rates);
+              const isForeign =
+                Boolean(acc.currency) &&
+                acc.currency !== 'SGD' &&
+                typeof acc.nativeBalance === 'number';
               return (
                 <div
                   key={acc.id}
@@ -215,11 +287,17 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                     <div className="account-item-title-row">
                       <span className="account-item-name">{displayName}</span>
                       <span className={getKindBadgeClass(acc.kind)}>
-                        {acc.kind}
+                        {formatAccountKindLabel(acc.kind)}
                       </span>
+                      {displayOwner ? (
+                        <span className="pill pill-neutral">{displayOwner}</span>
+                      ) : null}
                     </div>
                     <span className="account-item-sub">
                       {displayInst}
+                      {isForeign && acc.currency
+                        ? ` · ${formatCurrency(acc.nativeBalance ?? 0, acc.currency)} ${acc.currency} @ ${fx.rates[acc.currency].toFixed(3)}`
+                        : ''}
                       {displayNote ? ` · ${displayNote}` : ''}
                     </span>
                   </div>
@@ -231,8 +309,8 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                       }`}
                     >
                       {isDebt
-                        ? formatCurrency(-Math.abs(acc.balanceSgd))
-                        : formatCurrency(acc.balanceSgd)}
+                        ? formatCurrency(-Math.abs(resolvedSgd))
+                        : formatCurrency(resolvedSgd)}
                     </span>
 
                     <div className="account-item-actions">
@@ -291,7 +369,7 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                 className="field-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., DBS Multiplier"
+                placeholder="e.g., DBS Multiplier / CPF OA"
                 aria-label="Account name"
               />
             </div>
@@ -304,21 +382,51 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                 id="select-acc-kind"
                 className="field-select"
                 value={kind}
-                onChange={(e) => setKind(e.target.value as AccountKind)}
+                onChange={(e) => {
+                  const nextKind = e.target.value as AccountKind;
+                  setKind(nextKind);
+                  if (!isLiquidCashAccountKind(nextKind)) {
+                    setCurrency('SGD');
+                  }
+                }}
                 aria-label="Account kind"
               >
-                <option value="Cash">Cash</option>
-                <option value="Savings">Savings</option>
-                <option value="CreditCard">CreditCard</option>
-                <option value="Debt">Debt</option>
+                {ACCOUNT_KIND_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {formatAccountKindLabel(opt)}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
           <div className="form-row-2">
+            {supportsFx ? (
+              <div className="field-group">
+                <label htmlFor="select-acc-currency" className="field-label">
+                  Currency
+                </label>
+                <select
+                  id="select-acc-currency"
+                  className="field-select"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                  aria-label="Account currency"
+                >
+                  {CURRENCY_OPTIONS.map((ccy) => (
+                    <option key={ccy} value={ccy}>
+                      {ccy}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
             <div className="field-group">
               <label htmlFor="input-acc-balance" className="field-label">
-                {isLiability ? 'Amount Owed (SGD)' : 'Balance (SGD)'}
+                {isLiability
+                  ? 'Amount Owed (SGD)'
+                  : `Balance (${activeCurrency})`}
               </label>
               <input
                 id="input-acc-balance"
@@ -330,10 +438,17 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                 value={balanceInput}
                 onChange={(e) => setBalanceInput(e.target.value)}
                 placeholder={isLiability ? '680.00' : '8450.00'}
-                aria-label="Account balance in SGD"
+                aria-label={`Account balance in ${activeCurrency}`}
               />
+              {previewSgd !== null ? (
+                <span id="acc-fx-preview" className="field-hint tabular-num">
+                  ≈ {formatCurrency(previewSgd)} SGD (1 {activeCurrency} = {fxRate.toFixed(4)} SGD · {fx.sources[activeCurrency]})
+                </span>
+              ) : null}
             </div>
+          </div>
 
+          <div className="form-row-2">
             <div className="field-group">
               <label htmlFor="input-acc-institution" className="field-label">
                 Institution
@@ -344,9 +459,30 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
                 className="field-input"
                 value={institution}
                 onChange={(e) => setInstitution(e.target.value)}
-                placeholder="e.g., DBS Bank, OCBC"
+                placeholder="e.g., DBS Bank, Wise, CPF Board"
                 aria-label="Financial institution"
               />
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="input-acc-owner" className="field-label">
+                Owner / Member (Optional)
+              </label>
+              <input
+                id="input-acc-owner"
+                type="text"
+                className="field-input"
+                list="datalist-acc-owners"
+                value={owner}
+                onChange={(e) => setOwner(e.target.value)}
+                placeholder="e.g., Self, Partner, Joint"
+                aria-label="Account owner"
+              />
+              <datalist id="datalist-acc-owners">
+                {existingOwners.map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
             </div>
           </div>
 
@@ -360,7 +496,7 @@ function AccountsModalBody({ onClose }: { onClose: () => void }) {
               className="field-input"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g., High-yield emergency reserve"
+              placeholder="e.g., High-yield reserve or USD travel wallet"
               aria-label="Account note"
             />
           </div>

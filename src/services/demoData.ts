@@ -47,6 +47,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Salary',
         amountSgd: 6500,
         note: 'Monthly salary (net of CPF)',
+        owner: 'Self',
       },
       {
         id: 'txn-dec-02',
@@ -56,6 +57,7 @@ export function createStarterSingaporeData(): AppDataState {
         amountSgd: 1800,
         note: 'Tiong Bahru HDB room rental',
         recurringId: 'rec-hdb',
+        owner: 'Joint',
       },
       {
         id: 'txn-dec-03',
@@ -65,6 +67,7 @@ export function createStarterSingaporeData(): AppDataState {
         amountSgd: 1000,
         note: 'Monthly VOO DCA transfer',
         recurringId: 'rec-voo',
+        owner: 'Self',
       },
       {
         id: 'txn-dec-04',
@@ -73,6 +76,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Emergency Fund',
         amountSgd: 500,
         note: 'OCBC 360 monthly savings lock',
+        owner: 'Joint',
       },
       {
         id: 'txn-dec-05',
@@ -81,6 +85,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Groceries',
         amountSgd: 128.4,
         note: 'NTUC FairPrice Finest weekly groceries',
+        owner: 'Partner',
       },
       {
         id: 'txn-dec-06',
@@ -89,6 +94,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'MRT & Transport',
         amountSgd: 46.5,
         note: 'SimplyGo MRT & feeder bus fares',
+        owner: 'Self',
       },
       {
         id: 'txn-dec-07',
@@ -97,6 +103,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Motorcycle Servicing & Repair',
         amountSgd: 145,
         note: 'EO, oil filter & chain tension service',
+        owner: 'Self',
       },
       {
         id: 'txn-dec-08',
@@ -105,6 +112,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Hawker & Dining',
         amountSgd: 64.8,
         note: 'Maxwell & Old Airport Rd hawker meals',
+        owner: 'Joint',
       },
       {
         id: 'txn-dec-09',
@@ -113,6 +121,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Holiday Trips',
         amountSgd: 295,
         note: 'Scoot Japan flight deposit',
+        owner: 'Joint',
       },
       {
         id: 'txn-dec-10',
@@ -122,6 +131,7 @@ export function createStarterSingaporeData(): AppDataState {
         amountSgd: 48,
         note: 'Team hotpot dinner (split food share)',
         splitGroupId: 'split-dec-hotpot',
+        owner: 'Self',
       },
       {
         id: 'txn-dec-11',
@@ -131,6 +141,7 @@ export function createStarterSingaporeData(): AppDataState {
         amountSgd: 48,
         note: 'Team hotpot dinner (split gift exchange)',
         splitGroupId: 'split-dec-hotpot',
+        owner: 'Partner',
       },
       {
         id: 'txn-dec-12',
@@ -139,6 +150,7 @@ export function createStarterSingaporeData(): AppDataState {
         category: 'Utilities & Telco',
         amountSgd: 112.6,
         note: 'SP Group utilities bill',
+        owner: 'Joint',
       },
       // November 2026 (previous month)
       {
@@ -508,6 +520,9 @@ export function createStarterSingaporeData(): AppDataState {
         institution: 'DBS Bank',
         updatedAt: '2026-12-11',
         note: 'Salary crediting & daily expenses',
+        currency: 'SGD',
+        nativeBalance: 8450,
+        owner: 'Self',
       },
       {
         id: 'acc-ocbc',
@@ -517,6 +532,21 @@ export function createStarterSingaporeData(): AppDataState {
         institution: 'OCBC Bank',
         updatedAt: '2026-12-11',
         note: 'High-yield emergency reserve',
+        currency: 'SGD',
+        nativeBalance: 24500,
+        owner: 'Joint',
+      },
+      {
+        id: 'acc-wise-usd',
+        name: 'Wise USD Multi-Currency',
+        kind: 'Cash',
+        balanceSgd: 1340,
+        institution: 'Wise Singapore',
+        updatedAt: '2026-12-11',
+        note: 'USD travel & US ETF settlement float',
+        currency: 'USD',
+        nativeBalance: 1000,
+        owner: 'Joint',
       },
       {
         id: 'acc-citi',
@@ -526,6 +556,49 @@ export function createStarterSingaporeData(): AppDataState {
         institution: 'Citibank Singapore',
         updatedAt: '2026-12-11',
         note: 'Current unbilled dining & petrol cycle',
+        currency: 'SGD',
+        nativeBalance: 680,
+        owner: 'Self',
+      },
+      {
+        id: 'acc-cpf-oa',
+        name: 'CPF Ordinary Account',
+        kind: 'CPF_OA',
+        balanceSgd: 42000,
+        institution: 'CPF Board',
+        updatedAt: '2026-12-11',
+        note: 'Housing & CPF-IS reserve (non-liquid)',
+        owner: 'Self',
+      },
+      {
+        id: 'acc-cpf-sa',
+        name: 'CPF Special Account',
+        kind: 'CPF_SA',
+        balanceSgd: 18500,
+        institution: 'CPF Board',
+        updatedAt: '2026-12-11',
+        note: 'Long-term retirement compounding',
+        owner: 'Self',
+      },
+      {
+        id: 'acc-cpf-ma',
+        name: 'CPF MediSave Account',
+        kind: 'CPF_MA',
+        balanceSgd: 14200,
+        institution: 'CPF Board',
+        updatedAt: '2026-12-11',
+        note: 'Healthcare & MediShield Life',
+        owner: 'Self',
+      },
+      {
+        id: 'acc-srs',
+        name: 'DBS SRS Account',
+        kind: 'SRS',
+        balanceSgd: 12000,
+        institution: 'DBS Bank',
+        updatedAt: '2026-12-11',
+        note: 'Supplementary Retirement Scheme (tax relief)',
+        owner: 'Self',
       },
     ],
     merchantRules: createDefaultSingaporeMerchantRules(),

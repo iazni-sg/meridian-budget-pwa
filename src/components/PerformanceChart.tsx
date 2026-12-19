@@ -1,10 +1,13 @@
 import { useMemo, useState, type PointerEvent } from 'react';
-import { CloudUpload, RefreshCw } from 'lucide-react';
+import { CloudUpload, Plus, RefreshCw, X } from 'lucide-react';
 import {
   computeBenchmarkPerformance,
   computePortfolioPerformance,
 } from '../services/portfolioPerformance';
-import { BENCHMARK_SPECS } from '../services/priceHistory';
+import {
+  BENCHMARK_SPECS,
+  buildCustomBenchmarkSpecs,
+} from '../services/priceHistory';
 import type {
   BenchmarkId,
   DisplayCurrency,
@@ -45,6 +48,9 @@ export interface PerformanceChartProps {
   ) => Promise<number>;
   isLiveConnected?: boolean;
   theme?: 'dark' | 'light';
+  customBenchmarks?: readonly string[];
+  onAddCustomBenchmark?: (rawTicker: string) => { ok: boolean; error?: string };
+  onRemoveCustomBenchmark?: (ticker: string) => void;
 }
 
 const SVG_W = 360;
@@ -64,6 +70,9 @@ export function PerformanceChart({
   onBackfillApi,
   isLiveConnected = false,
   theme = 'dark',
+  customBenchmarks,
+  onAddCustomBenchmark,
+  onRemoveCustomBenchmark,
 }: PerformanceChartProps) {
   const [range, setRange] = useState<PerformanceRange>('1M');
   const [metric, setMetric] = useState<PerformanceMetric>('value');
@@ -75,6 +84,9 @@ export function PerformanceChart({
   const [apiProvider, setApiProvider] = useState<'twelvedata' | 'eodhd'>('twelvedata');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const [customFormOpen, setCustomFormOpen] = useState(false);
+  const [customInput, setCustomInput] = useState('');
+  const [customError, setCustomError] = useState<string | null>(null);
 
   const perf = useMemo(
     () =>
@@ -89,18 +101,32 @@ export function PerformanceChart({
     [txns, holdings, priceHistory, range, currency, tickerFilter],
   );
 
+  const builtInIds = useMemo(
+    () => new Set<string>(BENCHMARK_SPECS.map((b) => b.id)),
+    [],
+  );
+
+  const allBenchmarkSpecs = useMemo(
+    () => [
+      ...BENCHMARK_SPECS,
+      ...buildCustomBenchmarkSpecs(customBenchmarks ?? [], holdings),
+    ],
+    [customBenchmarks, holdings],
+  );
+
   const benchmarkSeries = useMemo(() => {
     const dates = perf.points.map((p) => p.date);
-    return BENCHMARK_SPECS.map((spec) =>
+    return allBenchmarkSpecs.map((spec) =>
       computeBenchmarkPerformance({
         benchmarkId: spec.id,
         dates,
         priceHistory,
         currency,
         holdings,
+        spec,
       }),
     );
-  }, [perf.points, priceHistory, currency, holdings]);
+  }, [allBenchmarkSpecs, perf.points, priceHistory, currency, holdings]);
 
   const points = perf.points;
   const clampedScrub =
@@ -487,36 +513,109 @@ export function PerformanceChart({
       <div className="perf-bench-pills" role="group" aria-label="Benchmark comparison">
         {benchmarkSeries.map((b) => {
           const isActive = activeBenchmarks.includes(b.id) && b.eligible;
+          const isCustom = !builtInIds.has(b.id);
           const activePct =
             b.eligible && b.points[activeIdx] !== undefined
               ? b.points[activeIdx].pctChange
               : b.latestPct;
           return (
-            <button
-              key={b.id}
-              type="button"
-              id={`btn-${idPrefix}-bench-${b.shortLabel}`}
-              className={`perf-bench-pill ${isActive ? 'is-active' : ''}`}
-              disabled={!b.eligible}
-              title={b.unavailableReason ?? b.label}
-              onClick={() => handleToggleBenchmark(b.id, b.eligible)}
-            >
-              <span
-                className="perf-bench-dot"
-                style={{ backgroundColor: b.color }}
-                aria-hidden="true"
-              />
-              <span>
-                {b.shortLabel}
-                {!b.eligible && b.id === 'LON:VALU' ? ' (18 Aug 26+)' : ''}
-                {isActive && metric === 'twr'
-                  ? ` ${activePct >= 0 ? '+' : ''}${activePct.toFixed(1)}%`
-                  : ''}
-              </span>
-            </button>
+            <span key={b.id} className="perf-bench-pill-wrap">
+              <button
+                type="button"
+                id={`btn-${idPrefix}-bench-${b.shortLabel}`}
+                className={`perf-bench-pill ${isActive ? 'is-active' : ''}`}
+                disabled={!b.eligible}
+                title={b.unavailableReason ?? b.label}
+                onClick={() => handleToggleBenchmark(b.id, b.eligible)}
+              >
+                <span
+                  className="perf-bench-dot"
+                  style={{ backgroundColor: b.color }}
+                  aria-hidden="true"
+                />
+                <span>
+                  {b.shortLabel}
+                  {!b.eligible && b.id === 'LON:VALU' ? ' (18 Aug 26+)' : ''}
+                  {isActive && metric === 'twr'
+                    ? ` ${activePct >= 0 ? '+' : ''}${activePct.toFixed(1)}%`
+                    : ''}
+                </span>
+              </button>
+              {isCustom && onRemoveCustomBenchmark ? (
+                <button
+                  type="button"
+                  id={`btn-${idPrefix}-remove-bench-${b.shortLabel}`}
+                  className="perf-bench-remove"
+                  aria-label={`Remove custom benchmark ${b.id}`}
+                  onClick={() => {
+                    setActiveBenchmarks((prev) => prev.filter((x) => x !== b.id));
+                    onRemoveCustomBenchmark(b.id);
+                  }}
+                >
+                  <X size={11} aria-hidden="true" />
+                </button>
+              ) : null}
+            </span>
           );
         })}
+
+        {idPrefix === 'portfolio' && onAddCustomBenchmark ? (
+          <button
+            type="button"
+            id="btn-toggle-custom-benchmark"
+            className="perf-bench-pill"
+            aria-expanded={customFormOpen}
+            onClick={() => {
+              setCustomFormOpen((prev) => !prev);
+              setCustomError(null);
+            }}
+          >
+            <Plus size={12} aria-hidden="true" />
+            <span>Custom</span>
+          </button>
+        ) : null}
       </div>
+
+      {idPrefix === 'portfolio' && customFormOpen && onAddCustomBenchmark ? (
+        <div className="perf-custom-bench-form">
+          <div className="perf-custom-bench-row">
+            <input
+              id="input-custom-benchmark"
+              type="text"
+              className="field-input"
+              placeholder="EXCHANGE:TICKER (e.g., SGX:ES3)"
+              aria-label="Custom benchmark ticker"
+              value={customInput}
+              onChange={(e) => {
+                setCustomInput(e.target.value.toUpperCase());
+                setCustomError(null);
+              }}
+            />
+            <button
+              id="btn-add-custom-benchmark"
+              type="button"
+              className="btn btn-primary btn-compact"
+              onClick={() => {
+                const res = onAddCustomBenchmark(customInput);
+                if (!res.ok) {
+                  setCustomError(res.error ?? 'Invalid ticker.');
+                } else {
+                  setCustomInput('');
+                  setCustomError(null);
+                  setCustomFormOpen(false);
+                }
+              }}
+            >
+              Add
+            </button>
+          </div>
+          {customError ? (
+            <span className="field-hint text-neg" role="alert">
+              {customError}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="perf-footnote">
         Return % shows Time-Weighted Return (TWR) in {currency}; tap any benchmark to compare rebased to 0%. VALU appears on ranges starting 18 Aug 2026 or later.

@@ -87,4 +87,21 @@ describe('benchmark performance', () => {
     });
     expect(r.eligible).toBe(false);
   });
+
+  it('includes CURRENCY:EURSGD and custom benchmarks in rows and computes custom benchmark performance', () => {
+    const rows = buildPriceHistoryRows(['NYSE:VOO'], undefined, '2026-12-12', ['SGX:ES3']);
+    const tickers = rows.map((r) => String(r[0]));
+    expect(tickers).toContain('CURRENCY:EURSGD');
+    expect(tickers).toContain('SGX:ES3');
+
+    const custom = computeBenchmarkPerformance({
+      benchmarkId: 'SGX:ES3',
+      dates: ['2026-09-01', '2026-12-01'],
+      priceHistory: history,
+      currency: 'SGD',
+    });
+    expect(custom.eligible).toBe(true);
+    expect(custom.shortLabel).toBe('ES3');
+    expect(custom.points).toHaveLength(2);
+  });
 });

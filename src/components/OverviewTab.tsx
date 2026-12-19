@@ -37,6 +37,7 @@ import CategoryModal from './CategoryModal';
 import { GoalsDebtPanel } from './GoalsDebtPanel';
 import NetWorthCard from './NetWorthCard';
 import QuickAddModal, { type SplitPrefillData } from './QuickAddModal';
+import { SingaporeWealthCard } from './SingaporeWealthCard';
 import { SpendingPaceCard } from './SpendingPaceCard';
 import SplitTransactionModal from './SplitTransactionModal';
 import '../styles/budget.css';
@@ -500,7 +501,10 @@ export function OverviewTab({
       </div>
 
       {overviewSubView === 'goals' ? (
-        <GoalsDebtPanel />
+        <>
+          <GoalsDebtPanel />
+          <SingaporeWealthCard accounts={data.accounts} />
+        </>
       ) : (
       orderedCards.map((cardId) => {
         if (cardId === 'overview-sankey') {

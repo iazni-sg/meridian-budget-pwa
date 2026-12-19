@@ -10,11 +10,19 @@ import type {
   MonthlySummary,
   NetWorthSummary,
   PortfolioSummary,
+  PriceHistoryMap,
   RecurringFrequency,
   RecurringItem,
   Transaction,
   BucketSummary,
 } from '../types/finance';
+import {
+  FX_FALLBACK_TO_SGD,
+  isLiquidCashAccountKind,
+  isRetirementAccountKind,
+  resolveAccountBalanceSgd,
+  resolveLiveFxRates,
+} from '../services/singaporeWealth';
 
 const MONTH_NAMES = [
   'January',
@@ -49,14 +57,7 @@ const ACTION_ORDER: Record<InvestmentAction, number> = {
   DIVIDEND: 2,
 };
 
-export const DEFAULT_FX_TO_SGD: Record<CurrencyCode, number> = {
-  SGD: 1,
-  USD: 1.34,
-  GBP: 1.7,
-  HKD: 0.172,
-  EUR: 1.45,
-  CNH: 0.185,
-};
+export const DEFAULT_FX_TO_SGD: Record<CurrencyCode, number> = FX_FALLBACK_TO_SGD;
 const CURRENCY_PREFIX: Record<CurrencyCode, string> = {
   SGD: 'S$',
   USD: '$',
@@ -512,27 +513,36 @@ export function computeHoldingsFromLedger(
 export function computeNetWorth(
   accounts: AccountItem[],
   portfolioValueSgd: number,
+  priceHistory?: PriceHistoryMap,
+  holdings?: ReadonlyArray<Holding>,
 ): NetWorthSummary {
+  const fx = resolveLiveFxRates(priceHistory, holdings);
   let cashAndSavingsSgd = 0;
   let liabilitiesSgd = 0;
+  let retirementSgd = 0;
 
   for (const acct of accounts) {
-    const balance = Number.isFinite(acct.balanceSgd) ? acct.balanceSgd : 0;
-    if (acct.kind === 'Cash' || acct.kind === 'Savings') {
+    const balance = resolveAccountBalanceSgd(acct, fx.rates);
+    if (isLiquidCashAccountKind(acct.kind)) {
       cashAndSavingsSgd += balance;
+    } else if (isRetirementAccountKind(acct.kind)) {
+      retirementSgd += Math.max(0, balance);
     } else if (acct.kind === 'Debt' || acct.kind === 'CreditCard') {
       liabilitiesSgd += Math.abs(balance);
     }
   }
 
   const investmentsSgd = Number.isFinite(portfolioValueSgd) ? portfolioValueSgd : 0;
-  const netWorthSgd = cashAndSavingsSgd + investmentsSgd - liabilitiesSgd;
+  const liquidNetWorthSgd = cashAndSavingsSgd + investmentsSgd - liabilitiesSgd;
+  const netWorthSgd = liquidNetWorthSgd + retirementSgd;
 
   return {
-    cashAndSavingsSgd,
-    investmentsSgd,
-    liabilitiesSgd,
-    netWorthSgd,
+    cashAndSavingsSgd: Number(cashAndSavingsSgd.toFixed(2)),
+    investmentsSgd: Number(investmentsSgd.toFixed(2)),
+    liabilitiesSgd: Number(liabilitiesSgd.toFixed(2)),
+    retirementSgd: Number(retirementSgd.toFixed(2)),
+    liquidNetWorthSgd: Number(liquidNetWorthSgd.toFixed(2)),
+    netWorthSgd: Number(netWorthSgd.toFixed(2)),
   };
 }
 

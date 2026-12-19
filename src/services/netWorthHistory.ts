@@ -15,6 +15,7 @@ export interface NetWorthDeltas {
 export interface NetWorthAllocationSegments {
   cashPct: number;
   investmentsPct: number;
+  retirementPct: number;
   liabilitiesPct: number;
   totalPoolSgd: number;
 }
@@ -33,13 +34,15 @@ export function computeNetWorthSegments(
 ): NetWorthAllocationSegments {
   const cash = Math.max(0, summary.cashAndSavingsSgd);
   const inv = Math.max(0, summary.investmentsSgd);
+  const retirement = Math.max(0, summary.retirementSgd ?? 0);
   const debt = Math.max(0, summary.liabilitiesSgd);
-  const totalPoolSgd = cash + inv + debt;
+  const totalPoolSgd = cash + inv + retirement + debt;
 
   if (totalPoolSgd <= 0) {
     return {
       cashPct: 0,
       investmentsPct: 0,
+      retirementPct: 0,
       liabilitiesPct: 0,
       totalPoolSgd: 0,
     };
@@ -48,6 +51,7 @@ export function computeNetWorthSegments(
   return {
     cashPct: (cash / totalPoolSgd) * 100,
     investmentsPct: (inv / totalPoolSgd) * 100,
+    retirementPct: (retirement / totalPoolSgd) * 100,
     liabilitiesPct: (debt / totalPoolSgd) * 100,
     totalPoolSgd,
   };
@@ -173,40 +177,40 @@ export function createDemoNetWorthLog(): NetWorthSnapshotEntry[] {
   return [
     {
       date: '2025-12-31',
-      netWorthSgd: 52120,
-      cashAndSavingsSgd: 31800,
+      netWorthSgd: 129500,
+      cashAndSavingsSgd: 32900,
       investmentsSgd: 21400,
       liabilitiesSgd: 1080,
       source: 'backfill',
     },
     {
       date: '2026-06-30',
-      netWorthSgd: 59480,
-      cashAndSavingsSgd: 35600,
+      netWorthSgd: 141200,
+      cashAndSavingsSgd: 36800,
       investmentsSgd: 24720,
       liabilitiesSgd: 840,
       source: 'backfill',
     },
     {
       date: '2026-09-30',
-      netWorthSgd: 64150,
-      cashAndSavingsSgd: 37900,
+      netWorthSgd: 149800,
+      cashAndSavingsSgd: 39200,
       investmentsSgd: 26980,
       liabilitiesSgd: 730,
       source: 'backfill',
     },
     {
       date: '2026-10-31',
-      netWorthSgd: 66210,
-      cashAndSavingsSgd: 39100,
+      netWorthSgd: 152900,
+      cashAndSavingsSgd: 40400,
       investmentsSgd: 27840,
       liabilitiesSgd: 730,
       source: 'backfill',
     },
     {
       date: '2026-11-30',
-      netWorthSgd: 67890,
-      cashAndSavingsSgd: 40350,
+      netWorthSgd: 154100,
+      cashAndSavingsSgd: 41690,
       investmentsSgd: 28240,
       liabilitiesSgd: 700,
       source: 'backfill',

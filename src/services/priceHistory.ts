@@ -56,7 +56,88 @@ export const BENCHMARK_SPECS: readonly BenchmarkSpec[] = [
   },
 ];
 
-export const FX_SERIES_TICKERS = ['CURRENCY:USDSGD', 'CURRENCY:GBPSGD'] as const;
+export const FX_SERIES_TICKERS = [
+  'CURRENCY:USDSGD',
+  'CURRENCY:GBPSGD',
+  'CURRENCY:EURSGD',
+] as const;
+
+export const CUSTOM_BENCHMARK_COLORS = [
+  '#2DD4BF',
+  '#FBBF24',
+  '#C084FC',
+  '#FB923C',
+  '#34D399',
+  '#F472B6',
+] as const;
+
+export function parseCustomBenchmarksSetting(raw?: string): string[] {
+  if (!raw || !raw.trim()) return [];
+  const builtInSet = new Set<string>(BENCHMARK_SPECS.map((b) => b.id.toUpperCase()));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,\n]+/)) {
+    const check = validateExchangeTicker(part.trim());
+    if (!check.valid) continue;
+    const norm = check.normalized;
+    if (builtInSet.has(norm) || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(norm);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+export function buildCustomBenchmarkSpecs(
+  customTickers: readonly string[],
+  holdings?: readonly Holding[],
+): BenchmarkSpec[] {
+  return customTickers.map((raw, idx) => {
+    const id = raw.trim().toUpperCase();
+    const parts = id.split(':');
+    const shortLabel = parts[1] || id;
+    const matched = holdings?.find((h) => h.exchangeTicker.toUpperCase() === id);
+    return {
+      id,
+      label: matched?.name ? `${matched.name} (${shortLabel})` : id,
+      shortLabel,
+      proxyName: matched?.name ?? 'Custom benchmark',
+      currency: inferSeriesCurrency(id, holdings),
+      color: CUSTOM_BENCHMARK_COLORS[idx % CUSTOM_BENCHMARK_COLORS.length],
+    };
+  });
+}
+
+export function synthesizeDemoPriceSeries(
+  exchangeTicker: string,
+  holdings?: readonly Holding[],
+  anchorDate = '2026-12-11',
+): PriceHistorySeries {
+  const upper = exchangeTicker.trim().toUpperCase();
+  const matched = holdings?.find((h) => h.exchangeTicker.toUpperCase() === upper);
+  const currency = inferSeriesCurrency(upper, holdings);
+  const endPrice = matched && matched.livePriceNative > 0 ? matched.livePriceNative : 100;
+  const startPrice =
+    matched && matched.avgCostNative > 0
+      ? Math.max(0.01, matched.avgCostNative * 0.85)
+      : 72;
+  const seed = upper.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const pts = buildDeterministicPath({
+    startDate: '2021-12-15',
+    endDate: anchorDate,
+    startPrice,
+    endPrice,
+    amplitudePct: 0.045,
+    phaseShift: (seed % 9) * 0.5,
+  });
+  return {
+    exchangeTicker: upper,
+    currency,
+    points: pts,
+    manualPoints: [pts[pts.length - 1]],
+    lastUpdated: anchorDate,
+  };
+}
 
 export function inferSeriesCurrency(
   exchangeTicker: string,
@@ -165,6 +246,7 @@ export function buildCompactGoogleFinanceFormula(
 
 export function collectTrackablePriceTickers(
   holdingsTickers: readonly string[],
+  customBenchmarks?: readonly string[],
 ): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -176,6 +258,7 @@ export function collectTrackablePriceTickers(
   };
   for (const t of holdingsTickers) addTicker(t);
   for (const b of BENCHMARK_SPECS) addTicker(b.id);
+  for (const c of customBenchmarks ?? []) addTicker(c);
   for (const fx of FX_SERIES_TICKERS) addTicker(fx);
   return out;
 }
@@ -184,8 +267,9 @@ export function buildPriceHistoryRows(
   holdingsTickers: readonly string[],
   existing?: PriceHistoryMap,
   todayIso = new Date().toISOString().slice(0, 10),
+  customBenchmarks?: readonly string[],
 ): (string | number)[][] {
-  const allTickers = collectTrackablePriceTickers(holdingsTickers);
+  const allTickers = collectTrackablePriceTickers(holdingsTickers, customBenchmarks);
   return allTickers.map((ticker) => {
     const prev = existing?.[ticker];
     const currency = prev?.currency ?? inferSeriesCurrency(ticker);
@@ -236,6 +320,7 @@ export function upsertDailyPriceSnapshots(
 
   let usdFx: number | undefined;
   let gbpFx: number | undefined;
+  let eurFx: number | undefined;
 
   for (const h of holdings) {
     if (h.livePriceNative > 0) {
@@ -245,6 +330,8 @@ export function upsertDailyPriceSnapshots(
       usdFx = h.fxToSgd;
     } else if (h.currency === 'GBP' && h.fxToSgd > 0) {
       gbpFx = h.fxToSgd;
+    } else if (h.currency === 'EUR' && h.fxToSgd > 0) {
+      eurFx = h.fxToSgd;
     }
   }
 
@@ -253,6 +340,9 @@ export function upsertDailyPriceSnapshots(
   }
   if (gbpFx !== undefined) {
     upsertSingle('CURRENCY:GBPSGD', 'SGD', gbpFx);
+  }
+  if (eurFx !== undefined) {
+    upsertSingle('CURRENCY:EURSGD', 'SGD', eurFx);
   }
 
   return next;
@@ -409,6 +499,14 @@ export function createDemoPriceHistory(
       startDate: '2021-12-15',
       amp: 0.02,
       phase: 2.7,
+    },
+    'CURRENCY:EURSGD': {
+      currency: 'SGD',
+      endPrice: DEFAULT_FX_TO_SGD.EUR,
+      startPrice: 1.49,
+      startDate: '2021-12-15',
+      amp: 0.018,
+      phase: 1.9,
     },
   };
 
