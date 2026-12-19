@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { validateISODate, validatePositiveNumber } from '../security/validation';
 import { RecurringCalendarCard } from './RecurringCalendarCard';
-import { getOrderedVisibleCards } from '../services/layoutConfig';
 import {
   detectRecurringSuggestions,
   txnsToCandidates,
@@ -112,7 +111,6 @@ export function RecurringTab() {
     data,
     netWorth,
     monthlyRecurringTotalSgd,
-    userLayoutConfig,
     addRecurring,
     updateRecurring,
     deleteRecurring,
@@ -120,7 +118,12 @@ export function RecurringTab() {
     pushToast,
   } = useFinance();
 
-  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'budgets');
+  const orderedCards = [
+    'recurring-summary',
+    'recurring-calendar',
+    'recurring-search',
+    'recurring-list',
+  ] as const;
 
   const todayIso = getTodayIso();
 

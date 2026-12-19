@@ -3,9 +3,9 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F0_F4_COMPLETE
-LAST_COMPLETED_STAGE: Track F4 — Singapore Wealth & Household Insights (CPF/SRS, Multi-Currency FX, Benchmarks, Dividends, Owner Filter, Offline Conflict Banner)
-NEXT_STAGE: Track F5 (Smart Local Automation & Power UX)
+CURRENT_STAGE: TRACK_U1_COMPLETE
+LAST_COMPLETED_STAGE: Track U1 — Spendee + Yahoo Finance UI Revamp & Import UX (d309019, a01d5dd, dc169aa)
+NEXT_STAGE: Track F5 (Smart Local Automation & Power UX) — parallel pure engines PR offloaded to feat/f5-f6-pure-engines
 RESUME_FROM: docs/ROADMAP.md (Track F5)
 READONLY_USER_SHEET_ENFORCED: true
 ```
@@ -342,6 +342,21 @@ READONLY_USER_SHEET_ENFORCED: true
   - `tsc -b` `0` errors · `oxlint` `0/0` (`99` files, `116` rules) · `vitest` `24` files, `203/203` passed · `vite build` PASS (`15` precache entries, `2974.93 KiB`) · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV).
   - Playwright `e2e/run_qa.py`: `20/20` passed (`0` console errors, `0` page errors, `0` horizontal overflow); port `4173` released cleanly.
 - **Next Action:** Begin **Track F5 — Smart Local Automation & Power UX** from `docs/ROADMAP.md`.
+
+---
+
+## Track U1 — Spendee + Yahoo Finance UI Revamp & Import UX (`d309019`, `a01d5dd`, `dc169aa`)
+- **Timestamp:** `2026-12-19T08:31:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **M1 (`d309019`):** OLED dark tokens (`#000000` / `#161618`) + Light parity (`#f4f5f7` / `#ffffff`), offline Lucide category icon/color registry (`visualRegistry.ts`, `Settings.category_styles` — 0 new Sheet columns) + SG bank/brand monograms, compact Bank/IBKR Import modals (collapsible banners, scrollable filter chips + bulk buttons, 2-line tap-to-expand review rows, sticky non-overflowing footer).
+  - **M2 (`a01d5dd`):** 5-tab Spendee shell (`home | accounts | overview | budgets | vault`) with legacy v1/v2 `layoutConfig` migration, floating frosted pill dock + emerald `+` FAB, `HomeTab.tsx` (month pills, 6-mo cashflow bars, scheduled strip, grouped feed), and `QuickAddModal.tsx` with safe zero-eval calculator (`calculatorEval.ts`).
+  - **M3 (`dc169aa`):** `AccountsInvestTab.tsx` (`Portfolio | Accounts & CPF | Trades`, `portfolioInsights.ts` drivers + Asset/Currency stacked bars, Dividend Calendar, wallet cards + `SingaporeWealthCard`), compact tap-to-open `>` `OverviewTab.tsx` cards + `DetailSheetModal.tsx` (Sankey, Safe-to-Spend/Pace, Expenses, Income), and `BudgetsGoalsTab.tsx` (`Budgets | Goals & Debt | Recurring`).
+  - **M4:** Fixed nested `RecurringTab` / `InvestmentsTab` card order so all Recurring/Bill Calendar and Trades cards render inside sub-tabs; polished floating pill dock opacity & OLED label; updated `e2e/run_qa.py` (`10/10` passed incl. mandatory `.ics` download, Bank Import footer clearance, Quick-Add `12+8→20`, Light parity, `820×1180`/`1440×900`); refreshed `docs/screenshots/`.
+- **Verification Summary:**
+  - `tsc -b` `0` errors · `oxlint` `0/0` · `vitest` `27` files, `222/222` passed · `vite build` PASS (`15` precache entries, `3011.36 KiB`) · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV) · `PII_CLEAN`.
+  - Playwright `e2e/run_qa.py`: `10/10` passed (`0` console/page errors, `0` horizontal overflow); port `4173` released cleanly.
+- **Next Action:** Review/merge parallel external PR `feat/f5-f6-pure-engines` (`anomalyDetector`, `refundLinker`, `quickAddUrl`, `aiSnapshotExport`) and wire into Track U1 UI (Track F5).
 
 
 

@@ -89,7 +89,7 @@ export function QuickUiSwitcher() {
               {(
                 [
                   { id: 'auto', label: 'Auto', hint: resolvedTheme === 'light' ? 'Light' : 'Dark', Icon: SunMoon },
-                  { id: 'dark', label: 'Dark', hint: 'Obsidian', Icon: Moon },
+                  { id: 'dark', label: 'Dark', hint: 'OLED', Icon: Moon },
                   { id: 'light', label: 'Light', hint: 'Daylight', Icon: Sun },
                 ] as const
               ).map(({ id, label, hint, Icon }) => {

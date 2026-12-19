@@ -6,7 +6,6 @@ import {
   validateNonNegativeNumber,
   validatePositiveNumber,
 } from '../security/validation';
-import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type {
   CurrencyCode,
@@ -70,7 +69,6 @@ export function InvestmentsTab() {
     activeSheet,
     resolvedTheme,
     portfolio,
-    userLayoutConfig,
     addInvestmentTxn,
     updateInvestmentTxn,
     deleteInvestmentTxn,
@@ -82,7 +80,14 @@ export function InvestmentsTab() {
     pushToast,
   } = useFinance();
 
-  const orderedCards = getOrderedVisibleCards(userLayoutConfig, 'accounts');
+  const orderedCards = [
+    'invest-hero',
+    'invest-chart',
+    'invest-dividends',
+    'invest-toolbar',
+    'invest-search',
+    'invest-list',
+  ] as const;
 
   const [subView, setSubView] = useState<'holdings' | 'ledger'>('holdings');
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
