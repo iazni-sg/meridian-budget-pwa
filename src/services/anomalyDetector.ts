@@ -50,11 +50,23 @@ function round2(n: number): number {
 }
 
 export function normalizeMerchantKey(value: string): string {
-  return value
+  const tokens = value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
-    .replace(/\s+/g, ' ');
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+  // Strip trailing per-charge reference tokens (e.g. "AMZN MKTP US*222")
+  // so the same merchant groups together across statements.
+  while (tokens.length > 1) {
+    const last = tokens[tokens.length - 1];
+    if (/^\d+$/.test(last) || (last.length <= 4 && /\d/.test(last))) {
+      tokens.pop();
+    } else {
+      break;
+    }
+  }
+  return tokens.join(' ');
 }
 
 function parseDateUtc(value: string): number | null {
@@ -75,11 +87,16 @@ function isCountedExpense(t: Transaction): boolean {
 
 function merchantKeyFor(t: Transaction): string {
   if (t.recurringId) return `recurring:${t.recurringId}`;
-  const fromNote = normalizeMerchantKey(t.note);
-  return fromNote.length > 0 ? fromNote : normalizeMerchantKey(t.category);
+  // Empty-note rows have no merchant identity; grouping them under their
+  // category would fuse unrelated purchases into one fake merchant.
+  return normalizeMerchantKey(t.note);
 }
 
-function labelFor(t: Transaction): string {
+function labelFor(t: Transaction, recurringLabels?: Map<string, string>): string {
+  if (t.recurringId) {
+    const recurringName = recurringLabels?.get(t.recurringId);
+    if (recurringName) return sanitizeForSheetCell(recurringName);
+  }
   const raw = t.note.trim().length > 0 ? t.note.trim() : t.category;
   return sanitizeForSheetCell(raw);
 }
@@ -91,7 +108,10 @@ interface Grouped {
   rows: { txn: Transaction; ms: number }[];
 }
 
-function groupExpenses(transactions: Transaction[]): Map<string, Grouped> {
+function groupExpenses(
+  transactions: Transaction[],
+  recurringLabels?: Map<string, string>,
+): Map<string, Grouped> {
   const groups = new Map<string, Grouped>();
   for (const txn of transactions) {
     if (!isCountedExpense(txn) || !Number.isFinite(txn.amountSgd)) continue;
@@ -101,7 +121,7 @@ function groupExpenses(transactions: Transaction[]): Map<string, Grouped> {
     if (key.length === 0) continue;
     let group = groups.get(key);
     if (!group) {
-      group = { key, label: labelFor(txn), category: txn.category, rows: [] };
+      group = { key, label: labelFor(txn, recurringLabels), category: sanitizeForSheetCell(txn.category), rows: [] };
       groups.set(key, group);
     }
     group.rows.push({ txn, ms });
@@ -127,7 +147,8 @@ export function detectPriceHikes(
   const minPct = options.priceHikeMinPct ?? 5;
   const minAbs = options.priceHikeMinAbsSgd ?? 1;
   const alerts: PriceHikeAlert[] = [];
-  const groups = groupExpenses(transactions);
+  const recurringLabels = new Map(recurring.map((item) => [item.id, item.name]));
+  const groups = groupExpenses(transactions, recurringLabels);
 
   for (const group of groups.values()) {
     for (let i = 1; i < group.rows.length; i += 1) {
@@ -147,41 +168,15 @@ export function detectPriceHikes(
         currentDate: curr.txn.date,
         previousTransactionId: prev.txn.id,
         transactionId: curr.txn.id,
+        recurringId: curr.txn.recurringId,
         source: 'transactions',
       });
     }
   }
 
-  for (const item of recurring) {
-    if (!item.active || item.amountSgd <= 0) continue;
-    let group = groups.get(`recurring:${item.id}`);
-    if (!group) {
-      const nameKey = normalizeMerchantKey(item.name);
-      group = nameKey.length > 0 ? groups.get(nameKey) : undefined;
-    }
-    if (!group || group.rows.length === 0) continue;
-    const last = group.rows[group.rows.length - 1];
-    if (!isHike(item.amountSgd, last.txn.amountSgd, minPct, minAbs)) continue;
-    const alreadyFlagged = alerts.some(
-      (a) => a.source === 'transactions' && a.transactionId === last.txn.id && a.merchantKey === group.key,
-    );
-    if (alreadyFlagged) continue;
-    alerts.push({
-      id: `hike:recurring:${item.id}:${last.txn.id}`,
-      merchantKey: group.key,
-      label: sanitizeForSheetCell(item.name),
-      category: item.category,
-      previousAmountSgd: round2(item.amountSgd),
-      currentAmountSgd: round2(last.txn.amountSgd),
-      increaseSgd: round2(last.txn.amountSgd - item.amountSgd),
-      increasePct: round2(((last.txn.amountSgd - item.amountSgd) / item.amountSgd) * 100),
-      previousDate: item.nextDueDate,
-      currentDate: last.txn.date,
-      transactionId: last.txn.id,
-      recurringId: item.id,
-      source: 'recurring',
-    });
-  }
+  // Schedule amounts are not charges: a hike needs two real consecutive
+  // charges (handled above). RecurringItem[] supplies display labels for
+  // recurringId groups via recurringLabels, not synthetic previous rows.
 
   alerts.sort((a, b) => a.currentDate.localeCompare(b.currentDate) || a.id.localeCompare(b.id));
   return alerts;

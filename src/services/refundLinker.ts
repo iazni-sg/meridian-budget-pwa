@@ -54,13 +54,20 @@ function tokenSet(value: string): Set<string> {
   return new Set(normalizeMerchantKey(value).split(' ').filter((t) => t.length > 1));
 }
 
-function tokenOverlap(a: Set<string>, b: Set<string>): number {
+function tokenJaccard(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
   let shared = 0;
   for (const token of a) {
     if (b.has(token)) shared += 1;
   }
-  return shared / Math.min(a.size, b.size);
+  const union = a.size + b.size - shared;
+  return union === 0 ? 0 : shared / union;
+}
+
+const REFUND_STOPWORDS = new Set(['refund', 'refunds', 'refunded', 'reimburse', 'reimbursed', 'reimbursement', 'claim', 'cashback', 'rebate']);
+
+function refundTokenSet(note: string): Set<string> {
+  return new Set([...tokenSet(note)].filter((token) => !REFUND_STOPWORDS.has(token)));
 }
 
 function isCountedExpense(t: Transaction): boolean {
@@ -81,7 +88,8 @@ export function linkRefunds(transactions: Transaction[], options: RefundLinkOpti
 
   for (const txn of transactions) {
     if (!isCountedExpense(txn) || !Number.isFinite(txn.amountSgd)) continue;
-    gross[txn.category] = round2((gross[txn.category] ?? 0) + txn.amountSgd);
+    const safeCategory = sanitizeForSheetCell(txn.category);
+    gross[safeCategory] = round2((gross[safeCategory] ?? 0) + txn.amountSgd);
     const ms = parseDateUtc(txn.date);
     if (ms !== null && txn.amountSgd > 0) {
       expenses.push({ txn, ms, tokens: tokenSet(txn.note), remaining: round2(txn.amountSgd) });
@@ -105,57 +113,61 @@ export function linkRefunds(transactions: Transaction[], options: RefundLinkOpti
       unmatchedRefundIds.push(refund.id);
       continue;
     }
-    const refundTokens = tokenSet(refund.note);
-    let best: (typeof expenses)[number] | undefined;
-    let bestScore = -1;
-    let bestExact = false;
+    const refundTokens = refundTokenSet(refund.note);
+    const refundAmount = round2(refund.amountSgd);
 
+    interface ScoredCandidate {
+      candidate: (typeof expenses)[number];
+      jaccard: number;
+      covers: boolean;
+    }
+    const ranked: ScoredCandidate[] = [];
     for (const candidate of expenses) {
       if (candidate.remaining <= 0) continue;
       const daysBetween = Math.round((refundMs - candidate.ms) / DAY_MS);
       if (daysBetween < 0 || daysBetween > windowDays) continue;
-      const exact = candidate.tokens.size > 0 && tokenOverlap(refundTokens, candidate.tokens) >= 1;
-      const overlap = tokenOverlap(refundTokens, candidate.tokens);
-      const sameCategory = candidate.txn.category === refund.category;
-      let score = overlap * 10;
-      if (exact) score += 5;
-      if (sameCategory) score += 1;
-      if (score > bestScore && overlap > 0) {
-        best = candidate;
-        bestScore = score;
-        bestExact = exact;
-      }
+      const jaccard = tokenJaccard(refundTokens, candidate.tokens);
+      if (jaccard <= 0) continue;
+      ranked.push({ candidate, jaccard, covers: candidate.remaining >= refundAmount });
     }
-
-    if (!best) {
-      unmatchedRefundIds.push(refund.id);
-      continue;
-    }
-
-    const applied = round2(Math.min(best.remaining, refund.amountSgd));
-    if (applied <= 0) {
-      unmatchedRefundIds.push(refund.id);
-      continue;
-    }
-    best.remaining = round2(best.remaining - applied);
-    const category = best.txn.category;
-    refundedByCategory[category] = round2((refundedByCategory[category] ?? 0) + applied);
-
-    matches.push({
-      id: `refund:${refund.id}->${best.txn.id}`,
-      refundTransactionId: refund.id,
-      originalTransactionId: best.txn.id,
-      merchantKey: normalizeMerchantKey(best.txn.note),
-      label: sanitizeForSheetCell(best.txn.note.trim().length > 0 ? best.txn.note : best.txn.category),
-      category,
-      originalAmountSgd: round2(best.txn.amountSgd),
-      refundAmountSgd: round2(refund.amountSgd),
-      appliedSgd: applied,
-      originalDate: best.txn.date,
-      refundDate: refund.date,
-      daysBetween: Math.round((refundMs - best.ms) / DAY_MS),
-      confidence: bestExact ? 'high' : 'medium',
+    ranked.sort((a, b) => {
+      if (a.covers !== b.covers) return a.covers ? -1 : 1;
+      if (b.jaccard !== a.jaccard) return b.jaccard - a.jaccard;
+      const amountDiff =
+        Math.abs(a.candidate.remaining - refundAmount) - Math.abs(b.candidate.remaining - refundAmount);
+      if (amountDiff !== 0) return amountDiff;
+      return b.candidate.ms - a.candidate.ms;
     });
+
+    let remainingRefund = refundAmount;
+    let appliedTotal = 0;
+    for (const { candidate, jaccard } of ranked) {
+      if (remainingRefund <= 0) break;
+      const applied = round2(Math.min(candidate.remaining, remainingRefund));
+      if (applied <= 0) continue;
+      candidate.remaining = round2(candidate.remaining - applied);
+      remainingRefund = round2(remainingRefund - applied);
+      appliedTotal = round2(appliedTotal + applied);
+      const category = sanitizeForSheetCell(candidate.txn.category);
+      refundedByCategory[category] = round2((refundedByCategory[category] ?? 0) + applied);
+
+      matches.push({
+        id: `refund:${refund.id}->${candidate.txn.id}`,
+        refundTransactionId: refund.id,
+        originalTransactionId: candidate.txn.id,
+        merchantKey: normalizeMerchantKey(candidate.txn.note),
+        label: sanitizeForSheetCell(candidate.txn.note.trim().length > 0 ? candidate.txn.note : candidate.txn.category),
+        category,
+        originalAmountSgd: round2(candidate.txn.amountSgd),
+        refundAmountSgd: refundAmount,
+        appliedSgd: applied,
+        originalDate: candidate.txn.date,
+        refundDate: refund.date,
+        daysBetween: Math.round((refundMs - candidate.ms) / DAY_MS),
+        confidence: jaccard >= 0.5 ? 'high' : 'medium',
+      });
+    }
+    if (appliedTotal <= 0) unmatchedRefundIds.push(refund.id);
   }
 
   const net: Record<string, number> = {};

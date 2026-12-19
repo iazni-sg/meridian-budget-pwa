@@ -56,6 +56,30 @@ describe('refundLinker (Track F5)', () => {
     expect(txns).toEqual(snapshot);
   });
 
+  it('prefers the expense that covers the refund over a small same-name purchase (review H1)', () => {
+    const txns: Transaction[] = [
+      txn({ id: 'small', date: '2026-12-01', amountSgd: 5, note: 'SynthMart' }),
+      txn({ id: 'big', date: '2026-12-02', amountSgd: 80, note: 'SynthMart shoes' }),
+      txn({ id: 'r1', date: '2026-12-10', amountSgd: 80, type: 'Income', category: 'Refunds & Cashback', note: 'SynthMart refund' }),
+    ];
+    const result = linkRefunds(txns);
+    expect(result.matches).toHaveLength(1);
+    expect(result.matches[0].originalTransactionId).toBe('big');
+    expect(result.matches[0].appliedSgd).toBe(80);
+    expect(result.netCategorySpendSgd['Shopping & Lifestyle']).toBe(5);
+  });
+
+  it('sanitizes formula-like category names in matches and spend records', () => {
+    const evil = '=2+5';
+    const txns: Transaction[] = [
+      txn({ id: 'o1', date: '2026-12-01', amountSgd: 30, category: evil, note: 'SynthMart' }),
+      txn({ id: 'r1', date: '2026-12-05', amountSgd: 30, type: 'Income', category: 'Refunds & Cashback', note: 'SynthMart refund' }),
+    ];
+    const result = linkRefunds(txns);
+    expect(result.matches[0].category.startsWith("'=")).toBe(true);
+    expect(Object.keys(result.grossCategorySpendSgd)[0].startsWith("'=")).toBe(true);
+  });
+
   it('handles empty input', () => {
     const result = linkRefunds([]);
     expect(result.matches).toEqual([]);

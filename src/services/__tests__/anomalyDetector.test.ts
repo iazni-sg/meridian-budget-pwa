@@ -37,15 +37,37 @@ describe('anomalyDetector (Track F5)', () => {
     expect(hikes[0].currentAmountSgd).toBe(101.5);
   });
 
-  it('flags when the latest charge drifts above the recurring schedule amount', () => {
+  it('flags consecutive recurring charges and labels them from the schedule name', () => {
     const txns = [
-      txn({ id: 'c1', date: '2026-11-01', amountSgd: 12, recurringId: 'r-stream' }),
+      txn({ id: 'c1', date: '2026-11-01', amountSgd: 10, note: 'Stream charge', recurringId: 'r-stream' }),
+      txn({ id: 'c2', date: '2026-12-01', amountSgd: 12, note: 'Stream charge', recurringId: 'r-stream' }),
     ];
     const recurring: RecurringItem[] = [
       { id: 'r-stream', name: 'SynthStream', category: 'Subscriptions', amountSgd: 10, frequency: 'Monthly', nextDueDate: '2027-01-01', active: true },
     ];
     const hikes = detectPriceHikes(txns, recurring);
-    expect(hikes.some((h) => h.source === 'recurring' && h.currentAmountSgd === 12)).toBe(true);
+    expect(hikes).toHaveLength(1);
+    expect(hikes[0].source).toBe('transactions');
+    expect(hikes[0].label).toBe('SynthStream');
+    expect(hikes[0].recurringId).toBe('r-stream');
+    expect(hikes[0].previousDate).toBe('2026-11-01');
+    expect(hikes[0].currentDate).toBe('2026-12-01');
+  });
+
+  it('groups note variants that differ only by a trailing reference suffix', () => {
+    const txns = [
+      txn({ id: 'v1', date: '2026-11-01', amountSgd: 10, note: 'AMZN MKTP US*111' }),
+      txn({ id: 'v2', date: '2026-12-01', amountSgd: 20, note: 'AMZN MKTP US*222' }),
+    ];
+    expect(detectPriceHikes(txns)).toHaveLength(1);
+  });
+
+  it('ignores empty-note expenses instead of fusing them into a category merchant', () => {
+    const txns = [
+      txn({ id: 'n1', date: '2026-11-01', amountSgd: 10, note: '' }),
+      txn({ id: 'n2', date: '2026-12-01', amountSgd: 25, note: '' }),
+    ];
+    expect(detectPriceHikes(txns)).toEqual([]);
   });
 
   it('detects duplicate charges (same amount, same merchant, within the window)', () => {

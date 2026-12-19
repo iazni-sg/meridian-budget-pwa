@@ -5,7 +5,7 @@ import type { FlexBudgetSummary } from './budgetModes';
 export interface AiSnapshotOptions {
   includeExactAmounts?: boolean;
   includeCategoryNames?: boolean;
-  flex?: FlexBudgetSummary;
+  flex?: Record<string, FlexBudgetSummary>;
 }
 
 export interface AiSnapshotCategory {
@@ -53,6 +53,16 @@ function pctChange(current: number, previous: number): number | null {
   return round2(((current - previous) / Math.abs(previous)) * 100);
 }
 
+function isConsecutiveMonth(previous: string, current: string): boolean {
+  const parse = (value: string): number | null => {
+    const match = /^(\d{4})-(\d{2})$/.exec(value);
+    return match ? Number(match[1]) * 12 + Number(match[2]) : null;
+  };
+  const prev = parse(previous);
+  const curr = parse(current);
+  return prev !== null && curr !== null && curr - prev === 1;
+}
+
 function escapeMarkdownCell(value: string): string {
   return sanitizeForSheetCell(value).replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
 }
@@ -77,14 +87,16 @@ export function buildAiSnapshot(summaries: MonthlySummary[], options: AiSnapshot
 
   const months: AiSnapshotMonth[] = sorted.map((summary, i) => {
     const month: AiSnapshotMonth = {
-      yearMonth: summary.yearMonth,
-      savingsRatePct: pctOf(
-        Number.isFinite(summary.savingsRatePct) ? summary.savingsRatePct : 0,
-        100,
-      ) ?? (summary.totalIncomeSgd > 0 ? round2(summary.savingsRatePct) : null),
+      yearMonth: sanitizeForSheetCell(summary.yearMonth),
+      savingsRatePct:
+        summary.totalIncomeSgd > 0 && Number.isFinite(summary.savingsRatePct)
+          ? round2(summary.savingsRatePct)
+          : null,
       netCashflowPctOfIncome: pctOf(summary.netCashflowSgd, summary.totalIncomeSgd),
       spendChangePctVsPrevMonth:
-        i === 0 ? null : pctChange(summary.totalExpensesSgd, sorted[i - 1].totalExpensesSgd),
+        i === 0 || !isConsecutiveMonth(sorted[i - 1].yearMonth, summary.yearMonth)
+          ? null
+          : pctChange(summary.totalExpensesSgd, sorted[i - 1].totalExpensesSgd),
       buckets: {
         Needs: { targetPct: 50, pctOfIncome: null },
         Wants: { targetPct: 30, pctOfIncome: null },
@@ -93,9 +105,9 @@ export function buildAiSnapshot(summaries: MonthlySummary[], options: AiSnapshot
       categories: summary.categories.map((category) => {
         const entry: AiSnapshotCategory = {
           category: includeCategoryNames
-            ? escapeMarkdownCell(category.category)
+            ? sanitizeForSheetCell(category.category)
             : (categoryLabels.get(category.category) ?? 'Category'),
-          bucket: category.bucket,
+          bucket: sanitizeForSheetCell(category.bucket),
           pctOfSpend: pctOf(category.spentSgd, summary.totalExpensesSgd),
           pctOfIncome: pctOf(category.spentSgd, summary.totalIncomeSgd),
         };
@@ -118,9 +130,10 @@ export function buildAiSnapshot(summaries: MonthlySummary[], options: AiSnapshot
       month.netCashflowSgd = round2(summary.netCashflowSgd);
     }
 
-    if (options.flex && summary.totalIncomeSgd > 0) {
+    const flexForMonth = options.flex?.[summary.yearMonth];
+    if (flexForMonth && summary.totalIncomeSgd > 0) {
       const flex: AiSnapshotMonth['flex'] = {};
-      for (const [group, totals] of Object.entries(options.flex.groups)) {
+      for (const [group, totals] of Object.entries(flexForMonth.groups)) {
         flex[group] = { pctOfIncome: pctOf(totals.actualSgd, summary.totalIncomeSgd) };
         if (includeExactAmounts) flex[group].spentSgd = round2(totals.actualSgd);
       }

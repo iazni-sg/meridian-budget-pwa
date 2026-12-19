@@ -45,6 +45,18 @@ describe('quickAddUrl (Track F5)', () => {
     expect(result?.date).toBeUndefined();
   });
 
+  it('rejects amounts that round to zero', () => {
+    expect(parseQuickAddUrl('?quickAdd=1&amount=0.004')).toBeNull();
+  });
+
+  it('buildQuickAddQuery sanitizes notes, drops invalid dates, and throws on invalid amounts', () => {
+    const query = buildQuickAddQuery({ amountSgd: 5, note: '=SUM(A1:A9)', type: 'Expense', date: '2026-02-31' });
+    const parsed = parseQuickAddUrl(query);
+    expect(parsed?.note?.startsWith("'=")).toBe(true);
+    expect(parsed?.date).toBeUndefined();
+    expect(() => buildQuickAddQuery({ amountSgd: -5, type: 'Expense' })).toThrow();
+  });
+
   it('builds a query string that round-trips through the parser', () => {
     const query = buildQuickAddQuery({ amountSgd: 8.25, category: 'Transport', note: 'Bus', type: 'Expense', date: '2026-12-19' });
     expect(query.startsWith('?quickAdd=1')).toBe(true);

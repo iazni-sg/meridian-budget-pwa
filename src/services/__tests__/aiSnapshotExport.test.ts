@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MonthlySummary } from '../../types/finance';
+import type { FlexBudgetSummary } from '../budgetModes';
 import { buildAiSnapshot, buildAiSnapshotJson, buildAiSnapshotMarkdown } from '../aiSnapshotExport';
 
 function summary(yearMonth: string, income: number, expenses: number): MonthlySummary {
@@ -64,6 +65,36 @@ describe('aiSnapshotExport (Track F6)', () => {
     expect(JSON.stringify(snapshot)).not.toContain('NaN');
     expect(JSON.stringify(snapshot)).not.toContain('Infinity');
     expect(buildAiSnapshot([]).months).toEqual([]);
+  });
+
+  it('applies Flex data only to its matching month (review H2)', () => {
+    const totals = { budgetedSgd: 0, actualSgd: 600, remainingSgd: 0, pctUsed: 0, categories: [] };
+    const flex: FlexBudgetSummary = {
+      groups: { fixed: totals, non_monthly: totals, flexible: totals, savings: totals },
+      safeFlexibleRemainingSgd: 0,
+      incomeSgd: 2000,
+    };
+    const snapshot = buildAiSnapshot([summary('2026-11', 4000, 2500), summary('2026-12', 2000, 1500)], {
+      flex: { '2026-12': flex },
+    });
+    expect(snapshot.months[0].flex).toBeUndefined();
+    expect(snapshot.months[1].flex?.flexible.pctOfIncome).toBe(30);
+  });
+
+  it('keeps pipe characters raw in JSON and escapes them once in Markdown', () => {
+    const withPipe = summary('2026-12', 4000, 1000);
+    withPipe.categories[0] = { ...withPipe.categories[0], category: 'Food | Drink' };
+    expect(JSON.stringify(buildAiSnapshot([withPipe]))).toContain('Food | Drink');
+    expect(buildAiSnapshotMarkdown([withPipe])).toContain('Food \\| Drink');
+  });
+
+  it('exports null savings rate for zero income or NaN input, and null trend across month gaps', () => {
+    const zeroIncome = summary('2026-10', 0, 100);
+    expect(buildAiSnapshot([zeroIncome]).months[0].savingsRatePct).toBeNull();
+    const nanSummary = { ...summary('2026-12', 4000, 1000), savingsRatePct: Number.NaN };
+    expect(buildAiSnapshot([nanSummary]).months[0].savingsRatePct).toBeNull();
+    const gapped = buildAiSnapshot([summary('2026-01', 4000, 1000), summary('2026-03', 4000, 2000)]);
+    expect(gapped.months[1].spendChangePctVsPrevMonth).toBeNull();
   });
 
   it('reports month-over-month spend trend', () => {

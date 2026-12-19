@@ -33,7 +33,8 @@ function parseAmount(raw: string | null): number | null {
   if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
   const amount = Number(normalized);
   if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT_SGD) return null;
-  return round2(amount);
+  const rounded = round2(amount);
+  return rounded > 0 ? rounded : null;
 }
 
 function parseType(raw: string | null): TransactionType {
@@ -90,13 +91,20 @@ export function parseQuickAddUrl(input: string | URL | URLSearchParams): QuickAd
 }
 
 export function buildQuickAddQuery(prefill: QuickAddPrefill): string {
+  const amount = parseAmount(String(prefill.amountSgd));
+  if (amount === null) {
+    throw new Error(`Invalid quick-add amount: ${prefill.amountSgd}`);
+  }
   const params = new URLSearchParams();
   params.set('quickAdd', '1');
-  params.set('amount', String(round2(prefill.amountSgd)));
-  params.set('type', prefill.type);
-  if (prefill.category) params.set('category', prefill.category);
-  if (prefill.note) params.set('note', prefill.note);
-  if (prefill.account) params.set('account', prefill.account);
-  if (prefill.date) params.set('date', prefill.date);
+  params.set('amount', String(amount));
+  params.set('type', TRANSACTION_TYPES.includes(prefill.type) ? prefill.type : 'Expense');
+  const category = prefill.category ? cleanString(prefill.category, MAX_CATEGORY_LENGTH) : undefined;
+  if (category) params.set('category', category);
+  const note = prefill.note ? cleanString(prefill.note, MAX_NOTE_LENGTH) : undefined;
+  if (note) params.set('note', note);
+  const account = prefill.account ? cleanString(prefill.account, MAX_ACCOUNT_LENGTH) : undefined;
+  if (account) params.set('account', account);
+  if (prefill.date && isValidDate(prefill.date.trim())) params.set('date', prefill.date.trim());
   return `?${params.toString()}`;
 }
