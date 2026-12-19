@@ -13,6 +13,7 @@ import {
 import { unsanitizeDisplay } from '../security/sanitize';
 import { isImportedTransaction } from '../services/categoryCatalog';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
+import { filterTransactionsByOwner } from '../services/singaporeWealth';
 import { useFinance } from '../store/financeStore';
 import type { Transaction, TransactionType } from '../types/finance';
 import { formatCurrency, formatMonthLabel } from '../utils/calculations';
@@ -50,6 +51,9 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
     data,
     activeMonth,
     monthTransactions,
+    ownerFilter,
+    setOwnerFilter,
+    availableOwners,
     userLayoutConfig,
     shiftActiveMonth,
     deleteTransaction,
@@ -88,13 +92,14 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
   }, [data.budgets, data.transactions]);
 
   const scopedTransactions = useMemo(() => {
-    if (scope === 'month') {
-      return monthTransactions;
-    }
-    return data.transactions
-      .slice()
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }, [scope, monthTransactions, data.transactions]);
+    const base =
+      scope === 'month'
+        ? monthTransactions
+        : data.transactions
+            .slice()
+            .sort((a, b) => b.date.localeCompare(a.date));
+    return filterTransactionsByOwner(base, ownerFilter);
+  }, [scope, monthTransactions, data.transactions, ownerFilter]);
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -125,12 +130,14 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
         const matchesNote = noteDisplay.toLowerCase().includes(q);
         const matchesAcc = (txn.account ?? '').toLowerCase().includes(q);
         const matchesSrc = (txn.importSource ?? '').toLowerCase().includes(q);
+        const matchesOwner = (txn.owner ?? '').toLowerCase().includes(q);
         if (
           !matchesCat &&
           !matchesSub &&
           !matchesNote &&
           !matchesAcc &&
-          !matchesSrc
+          !matchesSrc &&
+          !matchesOwner
         ) {
           return false;
         }
@@ -362,24 +369,48 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
                 })}
               </div>
 
-              <div className="field-group">
-                <label htmlFor="select-activity-category" className="sr-only">
-                  Filter by category
-                </label>
-                <select
-                  id="select-activity-category"
-                  className="field-select"
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                  aria-label="Filter transactions by category"
-                >
-                  <option value="ALL">All Categories</option>
-                  {categoryOptions.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+              <div className={availableOwners.length > 0 ? 'form-row-2' : undefined}>
+                <div className="field-group">
+                  <label htmlFor="select-activity-category" className="sr-only">
+                    Filter by category
+                  </label>
+                  <select
+                    id="select-activity-category"
+                    className="field-select"
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    aria-label="Filter transactions by category"
+                  >
+                    <option value="ALL">All Categories</option>
+                    {categoryOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {availableOwners.length > 0 ? (
+                  <div className="field-group">
+                    <label htmlFor="select-activity-owner-filter" className="sr-only">
+                      Filter by household member
+                    </label>
+                    <select
+                      id="select-activity-owner-filter"
+                      className="field-select"
+                      value={ownerFilter}
+                      onChange={(e) => setOwnerFilter(e.target.value)}
+                      aria-label="Filter transactions by household member"
+                    >
+                      <option value="ALL">All Members</option>
+                      {availableOwners.map((member) => (
+                        <option key={member} value={member}>
+                          {member}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
               </div>
             </section>
           );
@@ -483,6 +514,11 @@ export function ActivityTab({ onOpenQuickAdd, onOpenSplit }: ActivityTabProps) {
                                   {txn.account ? (
                                     <span className="pill txn-account-pill">
                                       {unsanitizeDisplay(txn.account)}
+                                    </span>
+                                  ) : null}
+                                  {txn.owner ? (
+                                    <span className="pill pill-violet">
+                                      {unsanitizeDisplay(txn.owner)}
                                     </span>
                                   ) : null}
                                   {txn.entryStatus === 'Transfer' ||

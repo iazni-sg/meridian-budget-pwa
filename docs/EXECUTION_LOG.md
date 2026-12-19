@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F0_F3_COMPLETE
-LAST_COMPLETED_STAGE: Tracks F0–F3 + 3-Path PIN Recovery + UI Rework + No-API Mode + 12-Tab Synthetic Starter Workbook
-NEXT_STAGE: Track F4 (Singapore Wealth & Household Insights)
-RESUME_FROM: docs/ROADMAP.md (Track F4)
+CURRENT_STAGE: TRACK_F0_F4_COMPLETE
+LAST_COMPLETED_STAGE: Track F4 — Singapore Wealth & Household Insights (CPF/SRS, Multi-Currency FX, Benchmarks, Dividends, Owner Filter, Offline Conflict Banner)
+NEXT_STAGE: Track F5 (Smart Local Automation & Power UX)
+RESUME_FROM: docs/ROADMAP.md (Track F5)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -314,5 +314,34 @@ READONLY_USER_SHEET_ENFORCED: true
   - `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches).
   - Playwright `e2e/run_qa.py`: `18/18` passed (`0` console errors, `0` page errors, `0` horizontal overflow); port `4173` released cleanly.
 - **Next Action:** Begin **Track F4 — Singapore Wealth & Household Insights** from `docs/ROADMAP.md`.
+
+---
+
+## Track F4a — CPF/SRS Wealth, Multi-Currency Cash, Custom Benchmarks & Dividend Calendar (`4fb0f93`)
+- **Timestamp:** `2026-12-19T06:53:26Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Schema v3 Backward-Compatible Extensions (`src/types/finance.ts`, `sheetsSchema.ts`, `sheetsApi.ts`, `appsScriptBridge.ts`, `csvExport.ts`, `snapshots.ts`, `sheetDoctor.ts`):** Extended `AccountKind` (`CPF_OA`, `CPF_SA`, `CPF_MA`, `CPF_RA`, `SRS`), `Transactions!N` (`Owner`), `Accounts!H:J` (`Currency`, `NativeBalance`, `Owner`), and `Settings` key `custom_benchmarks`. Legacy 13-col `Transactions` / 7-col `Accounts` score `100/100` (`info` `SCHEMA_UPGRADE_AVAILABLE`).
+  - **Red-Green TDD Engines (`src/services/singaporeWealth.ts`, `dividendInsights.ts`, `priceHistory.ts`, `portfolioPerformance.ts`, `utils/calculations.ts`):** Kept CPF/SRS strictly distinct from liquid cashflow & Emergency Fund Runway, added 2026 CPF estimator (`S$8,000`/mo OW ceiling) & SG tax-relief tracker, added `CURRENCY:EURSGD` live/demo FX, custom `EXCHANGE:TICKER` benchmarks (up to 6), and 12-month Dividend Calendar/YoC heatmap.
+  - **UI Wiring (`AccountsModal.tsx`, `NetWorthCard.tsx`, `SingaporeWealthCard.tsx`, `DividendCalendarCard.tsx`, `PerformanceChart.tsx`):** Added violet CPF/SRS Net Worth segment, FX live preview for foreign-currency cash accounts, CPF/SRS/Tax card in Overview `Goals & Debt`, Dividend Calendar card (`invest-dividends`), and custom benchmark add/remove pills.
+- **Verification Summary:**
+  - `tsc -b` `0` errors · `oxlint` `0/0` (`95` files, `116` rules) · `vitest` `22` files, `198/198` passed · `vite build` PASS (`15` precache entries, `2962.51 KiB`) · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV) · `PII_CLEAN`.
+  - GitHub Actions (`4fb0f93`): CI `50456764676` (`success`), Security Sentinel `50456764698` (`success`), Deploy PWA to GitHub Pages `50456764705` (`success`).
+
+---
+
+## Track F4b — Household Owner Filter, Offline Sync Conflict Banner, Starter Fixture & E2E (`20/20`)
+- **Timestamp:** `2026-12-19T07:13:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Red-Green TDD Conflict Engine (`src/services/syncConflict.ts`, `syncConflict.test.ts`):** Deterministic order-independent workbook fingerprinting (`computeWorkbookFingerprint`), remote divergence detection (`detectWorkbookDivergence`), and prefer-local union merge (`mergeWorkbooksPreferLocal`).
+  - **Store & UI (`financeStore.tsx`, `SyncConflictBanner.tsx`, `QuickAddModal.tsx`, `OverviewTab.tsx`, `ActivityTab.tsx`, `SheetsVaultTab.tsx`):** Added synced `ownerFilter`/`availableOwners`, `isOffline` listeners, `lastSyncedFingerprintRef` pre-push & resume conflict guard, `resolveSyncConflict('merge' | 'keep_local' | 'use_remote')` (always saves `Pre-Conflict` snapshot first), `#btn-simulate-conflict`, compact `#household-owner-filter` strip (filtering cashflow/NetWorth/SafeToSpend/Sankey/Pace/SingaporeWealth), `#select-activity-owner-filter` + owner pills, and `#input-txn-owner`.
+  - **Starter Fixture & Docs (`fixtures/starter-workbook/`, `starterFixture.test.ts`, `e2e/run_qa.py`, `README.md`, `docs/SHEETS_SCHEMA.md`, `docs/ROADMAP.md`, `docs/QA_REPORT.md`):** Regenerated 12-tab starter fixture (`21940` bytes) with CPF/SRS, Wise USD `nativeBalance`, and household `owner` tags; added E2E Scenarios 19–20 (`20/20` total); completed `390×844` Dark/Light visual audit (shortened CPF/residency labels, darkened Light `.dividend-cell.lvl-4` to `#047857`, refreshed `2-overview.png` & `5-invest.png`).
+- **Verification Summary:**
+  - `npm run fixtures:starter`: PASS (`12` tabs, `xlsx=21940` bytes).
+  - `tsc -b` `0` errors · `oxlint` `0/0` (`99` files, `116` rules) · `vitest` `24` files, `203/203` passed · `vite build` PASS (`15` precache entries, `2974.93 KiB`) · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV).
+  - Playwright `e2e/run_qa.py`: `20/20` passed (`0` console errors, `0` page errors, `0` horizontal overflow); port `4173` released cleanly.
+- **Next Action:** Begin **Track F5 — Smart Local Automation & Power UX** from `docs/ROADMAP.md`.
+
 
 

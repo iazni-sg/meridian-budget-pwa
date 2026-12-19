@@ -52,6 +52,7 @@ import type {
 import { BankImportModal } from './BankImportModal';
 import { IbkrImportModal } from './IbkrImportModal';
 import { SheetDoctorModal } from './SheetDoctorModal';
+import { SyncConflictBanner } from './SyncConflictBanner';
 import '../styles/wealth.css';
 
 function formatTimestamp(iso: string): string {
@@ -112,6 +113,7 @@ export function SheetsVaultTab() {
     openLayoutEditor,
     openNoApiGuide,
     startLocalOnlyMode,
+    simulateSyncConflict,
     setAutoSyncOnImport,
     setClientId,
     configureAppsScriptBridge,
@@ -542,6 +544,7 @@ export function SheetsVaultTab() {
       </div>
 
       <div className="vault-stack">
+        <SyncConflictBanner />
         {/* 1. Google Connection & Auth Card */}
         {showCard1 && (
         <article
@@ -1475,6 +1478,19 @@ export function SheetsVaultTab() {
               }}
             >
               <span>Simulate Corruption Test</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-simulate-conflict"
+              className="btn btn-secondary"
+              aria-label="Simulate offline sync conflict test"
+              disabled={isSyncing}
+              onClick={() => {
+                simulateSyncConflict();
+              }}
+            >
+              <span>Simulate Conflict Test</span>
             </button>
 
             <button

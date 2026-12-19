@@ -1415,7 +1415,7 @@ def main() -> int:
         print(f"   ({event_count} VEVENT(s) exported)")
 
         # Scenario 17: Track F2 Goals, Emergency Runway, Sinking-Fund Drawdown & Debt Simulator
-        print("17/18 Verifying Overview Goals & Debt sub-view, drawdown Excluded txn & Snowball/Avalanche...")
+        print("17/20 Verifying Overview Goals & Debt sub-view, drawdown Excluded txn & Snowball/Avalanche...")
         page.set_viewport_size({"width": 390, "height": 844})
         page.locator("#nav-overview").click()
         page.locator("#btn-overview-goals").click()
@@ -1444,7 +1444,7 @@ def main() -> int:
         assert "is-active" in (page.locator("#btn-debt-avalanche").get_attribute("class") or "")
 
         # Scenario 18: Track F3 Flex Mode Toggle, Rollover Pills, Spending Pace SVG & Age of Money
-        print("18/18 Verifying Flex Mode, Rollover pills, Spending Pace SVG, Age of Money & Simple preset...")
+        print("18/20 Verifying Flex Mode, Rollover pills, Spending Pace SVG, Age of Money & Simple preset...")
         page.locator("#btn-overview-cashflow").click()
         page.locator("#btn-budget-mode-flex").click()
         page.locator("#card-overview-allocation").get_by_text("Flex Mode Allocation").wait_for(state="visible")
@@ -1490,13 +1490,87 @@ def main() -> int:
         page.locator("#btn-overview-goals").click()
         page.locator("#card-savings-goals").get_by_text("Japan Autumn Trip").wait_for(state="visible")
 
+        # Scenario 19: Track F4a SG Wealth (CPF/SRS), Multi-Currency FX, Dividend Calendar & Custom Benchmark
+        print("19/20 Verifying SG Wealth CPF/SRS, GBP cash account FX, Dividend Calendar & custom benchmark...")
+        page.locator("#card-sg-wealth").scroll_into_view_if_needed()
+        page.locator("#card-sg-wealth").wait_for(state="visible")
+        page.locator("#sg-est-tax-saved").wait_for(state="visible")
+        assert_no_overflow(page, "SG Wealth 390px")
+
+        page.locator("#btn-overview-cashflow").click()
+        page.locator("#btn-manage-accounts").scroll_into_view_if_needed()
+        page.locator("#btn-manage-accounts").click()
+        page.locator("#input-acc-name").fill("QA GBP Travel")
+        page.locator("#select-acc-kind").select_option("Cash")
+        page.locator("#select-acc-currency").select_option("GBP")
+        page.locator("#input-acc-balance").fill("500")
+        page.locator("#input-acc-owner").fill("Partner")
+        fx_preview = page.locator("#acc-fx-preview").inner_text()
+        assert "S$" in fx_preview or "SGD" in fx_preview, f"Unexpected FX preview: {fx_preview}"
+        page.locator("#btn-save-account").click()
+        page.locator("#accounts-modal-title").wait_for(state="visible")
+        page.locator(".account-item-name", has_text="QA GBP Travel").wait_for(state="visible")
+        page.locator("#btn-close-accounts-modal").click()
+
+        page.locator("#nav-investments").click()
+        page.locator("#card-dividend-calendar").scroll_into_view_if_needed()
+        page.locator("#card-dividend-calendar").wait_for(state="visible")
+        page.locator("#div-annual-total").wait_for(state="visible")
+        assert_no_overflow(page, "Dividend Calendar 390px")
+
+        page.locator("#btn-toggle-custom-benchmark").scroll_into_view_if_needed()
+        page.locator("#btn-toggle-custom-benchmark").click()
+        page.locator("#input-custom-benchmark").fill("SGX:ES3")
+        page.locator("#btn-add-custom-benchmark").click()
+        page.locator("#btn-portfolio-bench-ES3").wait_for(state="visible")
+        perf_svg_html = page.locator("#perf-chart-card-portfolio svg").first.inner_html()
+        assert "NaN" not in perf_svg_html and "Infinity" not in perf_svg_html, (
+            f"Invalid SVG geometry in performance chart: {perf_svg_html[:160]}"
+        )
+        page.locator("#btn-portfolio-remove-bench-ES3").click()
+        assert page.locator("#btn-portfolio-bench-ES3").count() == 0, "Custom benchmark should be removed"
+
+        # Scenario 20: Track F4b Household Owner Filter & Offline Sync Conflict Merge
+        print("20/20 Verifying Household Owner Filter sync & Offline Sync Conflict Smart Merge...")
+        page.locator("#nav-overview").click()
+        page.locator("#household-owner-filter").wait_for(state="visible")
+        page.locator("#btn-owner-filter-Partner").click()
+        assert page.locator("#btn-owner-filter-Partner").get_attribute("aria-pressed") == "true"
+
+        page.locator("#nav-activity").click()
+        assert page.locator("#select-activity-owner-filter").input_value() == "Partner", (
+            "Activity owner filter must stay synced with Overview"
+        )
+        page.locator("#select-activity-owner-filter").select_option("ALL")
+
+        page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-backup").click()
+        page.locator("#btn-simulate-conflict").scroll_into_view_if_needed()
+        page.locator("#btn-simulate-conflict").click()
+        page.locator("#banner-sync-conflict").scroll_into_view_if_needed()
+        page.locator("#banner-sync-conflict").wait_for(state="visible")
+        conflict_text = page.locator("#banner-sync-conflict").inner_text()
+        assert "+1 remote" in conflict_text, f"Expected '+1 remote' in conflict banner: {conflict_text}"
+        assert_no_overflow(page, "Sync Conflict Banner 390px")
+
+        page.locator("#btn-conflict-merge").click()
+        page.locator("#banner-sync-conflict").wait_for(state="hidden")
+        page.locator("#btn-vault-tab-backup").click()
+        page.get_by_text("Pre-Conflict Merge").first.wait_for(state="visible")
+
+        page.locator("#nav-activity").click()
+        scope_btn = page.locator("#btn-activity-scope")
+        if scope_btn.inner_text().strip() == "This Month":
+            scope_btn.click()
+        page.get_by_text("Remote sheet entry (simulated)").first.wait_for(state="visible")
+
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 
         browser.close()
 
     print(
-        "ALL 18 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)"
+        "ALL 20 E2E CHECKS PASSED (0 console errors, 0 page errors, 0 horizontal overflow)"
     )
     return 0
 

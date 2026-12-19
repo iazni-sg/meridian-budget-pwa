@@ -112,6 +112,7 @@ function QuickAddModalBody({
   const {
     data,
     activeMonth,
+    availableOwners,
     addTransaction,
     updateTransaction,
     addCategory,
@@ -131,6 +132,9 @@ function QuickAddModalBody({
   );
   const [subcategory, setSubcategory] = useState(() =>
     initialTxn?.subcategory ? unsanitizeDisplay(initialTxn.subcategory) : '',
+  );
+  const [owner, setOwner] = useState(() =>
+    initialTxn?.owner ? unsanitizeDisplay(initialTxn.owner) : '',
   );
   const [date, setDate] = useState(() =>
     initialTxn ? initialTxn.date : getDefaultDate(activeMonth),
@@ -232,11 +236,13 @@ function QuickAddModalBody({
     }
 
     const cleanSubcategory = subcategory.trim();
+    const cleanOwner = owner.trim();
     const payload = {
       date,
       type: txnType,
       category: cleanCategory,
       subcategory: cleanSubcategory || undefined,
+      owner: cleanOwner || undefined,
       amountSgd: Number(parsedAmount.toFixed(2)),
       note: note.trim(),
     };
@@ -567,6 +573,29 @@ function QuickAddModalBody({
                 aria-label="Transaction note"
               />
             </div>
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="input-txn-owner" className="field-label">
+              Owner / Member (Optional)
+            </label>
+            <input
+              id="input-txn-owner"
+              type="text"
+              className="field-input"
+              list="txn-owner-suggestions"
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              placeholder="e.g., Self, Partner, or Joint"
+              aria-label="Household owner or member tag"
+            />
+            <datalist id="txn-owner-suggestions">
+              {Array.from(new Set(['Self', 'Partner', 'Joint', ...availableOwners])).map(
+                (label) => (
+                  <option key={label} value={label} />
+                ),
+              )}
+            </datalist>
           </div>
 
           <div className="modal-actions-row">

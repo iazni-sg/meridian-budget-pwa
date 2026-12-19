@@ -16,14 +16,14 @@ export interface SingaporeWealthCardProps {
 }
 
 const AGE_BRACKETS: ReadonlyArray<{ value: CpfAgeBracket; label: string }> = [
-  { value: '<=35', label: '35 & below (37%)' },
+  { value: '<=35', label: '≤35 (37%)' },
   { value: '36-45', label: '36–45 (37%)' },
   { value: '46-50', label: '46–50 (37%)' },
   { value: '51-55', label: '51–55 (34%)' },
   { value: '56-60', label: '56–60 (32.5%)' },
   { value: '61-65', label: '61–65 (23.5%)' },
   { value: '66-70', label: '66–70 (16.5%)' },
-  { value: '>70', label: 'Above 70 (12.5%)' },
+  { value: '>70', label: '>70 (12.5%)' },
 ];
 
 export function SingaporeWealthCard({ accounts }: SingaporeWealthCardProps) {
@@ -185,8 +185,8 @@ export function SingaporeWealthCard({ accounts }: SingaporeWealthCardProps) {
               value={residency}
               onChange={(e) => setResidency(e.target.value as SgResidencyStatus)}
             >
-              <option value="citizen_pr">SC / PR (SRS S$15.3k)</option>
-              <option value="foreigner">Foreigner (SRS S$35.7k)</option>
+              <option value="citizen_pr">SC/PR (S$15.3k)</option>
+              <option value="foreigner">Foreigner (S$35.7k)</option>
             </select>
           </div>
           <div className="field-group">

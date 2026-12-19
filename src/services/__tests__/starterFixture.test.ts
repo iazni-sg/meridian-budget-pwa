@@ -106,7 +106,16 @@ describe('synthetic 12-tab starter workbook fixture', () => {
     expect(parsed.data.budgets.some((b) => b.rollover === true)).toBe(true);
     expect(parsed.data.goals?.length).toBeGreaterThanOrEqual(3);
     expect(parsed.data.recurring.length).toBeGreaterThan(0);
-    expect(parsed.data.accounts.length).toBeGreaterThan(0);
+    expect(parsed.data.accounts.length).toBeGreaterThanOrEqual(8);
+    expect(parsed.data.accounts.some((a) => a.kind === 'CPF_OA')).toBe(true);
+    expect(parsed.data.accounts.some((a) => a.kind === 'SRS')).toBe(true);
+    expect(
+      parsed.data.accounts.some(
+        (a) => a.currency === 'USD' && typeof a.nativeBalance === 'number' && a.nativeBalance > 0,
+      ),
+    ).toBe(true);
+    expect(parsed.data.transactions.some((t) => t.owner === 'Partner')).toBe(true);
+    expect(parsed.data.transactions.some((t) => t.owner === 'Joint')).toBe(true);
     expect(parsed.data.holdingsMeta.length).toBeGreaterThan(0);
     expect(parsed.data.settings?.budget_mode).toBe('50-30-20');
   });
@@ -127,6 +136,11 @@ describe('synthetic 12-tab starter workbook fixture', () => {
     expect(parsed.transactions.length).toBeGreaterThan(0);
     expect(parsed.goals?.length).toBeGreaterThanOrEqual(3);
     expect(parsed.budgets.some((b) => b.rollover === true)).toBe(true);
+    expect(parsed.accounts.some((a) => a.kind === 'CPF_OA')).toBe(true);
+    expect(parsed.accounts.some((a) => a.currency === 'USD' && (a.nativeBalance ?? 0) > 0)).toBe(
+      true,
+    );
+    expect(parsed.transactions.some((t) => Boolean(t.owner))).toBe(true);
 
     const report = diagnoseWorkbook(rawTabs, [...ALL_WORKBOOK_V3_TABS]);
     expect(report.status).toBe('healthy');

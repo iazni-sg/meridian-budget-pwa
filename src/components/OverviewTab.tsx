@@ -22,10 +22,15 @@ import {
   type SafeToSpendStatus,
 } from '../services/cashflowInsights';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
+import {
+  filterAccountsByOwner,
+  filterTransactionsByOwner,
+} from '../services/singaporeWealth';
 import { useFinance } from '../store/financeStore';
 import type { BudgetBucket, BudgetCategory } from '../types/finance';
 import {
   computeMonthlySummary,
+  computeNetWorth,
   formatCurrency,
   formatMonthLabel,
   getMonthTransactions,
@@ -40,6 +45,7 @@ import QuickAddModal, { type SplitPrefillData } from './QuickAddModal';
 import { SingaporeWealthCard } from './SingaporeWealthCard';
 import { SpendingPaceCard } from './SpendingPaceCard';
 import SplitTransactionModal from './SplitTransactionModal';
+import { SyncConflictBanner } from './SyncConflictBanner';
 import '../styles/budget.css';
 
 export interface OverviewTabProps {
@@ -111,6 +117,10 @@ export function OverviewTab({
     data,
     activeMonth,
     monthlySummary,
+    portfolio,
+    ownerFilter,
+    setOwnerFilter,
+    availableOwners,
     shiftActiveMonth,
     needsGoogleReconnect,
     bridgeConnected,
@@ -153,6 +163,36 @@ export function OverviewTab({
   const [safeBillsExpanded, setSafeBillsExpanded] = useState(false);
   const [overviewSubView, setOverviewSubView] = useState<'cashflow' | 'goals'>('cashflow');
 
+  const isOwnerFiltered = ownerFilter !== 'ALL';
+  const scopedTransactions = useMemo(
+    () =>
+      isOwnerFiltered
+        ? filterTransactionsByOwner(data.transactions, ownerFilter)
+        : data.transactions,
+    [data.transactions, ownerFilter, isOwnerFiltered],
+  );
+  const scopedAccounts = useMemo(
+    () =>
+      isOwnerFiltered
+        ? filterAccountsByOwner(data.accounts, ownerFilter)
+        : data.accounts,
+    [data.accounts, ownerFilter, isOwnerFiltered],
+  );
+  const effectiveMonthlySummary = useMemo(
+    () =>
+      isOwnerFiltered
+        ? computeMonthlySummary(scopedTransactions, data.budgets, activeMonth)
+        : monthlySummary,
+    [isOwnerFiltered, scopedTransactions, data.budgets, activeMonth, monthlySummary],
+  );
+  const scopedNetWorthOverride = useMemo(
+    () =>
+      isOwnerFiltered
+        ? computeNetWorth(scopedAccounts, 0, data.priceHistory, portfolio.holdings)
+        : undefined,
+    [isOwnerFiltered, scopedAccounts, data.priceHistory, portfolio.holdings],
+  );
+
   const handleManageAccounts = () => {
     if (onManageAccounts) {
       onManageAccounts();
@@ -191,17 +231,17 @@ export function OverviewTab({
 
   const priorMonthSummary = useMemo(() => {
     const prevYm = shiftYearMonth(activeMonth, -1);
-    const hasPrevActivity = getMonthTransactions(data.transactions, prevYm).some(
+    const hasPrevActivity = getMonthTransactions(scopedTransactions, prevYm).some(
       (t) => t.entryStatus !== 'Transfer' && t.entryStatus !== 'Excluded',
     );
     if (!hasPrevActivity) return null;
-    return computeMonthlySummary(data.transactions, data.budgets, prevYm);
-  }, [activeMonth, data.transactions, data.budgets]);
+    return computeMonthlySummary(scopedTransactions, data.budgets, prevYm);
+  }, [activeMonth, scopedTransactions, data.budgets]);
 
   const cashflowDeltaSgd = priorMonthSummary
     ? Number(
         (
-          monthlySummary.netCashflowSgd - priorMonthSummary.netCashflowSgd
+          effectiveMonthlySummary.netCashflowSgd - priorMonthSummary.netCashflowSgd
         ).toFixed(2),
       )
     : null;
@@ -210,29 +250,29 @@ export function OverviewTab({
     () =>
       computeSafeToSpend({
         yearMonth: activeMonth,
-        monthlySummary,
-        transactions: data.transactions,
+        monthlySummary: effectiveMonthlySummary,
+        transactions: scopedTransactions,
         recurring: data.recurring,
       }),
-    [activeMonth, monthlySummary, data.transactions, data.recurring],
+    [activeMonth, effectiveMonthlySummary, scopedTransactions, data.recurring],
   );
   const safeBadge = getSafeStatusBadge(safeToSpend.status);
 
   const rolloverBalances = useMemo(
-    () => computeRolloverBalances(data.budgets, data.transactions, activeMonth, 6),
-    [data.budgets, data.transactions, activeMonth],
+    () => computeRolloverBalances(data.budgets, scopedTransactions, activeMonth, 6),
+    [data.budgets, scopedTransactions, activeMonth],
   );
 
   const flexSummary = useMemo(
     () =>
       computeFlexBudgetSummary({
         yearMonth: activeMonth,
-        monthlySummary,
+        monthlySummary: effectiveMonthlySummary,
         budgets: data.budgets,
-        transactions: data.transactions,
+        transactions: scopedTransactions,
         recurring: data.recurring,
       }),
-    [activeMonth, monthlySummary, data.budgets, data.transactions, data.recurring],
+    [activeMonth, effectiveMonthlySummary, data.budgets, scopedTransactions, data.recurring],
   );
 
   const monthlyExpenseCapSgd = useMemo(
@@ -245,26 +285,26 @@ export function OverviewTab({
 
   const cashflowBarMax = Math.max(
     1,
-    monthlySummary.totalIncomeSgd,
-    monthlySummary.totalExpensesSgd,
-    monthlySummary.totalSavingsSgd,
+    effectiveMonthlySummary.totalIncomeSgd,
+    effectiveMonthlySummary.totalExpensesSgd,
+    effectiveMonthlySummary.totalSavingsSgd,
   );
 
   const savingsRateClass =
-    monthlySummary.savingsRatePct >= 20
+    effectiveMonthlySummary.savingsRatePct >= 20
       ? 'pill pill-pos'
-      : monthlySummary.savingsRatePct > 0
+      : effectiveMonthlySummary.savingsRatePct > 0
         ? 'pill pill-sky'
         : 'pill pill-neutral';
 
   const normalizedCatQuery = categorySearch.trim().toLowerCase();
   const filteredCategories = normalizedCatQuery
-    ? monthlySummary.categories.filter(
+    ? effectiveMonthlySummary.categories.filter(
         (c) =>
           unsanitizeDisplay(c.category).toLowerCase().includes(normalizedCatQuery) ||
           c.bucket.toLowerCase().includes(normalizedCatQuery),
       )
-    : monthlySummary.categories;
+    : effectiveMonthlySummary.categories;
 
   const rawOrderedCards = getOrderedVisibleCards(userLayoutConfig, 'overview');
   const orderedCards =
@@ -472,6 +512,8 @@ export function OverviewTab({
         </div>
       ) : null}
 
+      <SyncConflictBanner />
+
       <div
         id="overview-subview-tabs"
         className="segmented-bar"
@@ -500,15 +542,49 @@ export function OverviewTab({
         </button>
       </div>
 
+      {availableOwners.length > 0 ? (
+        <div
+          id="household-owner-filter"
+          className="owner-filter-strip"
+          role="group"
+          aria-label="Filter Overview by household member"
+        >
+          <button
+            id="btn-owner-filter-ALL"
+            type="button"
+            className={`owner-filter-pill${ownerFilter === 'ALL' ? ' is-active' : ''}`}
+            aria-pressed={ownerFilter === 'ALL'}
+            onClick={() => setOwnerFilter('ALL')}
+          >
+            All
+          </button>
+          {availableOwners.map((member) => {
+            const active = ownerFilter.toLowerCase() === member.toLowerCase();
+            return (
+              <button
+                key={member}
+                id={`btn-owner-filter-${member.replace(/[^a-zA-Z0-9_-]/g, '_')}`}
+                type="button"
+                className={`owner-filter-pill${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                onClick={() => setOwnerFilter(member)}
+              >
+                {member}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       {overviewSubView === 'goals' ? (
         <>
           <GoalsDebtPanel />
-          <SingaporeWealthCard accounts={data.accounts} />
+          <SingaporeWealthCard accounts={scopedAccounts} />
         </>
       ) : (
       orderedCards.map((cardId) => {
         if (cardId === 'overview-sankey') {
-          return <CashflowSankeyCard key={cardId} monthlySummary={monthlySummary} />;
+          return <CashflowSankeyCard key={cardId} monthlySummary={effectiveMonthlySummary} />;
         }
 
         if (cardId === 'overview-pace') {
@@ -516,8 +592,8 @@ export function OverviewTab({
             <SpendingPaceCard
               key={cardId}
               yearMonth={activeMonth}
-              transactions={data.transactions}
-              accounts={data.accounts}
+              transactions={scopedTransactions}
+              accounts={scopedAccounts}
               monthlyBudgetLimitSgd={monthlyExpenseCapSgd}
             />
           );
@@ -526,7 +602,13 @@ export function OverviewTab({
         if (cardId === 'overview-summary') {
           return (
             <div key={cardId} className="overview-hero-grid">
-              <NetWorthCard onManageAccounts={handleManageAccounts} />
+              <NetWorthCard
+                onManageAccounts={handleManageAccounts}
+                netWorthOverride={scopedNetWorthOverride}
+                accountCountOverride={
+                  isOwnerFiltered ? scopedAccounts.length : undefined
+                }
+              />
 
               <section
                 className="card cashflow-card"
@@ -535,7 +617,7 @@ export function OverviewTab({
                 <div className="cashflow-header">
                   <h2 className="section-heading">Monthly Cashflow</h2>
                   <span className={savingsRateClass}>
-                    Savings Rate {monthlySummary.savingsRatePct.toFixed(1)}%
+                    Savings Rate {effectiveMonthlySummary.savingsRatePct.toFixed(1)}%
                   </span>
                 </div>
 
@@ -543,21 +625,21 @@ export function OverviewTab({
                   <div className="cashflow-cell">
                     <span className="cashflow-cell-label">Income</span>
                     <span className="tabular-num stealth-value cashflow-cell-value text-pos">
-                      {formatCurrency(monthlySummary.totalIncomeSgd)}
+                      {formatCurrency(effectiveMonthlySummary.totalIncomeSgd)}
                     </span>
                   </div>
 
                   <div className="cashflow-cell">
                     <span className="cashflow-cell-label">Spent</span>
                     <span className="tabular-num stealth-value cashflow-cell-value text-neg">
-                      {formatCurrency(monthlySummary.totalExpensesSgd)}
+                      {formatCurrency(effectiveMonthlySummary.totalExpensesSgd)}
                     </span>
                   </div>
 
                   <div className="cashflow-cell">
                     <span className="cashflow-cell-label">Saved</span>
                     <span className="tabular-num stealth-value cashflow-cell-value text-sky">
-                      {formatCurrency(monthlySummary.totalSavingsSgd)}
+                      {formatCurrency(effectiveMonthlySummary.totalSavingsSgd)}
                     </span>
                   </div>
                 </div>
@@ -567,19 +649,19 @@ export function OverviewTab({
                     {
                       id: 'income',
                       label: 'Income',
-                      value: monthlySummary.totalIncomeSgd,
+                      value: effectiveMonthlySummary.totalIncomeSgd,
                       cls: 'is-income',
                     },
                     {
                       id: 'spent',
                       label: 'Spent',
-                      value: monthlySummary.totalExpensesSgd,
+                      value: effectiveMonthlySummary.totalExpensesSgd,
                       cls: 'is-spent',
                     },
                     {
                       id: 'saved',
                       label: 'Saved',
-                      value: monthlySummary.totalSavingsSgd,
+                      value: effectiveMonthlySummary.totalSavingsSgd,
                       cls: 'is-saved',
                     },
                   ].map((bar) => (
@@ -620,20 +702,20 @@ export function OverviewTab({
                     ) : null}
                     <span
                       className={`tabular-num stealth-value ${
-                        monthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
+                        effectiveMonthlySummary.netCashflowSgd < 0 ? 'text-neg' : 'text-pos'
                       }`}
                     >
-                      {formatCurrency(monthlySummary.netCashflowSgd, 'SGD', {
+                      {formatCurrency(effectiveMonthlySummary.netCashflowSgd, 'SGD', {
                         signed: true,
                       })}
                     </span>
                   </div>
                 </div>
-                {(monthlySummary.unbudgetedSpentSgd ?? 0) > 0 ? (
+                {(effectiveMonthlySummary.unbudgetedSpentSgd ?? 0) > 0 ? (
                   <p className="cashflow-unbudgeted-note">
                     Includes{' '}
                     <span className="tabular-num stealth-value">
-                      {formatCurrency(monthlySummary.unbudgetedSpentSgd ?? 0)}
+                      {formatCurrency(effectiveMonthlySummary.unbudgetedSpentSgd ?? 0)}
                     </span>{' '}
                     unbudgeted spend counted in Wants.
                   </p>
@@ -850,7 +932,7 @@ export function OverviewTab({
                 </div>
               ) : (
                 <div className="allocation-list">
-                  {monthlySummary.buckets.map((b) => {
+                  {effectiveMonthlySummary.buckets.map((b) => {
                     const pctFill = Math.min(
                       100,
                       Math.max(
@@ -939,7 +1021,7 @@ export function OverviewTab({
               </div>
 
               <div className="card category-list-card">
-                {monthlySummary.categories.length === 0 ? (
+                {effectiveMonthlySummary.categories.length === 0 ? (
                   <div className="empty-state-box">
                     <span>No budget categories configured yet.</span>
                     <button

@@ -1,4 +1,9 @@
-ID,Name,Kind,Balance_SGD,Institution,UpdatedAt,Note
-acc-dbs,DBS Multiplier,Cash,8450,DBS Bank,2026-12-11,Salary crediting & daily expenses
-acc-ocbc,OCBC 360,Savings,24500,OCBC Bank,2026-12-11,High-yield emergency reserve
-acc-citi,Citi Cash Back Card,CreditCard,680,Citibank Singapore,2026-12-11,Current unbilled dining & petrol cycle
+ID,Name,Kind,Balance_SGD,Institution,UpdatedAt,Note,Currency,NativeBalance,Owner
+acc-dbs,DBS Multiplier,Cash,8450,DBS Bank,2026-12-11,Salary crediting & daily expenses,SGD,8450,Self
+acc-ocbc,OCBC 360,Savings,24500,OCBC Bank,2026-12-11,High-yield emergency reserve,SGD,24500,Joint
+acc-wise-usd,Wise USD Multi-Currency,Cash,1340,Wise Singapore,2026-12-11,USD travel & US ETF settlement float,USD,1000,Joint
+acc-citi,Citi Cash Back Card,CreditCard,680,Citibank Singapore,2026-12-11,Current unbilled dining & petrol cycle,SGD,680,Self
+acc-cpf-oa,CPF Ordinary Account,CPF_OA,42000,CPF Board,2026-12-11,Housing & CPF-IS reserve (non-liquid),SGD,42000,Self
+acc-cpf-sa,CPF Special Account,CPF_SA,18500,CPF Board,2026-12-11,Long-term retirement compounding,SGD,18500,Self
+acc-cpf-ma,CPF MediSave Account,CPF_MA,14200,CPF Board,2026-12-11,Healthcare & MediShield Life,SGD,14200,Self
+acc-srs,DBS SRS Account,SRS,12000,DBS Bank,2026-12-11,Supplementary Retirement Scheme (tax relief),SGD,12000,Self

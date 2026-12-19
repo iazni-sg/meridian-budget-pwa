@@ -125,3 +125,21 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches; `CVE-2026-140097` Vite `8.4.2` patched/tracked).
 - Playwright `e2e/run_qa.py`: `18/18` passed (`0` console errors, `0` page errors, `0` horizontal overflow), including Scenario 18 uploading `fixtures/starter-workbook/meridian-starter-test-workbook.json` via `#input-import-json` and verifying `"Imported"` toast + `"Japan Autumn Trip"`.
 - Retook and visually inspected toast-free `390×844` (`2x` DPR, `780×1688`, Dark Demo Mode) repo screenshots: `docs/screenshots/1-login.png` (`Forgot PIN?`), `docs/screenshots/2-overview.png` (TopBar Quick UI Switcher Palette icon + `Cashflow | Goals & Debt`), and `docs/screenshots/6-sheets.png` (`Sync | Backup | Security | Display` sub-tabs) — all crisp, zero clipping/overlap.
+
+## Track F4a QA — CPF/SRS Wealth, Multi-Currency Cash, Custom Benchmarks & Dividend Calendar (`4fb0f93`)
+- `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`95` files, `116` rules).
+- `npm test` (`vitest run`): `22` test files, `198/198` passed (adds Red-Green TDD `singaporeWealth.test.ts` `7/7`, `dividendInsights.test.ts` `2/2`, `SingaporeWealthCard.test.tsx` `2/2`, `DividendCalendarCard.test.tsx` `1/1`; updated `sheets.test.ts` `31/31`, `portfolioPerformance.test.ts` `8/8`, `calculations.test.ts` `20/20`).
+- `npm run build` (`tsc -b && vite build`): PASS (`15` Workbox precache entries, `2962.51 KiB`).
+- `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches; `CVE-2026-140097` Vite `8.4.2` patched).
+- GitHub Actions on `4fb0f93`: CI `50456764676` (`success`), Security Sentinel `50456764698` (`success`), Deploy PWA to GitHub Pages `50456764705` (`success`).
+
+## Track F4b QA — Household Owner Filter, Offline Sync Conflict Banner, Starter Fixture & E2E (`20/20`)
+- `npm run fixtures:starter`: PASS (`12 tabs`, `xlsx=21940 bytes`, now includes CPF/SRS accounts, Wise USD `nativeBalance`, and household `owner` tags).
+- `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`99` files, `116` rules).
+- `npm test` (`vitest run`): `24` test files, `203/203` passed (adds Red-Green TDD `syncConflict.test.ts` `4/4`, `SyncConflictBanner.test.tsx` `1/1`, and F4 fixture assertions in `starterFixture.test.ts` `3/3`).
+- `npm run build` (`tsc -b && vite build`): PASS (`15` Workbox precache entries, `2974.93 KiB` after visual polish).
+- `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches).
+- Playwright `e2e/run_qa.py`: `20/20` passed across `390×844`, `820×1180`, and `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow), adding Scenario 19 (CPF/SRS wealth card, GBP Cash FX preview, Dividend Calendar, custom benchmark `SGX:ES3` finite SVG & removal) and Scenario 20 (Overview ↔ Activity synced `Partner` owner filter, `#btn-simulate-conflict`, `#banner-sync-conflict`, Smart Merge, `Pre-Conflict Merge` snapshot, merged remote row).
+- Visually audited `390×844` (`2x` DPR) Dark & Light captures (`Overview` with `#household-owner-filter` + violet CPF/SRS Net Worth bar, `SingaporeWealthCard`, `DividendCalendarCard`, `SyncConflictBanner`); shortened CPF age-bracket/residency labels, added `align-items: end` on `.sg-wealth-card .form-row-2`, and darkened Light Mode `.dividend-cell.lvl-4` to `#047857` for crisp white-text contrast (re-verified). Refreshed `docs/screenshots/2-overview.png` and `docs/screenshots/5-invest.png` (`390×844` @2x Dark, toast-free). Minor non-blocking note: `SC/PR (S$15.3k)` clips the trailing `k)` by ~2px on `390px` 2-col select.
+- Port `4173` preview daemon killed and verified released (`PORT_4173_RELEASED`).
+

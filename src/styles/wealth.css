@@ -3162,8 +3162,12 @@
 }
 
 :root[data-theme='light'] .dividend-cell.lvl-4 {
-  background: rgba(4, 120, 87, 0.38);
+  background: #047857;
   color: #ffffff;
+}
+
+.sg-wealth-card .form-row-2 {
+  align-items: end;
 }
 
 .dividend-cell.is-selected {

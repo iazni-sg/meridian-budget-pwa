@@ -137,6 +137,12 @@ import {
   isDuplicateOfExisting,
   normalizeMerchantStem,
 } from '../services/recurringDetector';
+import { collectHouseholdOwners } from '../services/singaporeWealth';
+import {
+  computeWorkbookFingerprint,
+  detectWorkbookDivergence,
+  mergeWorkbooksPreferLocal,
+} from '../services/syncConflict';
 import {
   createSnapshotRecord,
   exportWorkbookJson,
@@ -175,6 +181,7 @@ import type {
   SheetHealthReport,
   SheetRecord,
   SnapshotRecord,
+  SyncConflictSummary,
   SyncStatus,
   ThemeMode,
   ToastMessage,
@@ -248,6 +255,14 @@ export interface FinanceContextValue {
   budgetMode: BudgetMode;
   uiPreset: UiPreset;
   customBenchmarks: string[];
+  ownerFilter: string;
+  setOwnerFilter: (owner: string) => void;
+  availableOwners: string[];
+  isOffline: boolean;
+  pendingSyncConflict: SyncConflictSummary | null;
+  resolveSyncConflict: (strategy: 'merge' | 'keep_local' | 'use_remote') => Promise<boolean>;
+  dismissSyncConflict: () => void;
+  simulateSyncConflict: () => void;
   userLayoutConfig: UserLayoutConfig;
   layoutEditorOpen: boolean;
   uiSwitcherOpen: boolean;
@@ -711,6 +726,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [customBenchmarks, setCustomBenchmarksState] = useState<string[]>(() =>
     parseCustomBenchmarksSetting((initialPrefs.customBenchmarks ?? []).join(',')),
   );
+  const [ownerFilter, setOwnerFilter] = useState<string>('ALL');
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+  const [pendingSyncConflict, setPendingSyncConflict] =
+    useState<SyncConflictSummary | null>(null);
   const [userLayoutConfig, setUserLayoutConfigState] =
     useState<UserLayoutConfig>(() =>
       sanitizeLayoutConfig(initialPrefs.layoutConfig),
@@ -805,6 +826,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const driveScanInFlightRef = useRef<boolean>(false);
   const syncInFlightRef = useRef<boolean>(false);
   const silentReconnectAttemptedRef = useRef<boolean>(false);
+  const lastSyncedFingerprintRef = useRef<string | null>(null);
   const performBackgroundPushRef = useRef<() => void>(() => {});
   const setBridgeConfigSync = useCallback((cfg: AppsScriptBridgeConfig | null) => {
     bridgeConfigRef.current = cfg;
@@ -813,6 +835,35 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
   );
+
+  // Track browser online/offline state for offline conflict & sync awareness
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setIsOffline(false);
+    };
+    const handleOffline = () => {
+      setIsOffline(true);
+      setSyncStatus((prev) =>
+        prev.phase === 'syncing'
+          ? prev
+          : {
+              ...prev,
+              phase: 'offline',
+              message:
+                dirtyCounterRef.current > 0
+                  ? `Offline — ${dirtyCounterRef.current} local change(s) queued`
+                  : 'Offline mode (saved locally)',
+            },
+      );
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Sync system dark/light preference listener
   useEffect(() => {
@@ -2838,6 +2889,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       applyRemoteSettings(workbook.data.settings);
       dirtyCounterRef.current = 0;
       lastPullMsRef.current = Date.now();
+      lastSyncedFingerprintRef.current = computeWorkbookFingerprint(loadedNormalized);
+      setPendingSyncConflict(null);
       setMode('live');
       if (!options?.viaBridge) {
         setSignedIn(true);
@@ -3389,6 +3442,38 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         message: `Syncing "${activeSheet?.title ?? bridge?.spreadsheetTitle ?? 'Meridian Workbook'}"…`,
       }));
       try {
+        if (dirtyCounterRef.current > 0 && lastSyncedFingerprintRef.current) {
+          try {
+            const remoteWb = bridge
+              ? await fetchWorkbookViaBridge(bridge)
+              : await fetchWorkbook(activeSheet!.spreadsheetId, token!);
+            const normalizedRemote = normalizeLoadedAppData(remoteWb.data);
+            const conflict = detectWorkbookDivergence({
+              lastSyncedFingerprint: lastSyncedFingerprintRef.current,
+              localData: data,
+              remoteData: normalizedRemote,
+              localDirtyCount: dirtyCounterRef.current,
+              remoteTitle: remoteWb.title,
+              remoteRawTabs: remoteWb.rawTabs,
+              remoteTabTitles: remoteWb.tabTitles,
+            });
+            if (conflict) {
+              setPendingSyncConflict(conflict);
+              setSyncStatus((prev) => ({
+                ...prev,
+                phase: 'error',
+                message: 'Sync paused — remote changes detected',
+              }));
+              pushToast(
+                'warning',
+                'Remote sheet changed while you had local edits. Choose Merge, Keep Local, or Use Sheet.',
+              );
+              return false;
+            }
+          } catch {
+            // Proceed to push if pre-check read fails transiently
+          }
+        }
         const res = bridge
           ? await syncWorkbookViaBridge(bridge, data, {
               settings: buildSettingsPayload(),
@@ -3436,6 +3521,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }
         dirtyCounterRef.current = 0;
         lastPullMsRef.current = Date.now();
+        lastSyncedFingerprintRef.current = computeWorkbookFingerprint(data);
+        setPendingSyncConflict(null);
         const resolvedId = activeSheet?.spreadsheetId ?? res.spreadsheetId;
         const resolvedTitle =
           activeSheet?.title ?? bridge?.spreadsheetTitle ?? 'Meridian Workbook';
@@ -3486,6 +3573,116 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     pushToast('success', 'Demo Mode changes saved locally.');
     return true;
   }, [mode, activeSheet, data, customBenchmarks, buildSettingsPayload, pushToast]);
+
+  const dismissSyncConflict = useCallback(() => {
+    setPendingSyncConflict(null);
+  }, []);
+
+  const simulateSyncConflict = useCallback(() => {
+    const baseline = JSON.parse(JSON.stringify(data)) as AppDataState;
+    const remote = JSON.parse(JSON.stringify(data)) as AppDataState;
+    const todayIso = `${activeMonth}-18`;
+    const sampleTxnId = 'txn-remote-conflict-demo';
+    remote.transactions = remote.transactions.filter((t) => t.id !== sampleTxnId);
+    if (remote.transactions.length > 0) {
+      remote.transactions[0] = {
+        ...remote.transactions[0],
+        note: `${remote.transactions[0].note} (edited on sheet)`.trim(),
+      };
+    }
+    remote.transactions.unshift({
+      id: sampleTxnId,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
+        ? todayIso
+        : new Date().toISOString().slice(0, 10),
+      type: 'Expense',
+      category: data.budgets[0]?.category ?? 'Dining',
+      amountSgd: 18.5,
+      note: 'Remote sheet entry (simulated)',
+      account: data.accounts[0]?.name,
+      owner: 'Partner',
+    });
+    const conflict = detectWorkbookDivergence({
+      lastSyncedFingerprint: computeWorkbookFingerprint(baseline),
+      localData: data,
+      remoteData: remote,
+      localDirtyCount: Math.max(1, dirtyCounterRef.current),
+      remoteTitle: activeSheet?.title ?? 'Meridian Test Workbook (Simulated)',
+    });
+    if (conflict) {
+      setPendingSyncConflict(conflict);
+      pushToast('info', 'Simulated offline sync conflict ready to review.');
+    }
+  }, [data, activeMonth, activeSheet, pushToast]);
+
+  const resolveSyncConflict = useCallback(
+    async (strategy: 'merge' | 'keep_local' | 'use_remote'): Promise<boolean> => {
+      if (!pendingSyncConflict) return false;
+      const snapLabel =
+        strategy === 'merge'
+          ? 'Pre-Conflict Merge'
+          : strategy === 'keep_local'
+            ? 'Pre-Conflict Keep Local'
+            : 'Pre-Conflict Use Remote';
+      await saveSnapshot(snapLabel, 'pre-repair');
+
+      const remoteData = normalizeLoadedAppData(pendingSyncConflict.remoteData);
+      const remoteFp = computeWorkbookFingerprint(remoteData);
+
+      if (strategy === 'merge') {
+        const result = mergeWorkbooksPreferLocal(data, remoteData);
+        const nextState = withDailyCheckpoint(result.merged);
+        setData(nextState);
+        lastSyncedFingerprintRef.current = remoteFp;
+        setPendingSyncConflict(null);
+        markLocalEdit(
+          `Conflict merged (+${result.addedFromRemoteCount} remote, kept ${result.keptLocalConflictCount} local)`,
+        );
+        if (mode === 'live' && (bridgeConfigRef.current || activeSheet)) {
+          setTimeout(() => performBackgroundPushRef.current(), 80);
+        }
+        pushToast(
+          'success',
+          `Merged +${result.addedFromRemoteCount} remote record(s), kept ${result.keptLocalConflictCount} local edit(s).`,
+        );
+        return true;
+      }
+
+      if (strategy === 'keep_local') {
+        lastSyncedFingerprintRef.current = remoteFp;
+        setPendingSyncConflict(null);
+        markLocalEdit('Resolved sync conflict (kept local changes)');
+        if (mode === 'live' && (bridgeConfigRef.current || activeSheet)) {
+          setTimeout(() => performBackgroundPushRef.current(), 80);
+        }
+        pushToast('success', 'Kept local changes. Snapshot saved for rollback.');
+        return true;
+      }
+
+      const nextState = withDailyCheckpoint(remoteData);
+      setData(nextState);
+      dirtyCounterRef.current = 0;
+      lastSyncedFingerprintRef.current = remoteFp;
+      setPendingSyncConflict(null);
+      setSyncStatus({
+        phase: 'synced',
+        lastSyncedAt: new Date().toISOString(),
+        message: `Loaded "${pendingSyncConflict.remoteTitle}"`,
+      });
+      pushToast('success', 'Applied remote sheet version. Snapshot saved for rollback.');
+      return true;
+    },
+    [
+      pendingSyncConflict,
+      saveSnapshot,
+      data,
+      withDailyCheckpoint,
+      markLocalEdit,
+      mode,
+      activeSheet,
+      pushToast,
+    ],
+  );
 
   const performBackgroundPush = useCallback(async (): Promise<void> => {
     const bridge = bridgeConfigRef.current;
@@ -3578,6 +3775,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
       if (dirtyCounterRef.current <= snapshotDirtyCount) {
         dirtyCounterRef.current = 0;
+        lastSyncedFingerprintRef.current = computeWorkbookFingerprint(data);
       }
       const resolvedId = activeSheet?.spreadsheetId ?? res.spreadsheetId;
       if (resolvedId) {
@@ -3668,6 +3866,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           lastPullMsRef.current = Date.now();
           void fetchWorkbookViaBridge(bridge)
             .then((wb) => {
+              const normalized = normalizeLoadedAppData(wb.data);
               if (dirtyCounterRef.current === 0) {
                 doctorRawTabsRef.current = {
                   rawTabs: wb.rawTabs,
@@ -3675,13 +3874,27 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                   simulated: false,
                 };
                 setHealthReport(diagnoseWorkbook(wb.rawTabs, wb.tabTitles));
-                setData(normalizeLoadedAppData(wb.data));
+                setData(normalized);
+                lastSyncedFingerprintRef.current = computeWorkbookFingerprint(normalized);
                 applyRemoteSettings(wb.data.settings);
                 setSyncStatus({
                   phase: 'synced',
                   lastSyncedAt: new Date().toISOString(),
                   message: `Synced "${wb.title}" via Seamless Bridge`,
                 });
+              } else {
+                const conflict = detectWorkbookDivergence({
+                  lastSyncedFingerprint: lastSyncedFingerprintRef.current,
+                  localData: latestDataRef.current,
+                  remoteData: normalized,
+                  localDirtyCount: dirtyCounterRef.current,
+                  remoteTitle: wb.title,
+                  remoteRawTabs: wb.rawTabs,
+                  remoteTabTitles: wb.tabTitles,
+                });
+                if (conflict) {
+                  setPendingSyncConflict(conflict);
+                }
               }
             })
             .catch(() => {
@@ -3694,6 +3907,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           lastPullMsRef.current = Date.now();
           void fetchWorkbook(activeSheet.spreadsheetId, token)
             .then((wb) => {
+              const normalized = normalizeLoadedAppData(wb.data);
               if (dirtyCounterRef.current === 0) {
                 doctorRawTabsRef.current = {
                   rawTabs: wb.rawTabs,
@@ -3701,13 +3915,27 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                   simulated: false,
                 };
                 setHealthReport(diagnoseWorkbook(wb.rawTabs, wb.tabTitles));
-                setData(normalizeLoadedAppData(wb.data));
+                setData(normalized);
+                lastSyncedFingerprintRef.current = computeWorkbookFingerprint(normalized);
                 applyRemoteSettings(wb.data.settings);
                 setSyncStatus({
                   phase: 'synced',
                   lastSyncedAt: new Date().toISOString(),
                   message: `Synced "${wb.title}"`,
                 });
+              } else {
+                const conflict = detectWorkbookDivergence({
+                  lastSyncedFingerprint: lastSyncedFingerprintRef.current,
+                  localData: latestDataRef.current,
+                  remoteData: normalized,
+                  localDirtyCount: dirtyCounterRef.current,
+                  remoteTitle: wb.title,
+                  remoteRawTabs: wb.rawTabs,
+                  remoteTabTitles: wb.tabTitles,
+                });
+                if (conflict) {
+                  setPendingSyncConflict(conflict);
+                }
               }
             })
             .catch(() => {
@@ -4972,6 +5200,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [data.recurring],
   );
 
+  const availableOwners = useMemo(
+    () => collectHouseholdOwners(data.transactions, data.accounts),
+    [data.transactions, data.accounts],
+  );
+
   const bridgeConnected = Boolean(bridgeConfig);
   const bridgePersistedInVault = Boolean(bridgeConfig && pinMeta.enabled);
 
@@ -4991,6 +5224,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       budgetMode,
       uiPreset,
       customBenchmarks,
+      ownerFilter,
+      setOwnerFilter,
+      availableOwners,
+      isOffline,
+      pendingSyncConflict,
+      resolveSyncConflict,
+      dismissSyncConflict,
+      simulateSyncConflict,
       userLayoutConfig,
       layoutEditorOpen,
       uiSwitcherOpen,
@@ -5141,6 +5382,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       budgetMode,
       uiPreset,
       customBenchmarks,
+      ownerFilter,
+      availableOwners,
+      isOffline,
+      pendingSyncConflict,
+      resolveSyncConflict,
+      dismissSyncConflict,
+      simulateSyncConflict,
       userLayoutConfig,
       layoutEditorOpen,
       uiSwitcherOpen,
