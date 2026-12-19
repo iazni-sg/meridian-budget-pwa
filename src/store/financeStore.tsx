@@ -2033,6 +2033,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       budgetMode,
       uiPreset,
       customBenchmarks,
+      categoryStyles,
       driveFolder,
       persistSnapshotList,
       withDailyCheckpoint,
