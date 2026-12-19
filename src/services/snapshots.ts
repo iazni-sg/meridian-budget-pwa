@@ -94,6 +94,9 @@ function validateTransaction(item: unknown, idx: number): Transaction {
   if (typeof item.entryStatus === 'string' && VALID_ENTRY_STATUSES.has(item.entryStatus)) {
     out.entryStatus = item.entryStatus as Transaction['entryStatus'];
   }
+  if (typeof item.subcategory === 'string' && item.subcategory.trim()) {
+    out.subcategory = item.subcategory.trim();
+  }
   return out;
 }
 
@@ -117,12 +120,23 @@ function validateBudget(item: unknown, idx: number): BudgetCategory {
     throw new Error(`Invalid budget fields at index ${idx}.`);
   }
 
-  return {
+  const out: BudgetCategory = {
     id,
     category,
     bucket: bucket as BudgetCategory['bucket'],
     monthlyLimitSgd,
   };
+  if (item.rollover === true) {
+    out.rollover = true;
+  }
+  if (
+    item.flexGroup === 'fixed' ||
+    item.flexGroup === 'non_monthly' ||
+    item.flexGroup === 'flexible'
+  ) {
+    out.flexGroup = item.flexGroup;
+  }
+  return out;
 }
 
 function validateRecurring(item: unknown, idx: number): RecurringItem {
@@ -159,6 +173,9 @@ function validateRecurring(item: unknown, idx: number): RecurringItem {
     nextDueDate,
     active,
   };
+  if (typeof item.type === 'string' && VALID_TXN_TYPES.has(item.type)) {
+    out.type = item.type as RecurringItem['type'];
+  }
   if (typeof item.note === 'string' && item.note.length > 0) {
     out.note = item.note;
   }
@@ -387,6 +404,67 @@ function validateAppDataState(candidate: unknown): AppDataState {
             snapshotId: typeof l.snapshotId === 'string' ? l.snapshotId : '',
           }))
       : [],
+    ...(isPlainRecord(candidate.settings)
+      ? {
+          settings: Object.fromEntries(
+            Object.entries(candidate.settings).filter(
+              ([k, v]) => typeof k === 'string' && typeof v === 'string',
+            ),
+          ) as Record<string, string>,
+        }
+      : {}),
+    ...(Array.isArray(candidate.netWorthLog)
+      ? {
+          netWorthLog: candidate.netWorthLog as AppDataState['netWorthLog'],
+        }
+      : {}),
+    ...(isPlainRecord(candidate.priceHistory)
+      ? {
+          priceHistory: candidate.priceHistory as AppDataState['priceHistory'],
+        }
+      : {}),
+    ...(Array.isArray(candidate.goals)
+      ? {
+          goals: candidate.goals
+            .filter(isPlainRecord)
+            .filter(
+              (g) =>
+                typeof g.id === 'string' &&
+                typeof g.name === 'string' &&
+                typeof g.targetSgd === 'number' &&
+                Number.isFinite(g.targetSgd) &&
+                typeof g.currentSgd === 'number' &&
+                Number.isFinite(g.currentSgd),
+            )
+            .map((g) => ({
+              id: String(g.id).trim(),
+              name: String(g.name).trim(),
+              kind:
+                g.kind === 'sinking' || g.kind === 'debt' ? g.kind : 'savings',
+              targetSgd: g.targetSgd as number,
+              currentSgd: g.currentSgd as number,
+              monthlyContributionSgd:
+                typeof g.monthlyContributionSgd === 'number' &&
+                Number.isFinite(g.monthlyContributionSgd)
+                  ? g.monthlyContributionSgd
+                  : 0,
+              ...(typeof g.targetDate === 'string' && g.targetDate
+                ? { targetDate: g.targetDate }
+                : {}),
+              ...(typeof g.aprPct === 'number' && Number.isFinite(g.aprPct)
+                ? { aprPct: g.aprPct }
+                : {}),
+              ...(typeof g.minPaymentSgd === 'number' &&
+              Number.isFinite(g.minPaymentSgd)
+                ? { minPaymentSgd: g.minPaymentSgd }
+                : {}),
+              ...(typeof g.linkedCategory === 'string' && g.linkedCategory
+                ? { linkedCategory: g.linkedCategory }
+                : {}),
+              ...(typeof g.note === 'string' && g.note ? { note: g.note } : {}),
+            })) as AppDataState['goals'],
+        }
+      : {}),
   };
 }
 

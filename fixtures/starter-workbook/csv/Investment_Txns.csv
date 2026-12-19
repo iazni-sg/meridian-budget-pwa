@@ -1,0 +1,10 @@
+ID,Date,Action,ExchangeTicker,Shares,PricePerShare,Fee,Currency,Note
+inv-01,2026-02-18,BUY,SGX:D05,200,35.2,10,SGD,DBS Group Holdings core dividend position
+inv-02,2026-03-10,BUY,NYSE:VOO,12,485,2,USD,Core S&P 500 ETF entry
+inv-03,2026-04-15,BUY,NASDAQ:NVDA,25,112,2.5,USD,AI compute secular growth tranche
+inv-04,2026-05-06,BUY,SGX:ES3,1000,3.38,5,SGD,Straits Times Index ETF allocation
+inv-05,2026-08-20,BUY,NASDAQ:NVDA,15,128,2.5,USD,Added on Q3 pullback
+inv-06,2026-08-25,DIVIDEND,SGX:D05,1,108,0,SGD,DBS interim dividend S$0.54/sh
+inv-07,2026-09-10,BUY,NYSE:VOO,8,525,2,USD,Q3 VOO DCA tranche
+inv-08,2026-09-12,DIVIDEND,SGX:ES3,1,55,0,SGD,STI ETF semi-annual distribution
+inv-09,2026-10-02,DIVIDEND,NYSE:VOO,1,34.6,0,USD,Q3 VOO quarterly dividend payout

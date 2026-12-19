@@ -1474,6 +1474,22 @@ def main() -> int:
         page.locator("#btn-close-ui-switcher").click()
         page.locator("#card-overview-pace").wait_for(state="visible")
 
+        # Verify importing the repo's synthetic 12-tab starter JSON fixture via Vault Backup
+        fixture_json_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "fixtures",
+            "starter-workbook",
+            "meridian-starter-test-workbook.json",
+        )
+        assert os.path.exists(fixture_json_path), f"Missing starter fixture: {fixture_json_path}"
+        page.locator("#nav-sheets").click()
+        page.locator("#btn-vault-tab-backup").click()
+        page.locator("#input-import-json").set_input_files(fixture_json_path)
+        page.locator(".toast-text", has_text="Imported").first.wait_for(state="visible")
+        page.locator("#nav-overview").click()
+        page.locator("#btn-overview-goals").click()
+        page.locator("#card-savings-goals").get_by_text("Japan Autumn Trip").wait_for(state="visible")
+
         assert len(console_errors) == 0, f"Console errors detected: {console_errors}"
         assert len(page_errors) == 0, f"Uncaught page errors detected: {page_errors}"
 

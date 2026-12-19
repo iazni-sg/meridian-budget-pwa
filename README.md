@@ -12,11 +12,11 @@ Zero-cost, private, dark/light-mode iOS Progressive Web App backed by your own G
 
 | Path | Who It’s For | Setup Time | Account Requirements |
 | --- | --- | --- | --- |
-| **1. Instant Demo Mode** | Anyone exploring features & UI | **0 sec** | None — open the [Live PWA](https://iazni-sg.github.io/meridian-budget-pwa/) and explore offline sample data |
-| **2. Private Apps Script Bridge (`sheets.new`)** *(Recommended)* | **Any Gmail user** who wants live personal sync & iPhone PWA auto-sync | **~2 min** | Any personal `@gmail.com` account — **zero Google Cloud Console**, **zero 100-user Testing cap**, **zero 7-day OAuth expiry**; Meridian auto-bootstraps all 8 tabs + live formulas on first connect |
+| **1. Instant Demo / Local-Only Private Mode** | Anyone exploring or using Meridian offline **without Google Sheets API** | **0 sec** | None — start **Local-Only Private Mode** (`Local Vault` pill) with 6-digit PIN + 24-char Recovery Key & JSON/CSV backups |
+| **2. Private Apps Script Bridge (`sheets.new`)** *(Recommended)* | **Any Gmail user** who wants live personal sync & iPhone PWA auto-sync | **~2 min** | Any personal `@gmail.com` account — **zero Google Cloud Console**, **zero 100-user Testing cap**, **zero 7-day OAuth expiry**; Meridian auto-bootstraps tabs + live formulas on first connect |
 | **3. Self-Hosted Fork + BYO OAuth** | Developers who want direct browser OAuth or custom hosting | **~10 min** | GitHub Pages / Vercel fork + free Google Cloud OAuth Web Client ID (*Testing* mode) |
 
-See **[SETUP.md](./SETUP.md)** for the step-by-step quickstart.
+See **[SETUP.md](./SETUP.md)** for the step-by-step quickstart — including **Using Meridian Without Google Sheets API** and importing the synthetic 12-tab starter test workbook in [`fixtures/starter-workbook/`](./fixtures/starter-workbook/).
 
 ---
 
@@ -26,55 +26,64 @@ See **[SETUP.md](./SETUP.md)** for the step-by-step quickstart.
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/screenshots/1-login.png" alt="Vault lock screen with PIN keypad" width="240"><br><b>1. Vault Lock</b></td>
-    <td align="center" width="33%"><img src="docs/screenshots/2-overview.png" alt="Budget Overview tab with net worth and monthly cashflow" width="240"><br><b>2. Overview</b></td>
+    <td align="center" width="33%"><img src="docs/screenshots/1-login.png" alt="Vault lock screen with PIN keypad and Forgot PIN recovery" width="240"><br><b>1. Vault Lock</b></td>
+    <td align="center" width="33%"><img src="docs/screenshots/2-overview.png" alt="Budget Overview tab with Quick UI Switcher and Cashflow/Goals toggle" width="240"><br><b>2. Overview</b></td>
     <td align="center" width="33%"><img src="docs/screenshots/3-activity.png" alt="Activity tab with search, filters and transactions" width="240"><br><b>3. Activity</b></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/4-recurring.png" alt="Recurring bills and 30/60/90-day bill calendar" width="240"><br><b>4. Recurring</b></td>
     <td align="center"><img src="docs/screenshots/5-invest.png" alt="Investments tab with holdings and sparklines" width="240"><br><b>5. Invest</b></td>
-    <td align="center"><img src="docs/screenshots/6-sheets.png" alt="Sheets and Security Vault tab" width="240"><br><b>6. Sheets</b></td>
+    <td align="center"><img src="docs/screenshots/6-sheets.png" alt="Sheets and Security Vault with 4 sub-tabs" width="240"><br><b>6. Sheets Vault</b></td>
   </tr>
 </table>
 
 | # | Screen | What it does |
 |---|--------|--------------|
-| 1 | **Vault Lock** | Optional **6-digit PIN** (auto-unlocks on the 6th digit; legacy 4–8 digit PINs still unlock) and **Face ID / Passkey (WebAuthn PRF)**. Local cache & snapshots are encrypted with **AES-256-GCM** (PBKDF2-SHA256, 600,000 iterations); **Emergency Wipe Local Cache** erases everything on device. |
-| 2 | **Overview** | Month picker, sticky **+ Add** pill on mobile, **Net Worth** (segmented `%` bar + Last Month / YTD deltas), monthly **Cashflow** (with **Safe-to-Spend** & `S$/day` allowance + expandable unpaid bills), **50 / 30 / 20** bars, and interactive **Cashflow Sankey**. |
+| 1 | **Vault Lock** | Optional **6-digit PIN** (auto-unlocks on the 6th digit; legacy 4–8 digit PINs still unlock), **Face ID / Passkey (WebAuthn PRF)**, and **Forgot PIN?** recovery drawer supporting **24-char Recovery Key reset** (preserves local data) or **Reset Local Vault & Re-Sync**. Local cache & snapshots stay encrypted with **AES-256-GCM** (PBKDF2-SHA256, 600,000 iterations). |
+| 2 | **Overview** | TopBar **Quick UI Switcher**, sticky **+ Add** pill on mobile, **Cashflow \| Goals & Debt** sub-view toggle, **Net Worth**, **Safe-to-Spend** (`S$/day` + unpaid bills), **50/30/20 \| Flex Mode** toggle, **Rollover** carry-in pills, **Cashflow Sankey**, **Spending Pace SVG** + **Age of Money**, **Emergency Fund Runway**, **Goals & Sinking Funds**, and **Debt Snowball vs. Avalanche** simulator. |
 | 3 | **Activity** | Every transaction for the selected month with search, type chips (`All` / `Expense` / `Income` / `Savings`), `All` / `Manual` / `Imported` source filters, subcategories, and per-row **Edit**, **Dup**, **Split**, and **Del**. Includes the local **SG Bank PDF/CSV Importer**. |
 | 4 | **Recurring** | Bills, subscriptions, savings DCA, and **recurring income** (Salary), plus **30/60/90-Day Bill Calendar** with SVG cash runway chart, low-balance alert threshold line, daily bill timeline, RFC-5545 **`.ics` export**, and one-tap **Log & Advance**. |
 | 5 | **Invest** | Portfolio value in SGD, today's P&L, unrealized return, and dividends; **Emerald/Coral** interactive performance chart across 9 ranges with `GOOGLEFINANCE` benchmarks; **Holdings** with 30-day sparklines and **Ledger** of trades. Includes the **IBKR CSV Importer**. |
-| 6 | **Sheets** | **Seamless Zero-Tap Sync (`sheets.new` Apps Script Bridge with auto-bootstrap)**, optional standard OAuth sign-in, dynamic origin guidance, Sheet switching/reset, Drive Statement Folder linking, Sheet Doctor, snapshots, schema upgrade, and AES-256-GCM vault settings. |
+| 6 | **Sheets Vault** | Organized into **4 sub-tabs (`Sync` \| `Backup` \| `Security` \| `Display`)** with smart cross-tab search: Apps Script Bridge auto-bootstrap, optional OAuth, Drive Statement Folder, Sheet Doctor, 15 JSON Snapshots, **Change PIN + Recovery Key**, Appearance/Density/Budget Mode/**Full \| Simple** UI preset, and **No Google Sheets API** guide. |
 
 ---
 
 ## Key Features
 
-- **Overview, Safe-to-Spend & Cashflow Sankey:**
-  - Hero **Net Worth** (`Cash & Savings + Investments - Debt/Credit Cards`) across linked accounts with segmented `%` allocation bar and green/red Last Month & YTD deltas.
-  - Monthly **Cashflow** strip (`Income`, `Expenses`, `Savings`, `Unallocated`, `Savings Rate %`) with embedded **Safe-to-Spend** (`Income - Spent - Saved - Unpaid Due Bills` + `S$/day` daily allowance and expandable unpaid bill list).
-  - Interactive **Cashflow Sankey** (`Income → Needs 50% / Wants 30% / Savings 20% / Remaining` with proportional ribbons, Coral overspend indicator, click/keyboard row focus readout, and Stealth Mode privacy blur).
-  - **Stealth Mode** (`Eye` / `EyeOff`), **System Auto / Dark / Light** theme, **Standard / Compact** density, raised centre **Overview** nav hero button, customizable drag/reorder **Layout Editor** (synced via optional `Settings` tab), and docked mobile **+ Add** pill.
+- **Overview, Safe-to-Spend, Sankey, Spending Pace & Age of Money (Tracks F1 & F3):**
+  - Hero **Net Worth** (`Cash & Savings + Investments - Debt/Credit Cards`) with segmented `%` bar and Last Month / YTD deltas.
+  - Monthly **Cashflow** strip with embedded **Safe-to-Spend** (`Income - Spent - Saved - Unpaid Due Bills` + `S$/day` allowance and expandable unpaid bills).
+  - Toggleable **50 / 30 / 20** vs. **Flex Mode** (`Fixed Bills`, `Non-Monthly / Sinking`, `Flexible Spend`, `Savings & Investing`) inline on Overview, in the **Quick UI Switcher**, or in **Sheets → Display** (`Settings` synced).
+  - Per-category **Rollover unused cap** flag carrying unspent allowance forward safely (starting from earliest transaction month only).
+  - Interactive **Cashflow Sankey** (`Income → Needs / Wants / Savings / Remaining`) and **Spending Pace SVG** (daily cumulative expenses vs. pro-rata budget ceiling) paired with FIFO **Age of Money** (`days`).
+  - **Quick UI Switcher** modal in the TopBar for instant **Auto / Dark / Light**, **Standard / Compact**, **50/30/20 / Flex**, **Full / Simple** complexity preset (hides Sankey & Spending Pace in Simple mode), **Stealth Mode**, **Reorder Cards**, and the **No Google Sheets API** guide.
+- **Goals, Sinking Funds & Debt Payoff Planner (Track F2):**
+  - **Emergency Fund Runway** calculated from liquid `Cash` + `Savings` accounts and average completed-month `Needs` burn (falling back to budgets/recurring).
+  - **Goals & Sinking Funds** CRUD with monthly pacing badges (`On Track`, `Behind`, `Funded`) and **Spend** drawdown logging (`Excluded` `Expense` txn tagged `goal-drawdown:<id>` so operating spend is never distorted).
+  - **Debt Snowball vs. Avalanche Simulator** (600-month cap, negative-amortization guard, extra monthly payment slider, total interest & Avalanche savings comparison).
 - **Activity, Quick Add & SG Bank PDF/CSV Importer:**
   - Keyword search, type chips, category + subcategory catalog, `All | Manual | Imported` source filters, split transactions, duplicate, and edit/delete.
   - Local **SG Bank PDF & CSV Importer** via `pdfjs-dist` Web Worker for **UOB Bank Account PDFs**, **UOB Credit Card PDFs**, **Check-MCC CSVs**, **DBS & OCBC native CSVs**, and **DBS/OCBC Beta PDFs** — with password unlock, OWASP-safe **Clean CSV** & **Mass Export**, PII scrubbing, automatic `Transfer` exclusion, **Recurring Schedule Sync & Overlap Check**, **4-Bucket Human Confirmation Diff**, `Pre-Bank Import` snapshot, and auto-sync.
 - **Recurring Bills, Income & 30/60/90-Day Bill Calendar:**
   - Monthly normalized totals across `Weekly`, `Biweekly`, `Monthly`, `Quarterly`, and `Yearly` schedules (`Expense`, `Savings`, and `Income`).
-  - **30/60/90-Day Bill Calendar** forecasting cash runway from current liquid balance with configurable low-balance alert threshold, dashed Coral threshold line & breach banner, bill/income names per day, inactive-schedule empty state, and one-tap RFC-5545 **`.ics` calendar export**.
-  - 1-tap **Log & Advance** with UTC month-end clamping (e.g., `2026-01-31` → `2026-02-28`) plus deduplicated recurring-payment suggestions from imported bank statements.
+  - **30/60/90-Day Bill Calendar** forecasting cash runway with configurable low-balance alert threshold, dashed Coral threshold line & breach banner, bill/income names per day, inactive-schedule empty state, and one-tap RFC-5545 **`.ics` calendar export**.
+  - 1-tap **Log & Advance** with UTC month-end clamping plus deduplicated recurring-payment suggestions from imported bank statements.
 - **Yahoo Finance-Style Investments + IBKR CSV Importer:**
-  - SGD portfolio summary across 6 currencies (`SGD`, `USD`, `GBP`, `HKD`, `EUR`, `CNH`) with live `GOOGLEFINANCE("CURRENCY:...")` FX conversion inside Google Sheets (deterministic offline series in Demo Mode).
+  - SGD portfolio summary across 6 currencies (`SGD`, `USD`, `GBP`, `HKD`, `EUR`, `CNH`) with live `GOOGLEFINANCE("CURRENCY:...")` FX conversion inside Google Sheets.
   - Multi-file **IBKR CSV Importer** (*Smart Merge* for YTD Activity Statements + Transaction History dividend backfills, cross-currency dedup, exchange translation, **4-Bucket Human Confirmation Diff**, PII discard, and `Pre-IBKR Import` snapshot).
-  - **Emerald/Coral** interactive performance chart (`1W`, `MTD`, `1M`, `3M`, `YTD`, `1Y`, `2Y`, `5Y`, `All`; Value / P&L / Return %; `SGD` / `USD` / `GBP`; `LON:CSPX`, `LON:CNDX`, `LON:VWRA`, `LON:VALU` benchmarks via hidden `Price_History` tab over Sheets API v4 — no extra Google Cloud APIs needed). Optional Twelve Data / EODHD backfill keys stay strictly in RAM.
-- **Sheets Vault, Auto-Bootstrap, Sheet Doctor & Version Control:**
-  - **Blank `sheets.new` Auto-Bootstrap:** Connecting a brand-new blank spreadsheet through the private Apps Script Bridge automatically creates all **8 core tabs** (`Transactions!A1:M`, `Budgets`, `Recurring!A1:I`, `Investment_Txns`, `Holdings`, `Accounts`, `Merchant_Rules`, `Import_Log`) plus live `SUMIFS` / `GOOGLEFINANCE` formulas and optional v3 tabs (`Settings`, `NetWorth_Log`, hidden `Price_History`) via `repairWorkbook`.
-  - **Bridge-Connected Reset:** **Reset Connected Sheet via Bridge** re-initializes the linked workbook to Starter or Blank template without requiring OAuth.
-  - **Google Drive Statement Folder:** Immutable Folder ID tracking with opt-in `drive.readonly` or zero-prompt Bridge proxy (`MERIDIAN_ALLOWED_FOLDER_ID`) + 15-min foreground scan.
-  - **Sheet Doctor** health scanner (0–100 score) with pre-repair snapshots, **15 local JSON Snapshots**, workbook JSON backup import/export, and OWASP-safe CSV exports.
+  - **Emerald/Coral** interactive performance chart across 9 ranges and 4 `LON:` benchmarks via hidden `Price_History` tab over Sheets API v4. Optional Twelve Data / EODHD backfill keys stay strictly in RAM.
+- **3-Path PIN Recovery, Vault Sub-Tabs & No-API Local-Only Private Mode:**
+  - **Path 1 — Change PIN** inside `Sheets → Security` (verifies current PIN, re-encrypts vault/snapshots/bridge/OAuth cache, rotates Recovery Key).
+  - **Path 2 — One-Time 24-Char Recovery Key** (CSPRNG alphabet, PBKDF2-600k + AES-256-GCM wrapped PIN) generated on setup/rotation and accepted in Lock Screen **Forgot PIN?** to reset your PIN **without losing local vault data**.
+  - **Path 3 — Reset Local Vault & Re-Sync** from the Lock Screen (two-step confirmation wipes local device cache so you can re-sync cleanly from Google Sheets or import a JSON backup).
+  - **No Google API? Guide Modal** (`#modal-no-api-guide`) + 1-tap **Start Local-Only Private Mode** (`Local Vault` pill) for offline encrypted budgeting with JSON/CSV backups.
+- **Sheets Vault, Auto-Bootstrap, Sheet Doctor & 12-Tab Synthetic Starter Workbook:**
+  - **Blank `sheets.new` Auto-Bootstrap** via private Apps Script Bridge creates all core tabs + live `SUMIFS` / `GOOGLEFINANCE` formulas and optional v3 tabs (`Settings`, `NetWorth_Log`, hidden `Price_History`, `Goals`) via `repairWorkbook`, plus **Reset Connected Sheet via Bridge**.
+  - **Backward-compatible Schema v3:** Optional `Budgets!G:H` (`Rollover`, `FlexGroup`) and `Goals` tab (`A1:K`); legacy 6-col `Budgets` sheets keep a **`100/100`** Sheet Doctor health score.
+  - **Repo Starter Test Workbook:** [`fixtures/starter-workbook/`](./fixtures/starter-workbook/) ships a 100% synthetic 12-tab `.xlsx` (live `<f>` formulas), `.json` backup, and 12 OWASP-sanitized CSVs generated cleanly via `npm run fixtures:starter`.
 - **OWASP Security & Automated Security Sentinel:**
   - **PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM** local vault encryption, auto-lock inactivity timer, exponential-backoff lockout, and WebAuthn PRF Face ID / Passkey unlock.
-  - Automated CI & weekly **Security Sentinel** (`npm run security:check -- --strict`) checking `npm audit`, live **OSV.dev**, **CISA KEV**, **Node 24 LTS**, **2026 PQC CBOM**, SHA-pinned GitHub Actions, HSTS/CSP headers, and leaked secrets, plus Dependabot.
-  - Memory-only OAuth tokens, strict spreadsheet/CSV/ICS escaping, and URL/input allowlisting.
+  - Automated CI & weekly **Security Sentinel** (`npm run security:check -- --strict`) checking `npm audit`, live **OSV.dev**, **CISA KEV** (refined NPM-ecosystem matcher), **Node 24 LTS**, **2026 PQC CBOM**, SHA-pinned GitHub Actions, HSTS/CSP headers, and leaked secrets.
 
 ---
 
@@ -86,11 +95,11 @@ See **[SETUP.md](./SETUP.md)** for the step-by-step quickstart.
 | UI Framework | **React 19** (`react` 19.3) | Single-store context (`src/store/financeStore.tsx`) with 5-tab mobile-first shell |
 | Type System | **TypeScript 7** (`~7.0.2`) | Project references (`npm run typecheck` runs `tsc -b --noEmit`) |
 | PDF Extraction | **`pdfjs-dist`** | Bundled Web Worker PDF text extraction (`worker-src 'self' blob:`) running 100% locally |
-| Styling | **Pure Vanilla CSS** | Obsidian/slate + light tokens (`tokens.css`, `global.css`, `budget.css`, `wealth.css`), iOS safe-area insets, 44px tap targets |
-| Cryptography | **Web Crypto API** | Native `crypto.subtle` PBKDF2-HMAC-SHA256 + AES-256-GCM (`src/security/crypto.ts`) |
+| Styling | **Pure Vanilla CSS** | Obsidian/slate + daylight light tokens (`tokens.css`, `global.css`, `budget.css`, `wealth.css`), iOS safe-area insets, 44px tap targets |
+| Cryptography | **Web Crypto API** | Native `crypto.subtle` PBKDF2-HMAC-SHA256 + AES-256-GCM (`src/security/crypto.ts`, `pinLock.ts`) |
 | PWA & Offline | **`vite-plugin-pwa`** | Auto-update Service Worker (`clientsClaim`, `skipWaiting`), `standalone` manifest, Workbox `NetworkOnly` for Google APIs |
-| Cloud Backend | **Apps Script Bridge + Google Sheets API v4** | Zero-tap Apps Script Web App (`doPost`) + optional GIS OAuth (`spreadsheets`) |
-| Quality Tooling | **Vitest 5**, **Oxlint**, **Playwright** | Unit & component suite, 0-warning lint, 16-scenario mobile & desktop E2E suite |
+| Cloud Backend | **Apps Script Bridge + Google Sheets API v4** | Optional — works 100% offline in Local-Only Private Mode or syncs via Apps Script / GIS OAuth |
+| Quality Tooling | **Vitest 5**, **Oxlint**, **Playwright** | **18 test files / 183 tests**, 0-warning lint, **18-scenario** mobile & desktop E2E suite |
 
 ### Repository Layout
 
@@ -106,16 +115,18 @@ meridian-budget-pwa/
 │   ├── EXECUTION_LOG.md              # Staged build execution & verification ledger
 │   ├── QA_REPORT.md                  # Verification matrix, E2E checks & defect triage log
 │   ├── ROADMAP.md                    # Prioritized v2 backlog (Tracks F0–F6) & continuation prompts
-│   └── SHEETS_SCHEMA.md              # Exact Schema v2/v3 Google Sheets tables & formulas
-├── e2e/run_qa.py                     # Playwright automated mobile & desktop E2E suite (16 scenarios)
+│   └── SHEETS_SCHEMA.md              # Exact 12-tab Schema v2/v3 Google Sheets tables & formulas
+├── e2e/run_qa.py                     # Playwright automated mobile & desktop E2E suite (18 scenarios)
+├── fixtures/starter-workbook/        # Synthetic 12-tab .xlsx, .json, 12 csv/*.csv & README (zero PII)
 ├── public/                           # Favicon & iOS/Android PWA icons (180, 192, 512)
 ├── scripts/
+│   ├── generate-starter-sheet.mjs    # Zero-dep Vite SSR + node:zlib generator for starter workbook fixtures
 │   ├── meridian-apps-script-bridge.gs # Copy-paste private Google Apps Script Web App bridge
 │   └── security-check.mjs            # Zero-dependency CVE/KEV/PQC/CI security checker
 ├── src/
-│   ├── components/                   # UI tabs, Sankey & Bill Calendar cards, modals, importers & PIN lock
-│   ├── security/                     # AES-GCM crypto, PIN lock, passkey PRF, sanitization & validation
-│   ├── services/                     # Apps Script Bridge, Google OAuth, Sheets v4, cashflowInsights, parsers & Sheet Doctor
+│   ├── components/                   # Tabs, Sankey, SpendingPace, GoalsDebt, Bill Calendar, QuickUiSwitcher, NoApiGuideModal
+│   ├── security/                     # AES-GCM crypto, PIN lock + Recovery Key, passkey PRF, sanitization & validation
+│   ├── services/                     # Apps Script Bridge, Sheets v4, goalsAndDebt, budgetModes, cashflowInsights, parsers, Doctor
 │   ├── store/financeStore.tsx        # Application state, persistence queue, auto-sync & snapshot orchestration
 │   ├── styles/                       # Dark/light Vanilla CSS design system
 │   ├── types/finance.ts              # Core TypeScript domain types
@@ -138,16 +149,19 @@ npm ci
 # 2. Start local dev server (http://localhost:5173)
 npm run dev
 
-# 3. Run TypeScript checks, linter, unit tests & automated security scan
+# 3. Regenerate synthetic 12-tab starter test workbook (.xlsx, .json, 12 CSVs)
+npm run fixtures:starter
+
+# 4. Run TypeScript checks, linter, unit tests & automated security scan
 npm run typecheck
 npm run lint
 npm test
 npm run security:check -- --strict
 
-# 4. Build production PWA bundle into dist/
+# 5. Build production PWA bundle into dist/
 npm run build
 
-# 5. Run the Playwright E2E suite against the built preview
+# 6. Run the Playwright E2E suite against the built preview
 #    (In terminal 1): npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 #    (In terminal 2): python3 -u e2e/run_qa.py
 ```
@@ -156,14 +170,15 @@ npm run build
 
 ## Documentation
 
-- [SETUP.md](./SETUP.md) — **Start here:** 2-minute any-Gmail `sheets.new` Apps Script Bridge quickstart, iPhone install, and optional self-hosted OAuth guide
+- [SETUP.md](./SETUP.md) — **Start here:** Local-Only No-API Mode, 2-minute any-Gmail `sheets.new` Apps Script Bridge quickstart, iPhone install, starter `.xlsx`/`.json` import, and optional self-hosted OAuth guide
+- [fixtures/starter-workbook/README.md](./fixtures/starter-workbook/README.md) — How to load the synthetic 12-tab test workbook into Google Sheets or Meridian
 - [AGENTS.md](./AGENTS.md) — Cross-harness contributor guide (SHA-256 Git notes, verification gates, security invariants)
-- [docs/ROADMAP.md](./docs/ROADMAP.md) — Prioritized v2 backlog (`Tracks F0–F6`) & ready-to-paste continuation prompts
+- [docs/ROADMAP.md](./docs/ROADMAP.md) — Prioritized v2 backlog (`Tracks F0–F6`, F0–F3 complete) & ready-to-paste Track F4 prompt
 - [docs/ACCOUNTS_GUIDE.md](./docs/ACCOUNTS_GUIDE.md) — How to model bank accounts, credit cards, savings buckets, and travel/event spend
 - [docs/BANK_IMPORT_GUIDE.md](./docs/BANK_IMPORT_GUIDE.md) — Importing Singapore bank/credit card PDFs and CSVs, exporting clean CSVs, and privacy protections
 - [docs/IBKR_IMPORT_GUIDE.md](./docs/IBKR_IMPORT_GUIDE.md) — Which IBKR CSV statement to download (**YTD** vs Daily vs Transaction History) and how to import holdings
 - [SECURITY.md](./SECURITY.md) — Threat model, OWASP defenses, CSP/HTTP headers, AES-256-GCM vault cryptography, 2026 PQC CBOM, and dependency audit
-- [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact Google Sheets Schema v2/v3 column tables and `GOOGLEFINANCE` / `SUMIFS` formulas
+- [docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md) — Exact 12-tab Google Sheets Schema v2/v3 column tables and `GOOGLEFINANCE` / `SUMIFS` formulas
 - [docs/QA_REPORT.md](./docs/QA_REPORT.md) — Build, lint, unit test, audit, Playwright E2E, and visual mobile QA report
 - [docs/EXECUTION_LOG.md](./docs/EXECUTION_LOG.md) — Staged build execution & verification ledger
 - [LICENSE](./LICENSE) — MIT License

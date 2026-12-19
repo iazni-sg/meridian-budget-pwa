@@ -1,0 +1,7 @@
+ID,Name,Category,Amount_SGD,Frequency,NextDueDate,Active,Note,Type
+rec-salary,Monthly Salary,Salary,6500,Monthly,2027-01-01,TRUE,Take-home salary after CPF,Income
+rec-hdb,HDB / Rent,HDB / Rent,1800,Monthly,2027-01-01,TRUE,PayNow to landlord on the 1st,Expense
+rec-circles,Circles.Life Mobile,Utilities & Telco,18,Monthly,2026-12-15,TRUE,5G SIM-only plan,Expense
+rec-icloud,iCloud+ 200GB,Subscriptions,3.98,Monthly,2026-12-20,TRUE,Apple One / iCloud photo backup,Expense
+rec-moto-ins,Motorcycle Insurance,Motorcycle Servicing & Repair,420,Yearly,2026-12-28,TRUE,Comprehensive annual renewal,Expense
+rec-voo,Monthly VOO DCA,ETF Investing,1000,Monthly,2027-01-02,TRUE,Interactive Brokers automated FX + buy,Savings

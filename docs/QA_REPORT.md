@@ -102,3 +102,26 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - Playwright `e2e/run_qa.py`: `16/16` passed across `390×844`, `820×1180`, and `1440×900` (`0` console errors, `0` uncaught page errors, `0` horizontal overflow), verifying blank `"Sheet1"` `repairWorkbook` auto-bootstrap before `fetchWorkbook` with all 8 core tabs & formulas, `"Reset Connected Sheet via Bridge"` without OAuth in Scenario 13, populated 3-band Sankey click-to-focus toggle in Scenario 14, and populated `.ics` export (`6 VEVENT(s)`) in Scenario 16.
 - Retook and visually inspected `docs/screenshots/6-sheets.png` (`390×844`, `2x` DPR, Dark Demo Mode, toast-free): clean Seamless Bridge card, crisp inputs/buttons, zero clipping or overlap.
 
+## Milestone 1 QA — 3-Path PIN Recovery, Quick UI Switcher, Vault Sub-Tabs & No-API Mode (`c417e2a`)
+- `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`77` files, `116` rules).
+- `npm test` (`vitest run`): `13` test files, `165/165` passed (includes 24-char recovery key generation, unwrap, rotation, and wipe tests in `security.test.ts`).
+- `npm run build` (`tsc -b && vite build`): PASS (`dist/` + `15` Workbox precache entries) · `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches).
+- Playwright `e2e/run_qa.py`: `16/16` passed across `390×844`, `820×1180`, and `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow), including 4-sub-tab Vault navigation (`Sync | Backup | Security | Display`), Quick UI Switcher preset/theme/density toggles, 3-path PIN reset/recovery flow, and 1-tap `Local Vault` mode.
+- Visually audited `390×844` Dark/Light screenshots and resolved 4 mobile clipping/wrapping defects (Quick UI Switcher button text, `Display` tab & search placeholder, `#recovery-key-box` header wrap, Lock Screen recovery placeholder).
+
+## Milestone 2 QA — Track F2 (Goals/Debt/Runway) & Track F3 (Flex Mode/Rollovers/Age of Money/Spending Pace) (`50a4e91`)
+- `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`85` files, `116` rules).
+- `npm test` (`vitest run`): `17` test files, `180/180` passed (includes Red-Green TDD suites `goalsAndDebt.test.ts` 5/5, `budgetModes.test.ts` 5/5, `GoalsDebtPanel.test.tsx` 2/2, `SpendingPaceCard.test.tsx` 2/2, and Schema v3 `Goals` + `Budgets!G:H` tests in `sheets.test.ts`).
+- `npm run build` (`tsc -b && vite build`): PASS (`dist/` + `15` Workbox precache entries, `2927.22 KiB`) · `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches).
+- Playwright `e2e/run_qa.py`: `18/18` passed across `390×844`, `820×1180`, and `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow), adding Scenario 17 (Goals & Debt sub-view, Excluded drawdown logging, Snowball vs. Avalanche) and Scenario 18 (Flex Mode toggle, rollover pills, finite `#spending-pace-svg`, Age of Money, Simple preset hiding Sankey & Pace).
+- Visually audited `390×844` Dark/Light captures for Flex Mode, Spending Pace SVG, Emergency Runway, Goals, and Debt Simulator (minor non-blocking wrap observed on `"2 categories"` inside `.allocation-title-wrap`).
+
+## Milestone 3 QA — Synthetic 12-Tab Starter Workbook, Browser-Pure Fixture Test & Docs Refresh
+- `npm run fixtures:starter`: PASS (`12 tabs`, `xlsx=21297 bytes`, `meridian-starter-test-workbook.json`, 12 OWASP-sanitized `.csv`s, `README.md` under `fixtures/starter-workbook/`).
+- `npm run typecheck` (`tsc -b --noEmit`): `0` errors (kept `tsconfig.app.json` browser-pure by refactoring `starterFixture.test.ts` to Vite `?raw`/`?inline` imports + Web `DecompressionStream('deflate-raw')` with zero Node built-ins, matching `QA-005`).
+- `npm run lint` (`oxlint`): `0` warnings / `0` errors (`87` files, `116` rules).
+- `npm test` (`vitest run`): `18` test files, `183/183` passed (`starterFixture.test.ts`: `3/3` verifying JSON v3 validation parity via `snapshots.ts`, all 12 CSVs scoring `100/100` `healthy` in Sheet Doctor, and valid OOXML `.xlsx` containing live `<f>` `SUMIFS` / `GOOGLEFINANCE` formulas and hidden `Price_History`).
+- `npm run build` (`tsc -b && vite build`): PASS (`dist/` + `15` Workbox precache entries, `2928.67 KiB`).
+- `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches; `CVE-2026-140097` Vite `8.4.2` patched/tracked).
+- Playwright `e2e/run_qa.py`: `18/18` passed (`0` console errors, `0` page errors, `0` horizontal overflow), including Scenario 18 uploading `fixtures/starter-workbook/meridian-starter-test-workbook.json` via `#input-import-json` and verifying `"Imported"` toast + `"Japan Autumn Trip"`.
+- Retook and visually inspected toast-free `390×844` (`2x` DPR, `780×1688`, Dark Demo Mode) repo screenshots: `docs/screenshots/1-login.png` (`Forgot PIN?`), `docs/screenshots/2-overview.png` (TopBar Quick UI Switcher Palette icon + `Cashflow | Goals & Debt`), and `docs/screenshots/6-sheets.png` (`Sync | Backup | Security | Display` sub-tabs) — all crisp, zero clipping/overlap.

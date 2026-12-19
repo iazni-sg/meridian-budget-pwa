@@ -10,7 +10,8 @@
     "test": "vitest run",
     "lint": "oxlint",
     "preview": "vite preview",
-    "security:check": "node scripts/security-check.mjs"
+    "security:check": "node scripts/security-check.mjs",
+    "fixtures:starter": "node scripts/generate-starter-sheet.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.90.0",

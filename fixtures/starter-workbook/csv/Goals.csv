@@ -1,0 +1,4 @@
+ID,Name,Kind,Target_SGD,Current_SGD,MonthlyContribution_SGD,TargetDate,APR_Pct,MinPayment_SGD,LinkedCategory,Note
+goal-emergency,Emergency Fund (6 Months),savings,18000,12500,500,2027-11-30,,,Emergency Fund,High-yield OCBC 360 cash cushion
+goal-japan,Japan Autumn Trip,sinking,4000,1800,350,2027-09-30,,,Holiday Trips,"Flights, rail pass & stays"
+goal-moto-loan,Motorcycle Loan,debt,6800,3200,260,,4.5,260,,Low-rate remaining balance

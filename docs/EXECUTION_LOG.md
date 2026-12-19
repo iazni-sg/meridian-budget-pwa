@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F0_F1_COMPLETE
-LAST_COMPLETED_STAGE: Track F0 (Multi-User Bridge Auto-Bootstrap, Dynamic Origin & Public Quickstarts)
-NEXT_STAGE: Track F2 (Savings Goals, Sinking Funds & Debt Payoff Planner)
-RESUME_FROM: docs/ROADMAP.md (Track F2)
+CURRENT_STAGE: TRACK_F0_F3_COMPLETE
+LAST_COMPLETED_STAGE: Tracks F0–F3 + 3-Path PIN Recovery + UI Rework + No-API Mode + 12-Tab Synthetic Starter Workbook
+NEXT_STAGE: Track F4 (Singapore Wealth & Household Insights)
+RESUME_FROM: docs/ROADMAP.md (Track F4)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -270,5 +270,49 @@ READONLY_USER_SHEET_ENFORCED: true
   - Playwright `e2e/run_qa.py`: `16/16` passed on `390×844` / `820×1180` / `1440×900` (`0` console errors, `0` page errors, `0` horizontal overflow; Scenario 14 exercised populated 3-band Sankey + click-to-focus toggle; Scenario 16 exported `6 VEVENT(s)`).
   - Visually inspected retaken toast-free `docs/screenshots/6-sheets.png` (`390×844`, `2x` DPR, Dark Demo Mode); port `4173` released cleanly.
 - **Next Action:** Begin **Track F2 — Savings Goals, Sinking Funds & Debt Payoff Planner** from `docs/ROADMAP.md`.
+
+---
+
+## Milestone 1 — 3-Path PIN Recovery, Quick UI Switcher, Vault Sub-Tabs & No-API Mode (`c417e2a`)
+- **Timestamp:** `2026-12-19T02:02:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **3-Path PIN Reset & Recovery (`pinLock.ts`, `PinLockScreen.tsx`, `financeStore.tsx`, `SheetsVaultTab.tsx`):** Added in-app Change PIN, one-time 24-char Recovery Key generation/rotation (`pendingRecoveryKey` kept strictly in RAM), and Lock Screen `"Forgot PIN?"` unwrap/wipe/re-sync path.
+  - **Targeted UI Rework (`QuickUiSwitcher.tsx`, `TopBar.tsx`, `SheetsVaultTab.tsx`, `OverviewTab.tsx`):** Added TopBar Palette Quick UI Switcher modal (`Simple | Full`, Theme, Density, Budget Mode), reorganized Sheets Vault into 4 sub-tabs (`Sync | Backup | Security | Display`) with cross-tab search, and hid `'overview-sankey'` in Simple preset.
+  - **First-Class No-API Local Vault Mode (`NoApiGuideModal.tsx`, `SheetsVaultTab.tsx`):** Added `"No Google API?"` modal guide and 1-tap `Start Local-Only Private Mode` (`Local Vault` pill).
+- **Verification Summary:**
+  - `tsc -b` `0` errors · `oxlint` `0/0` (`77` files, `116` rules) · `vitest` `13` files, `165/165` passed · `vite build` PASS (`15` precache entries) · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV) · Playwright `16/16` passed (`0` errors, `0` overflow).
+  - Visually audited `390×844` Dark/Light captures and fixed 4 wrapping/clipping defects.
+
+---
+
+## Milestone 2 — Track F2 (Goals/Debt/Runway) & Track F3 (Flex Mode/Rollovers/Age of Money/Spending Pace) (`50a4e91`)
+- **Timestamp:** `2026-12-19T02:20:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Track F2 (`goalsAndDebt.ts`, `GoalsDebtPanel.tsx`, `src/types/finance.ts`):** Added YNAB-style monthly pacing badges, Monarch-style `"Spend from a Goal"` (`Excluded` `Expense`, `externalRef: 'goal-drawdown:<id>'`), Emergency Fund Runway (months of core Needs), and Debt Snowball vs. Avalanche payoff simulator inside Overview's `Cashflow | Goals & Debt` sub-view.
+  - **Track F3 (`budgetModes.ts`, `SpendingPaceCard.tsx`, `CategoryModal.tsx`, `OverviewTab.tsx`, `layoutConfig.ts`):** Added inline `50/30/20 | Flex` toggle, per-category rollover carry-in from earliest transaction month, FIFO Age of Money metric, and cumulative linear Spending Pace SVG (`overview-pace`, hidden in Simple preset).
+  - **Backward-Compatible Schema v3 (`sheetsSchema.ts`, `sheetsApi.ts`, `appsScriptBridge.ts`, `meridian-apps-script-bridge.gs`, `csvExport.ts`, `sheetDoctor.ts`):** Added optional `Goals` tab (`A1:K`), optional `Budgets!G:H` (`Rollover`, `FlexGroup`), and `Settings` keys (`budget_mode`, `ui_preset`) while keeping `INPUT_COLUMN_RANGES.Budgets` at `'A2:D'` and legacy 6-col `Budgets` at `100/100` Sheet Doctor score.
+- **Verification Summary:**
+  - `tsc -b` `0` errors · `oxlint` `0/0` (`85` files, `116` rules) · `vitest` `17` files, `180/180` passed · `vite build` PASS (`15` precache entries, `2927.22 KiB`) · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV) · Playwright `18/18` passed (`0` errors, `0` overflow; Scenarios 17–18 added).
+
+---
+
+## Milestone 3 — Synthetic 12-Tab Starter Test Workbook, Browser-Pure Fixture Test & Docs Refresh
+- **Timestamp:** `2026-12-19T06:06:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Synthetic 12-Tab Starter Workbook (`scripts/generate-starter-sheet.mjs`, `package.json`, `fixtures/starter-workbook/`):** Added zero-dep `npm run fixtures:starter` generator producing deterministic `meridian-starter-test-workbook.xlsx` (`21297` bytes, live `<f>` `SUMIFS` + `GOOGLEFINANCE` formulas, hidden `Price_History`), `meridian-starter-test-workbook.json` (`307126` bytes), 12 OWASP-sanitized CSVs, and `fixtures/starter-workbook/README.md`.
+  - **Snapshot Validation Parity (`src/services/snapshots.ts`):** Preserved `rollover`, `flexGroup`, `subcategory`, `Recurring.type`, `settings`, `netWorthLog`, `priceHistory`, and `goals` during JSON import/snapshot validation.
+  - **Browser-Pure Fixture Test (`src/services/__tests__/starterFixture.test.ts`, `vitest.config.ts`):** Verified JSON import, all 12 CSVs scoring `100/100` `healthy` in Sheet Doctor, and OOXML `.xlsx` structure/formulas/hidden tab using Vite `?raw`/`?inline` imports and Web `DecompressionStream('deflate-raw')` (zero Node built-ins; `tsconfig.app.json` stays browser-pure).
+  - **E2E, Screenshots & Full Docs Refresh (`e2e/run_qa.py`, `docs/screenshots/`, `README.md`, `SETUP.md`, `docs/SHEETS_SCHEMA.md`, `docs/ROADMAP.md`, `docs/QA_REPORT.md`, `.agents/skills/security-sentinel/README.md`):** Extended Scenario 18 to upload the starter `.json` fixture via `#input-import-json`; refreshed all READMEs/guides/roadmap (Tracks F2/F3 marked complete, Track F4 promoted); retook & inspected toast-free `390×844` `@2x` Dark `1-login.png`, `2-overview.png`, and `6-sheets.png`.
+- **Verification Summary:**
+  - `npm run fixtures:starter`: PASS (`12` tabs, `xlsx=21297` bytes).
+  - `npm run typecheck` (`tsc -b --noEmit`): `0` errors · `npm run lint` (`oxlint`): `0` warnings / `0` errors (`87` files, `116` rules).
+  - `npm test` (`vitest run`): `18` test files, `183/183` passed.
+  - `npm run build` (`tsc -b && vite build`): PASS (`15` Workbox precache entries, `2928.67 KiB`).
+  - `npm run security:check -- --strict`: PASS (exit `0`, `501` packages audited, `0` critical/high/medium, `0` unmitigated CISA KEV matches).
+  - Playwright `e2e/run_qa.py`: `18/18` passed (`0` console errors, `0` page errors, `0` horizontal overflow); port `4173` released cleanly.
+- **Next Action:** Begin **Track F4 — Singapore Wealth & Household Insights** from `docs/ROADMAP.md`.
 
 

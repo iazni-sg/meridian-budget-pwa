@@ -1,0 +1,4 @@
+ID,Name,Kind,Balance_SGD,Institution,UpdatedAt,Note
+acc-dbs,DBS Multiplier,Cash,8450,DBS Bank,2026-12-11,Salary crediting & daily expenses
+acc-ocbc,OCBC 360,Savings,24500,OCBC Bank,2026-12-11,High-yield emergency reserve
+acc-citi,Citi Cash Back Card,CreditCard,680,Citibank Singapore,2026-12-11,Current unbilled dining & petrol cycle

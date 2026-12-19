@@ -1,0 +1,12 @@
+ID,Category,Bucket,MonthlyLimit_SGD,SpentThisMonth_SGD,Remaining_SGD,Rollover,FlexGroup
+bgt-hdb,HDB / Rent,Needs,1800,1800,0,FALSE,
+bgt-groc,Groceries,Needs,450,128.4,321.6,FALSE,
+bgt-mrt,MRT & Transport,Needs,160,46.5,113.5,FALSE,
+bgt-util,Utilities & Telco,Needs,180,112.6,67.4,FALSE,
+bgt-moto,Motorcycle Servicing & Repair,Needs,200,145,55,TRUE,non_monthly
+bgt-hawker,Hawker & Dining,Wants,420,112.8,307.2,FALSE,
+bgt-holiday,Holiday Trips,Wants,350,295,55,TRUE,non_monthly
+bgt-shop,Shopping & Lifestyle,Wants,250,48,202,FALSE,
+bgt-subs,Subscriptions,Wants,80,0,80,FALSE,
+bgt-emerg,Emergency Fund,Savings,500,500,0,FALSE,
+bgt-etf,ETF Investing,Savings,1000,1000,0,FALSE,
