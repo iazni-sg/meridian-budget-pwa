@@ -58,15 +58,16 @@ Make Meridian immediately testable by **anyone with any Gmail account** at `$0/m
 - [x] **5-Tab Spendee Shell, Home & Calculator Quick-Add (`a01d5dd`):** `Home | Accounts | Overview | Budgets | Vault` with backward-compatible `layoutConfig` migration, floating frosted pill dock + emerald `+` FAB, Spendee `HomeTab` (month pills, 6-month paired cashflow bars, scheduled bills strip, grouped feed), and amount-first `QuickAddModal` with safe zero-eval calculator (`calculatorEval.ts`).
 - [x] **Yahoo Finance Portfolio, Detail Sheets & Budgets/Goals (`dc169aa`):** `AccountsInvestTab` (`Portfolio | Accounts & CPF | Trades` — 2×2 KPI hero, `portfolioInsights.ts` drivers + Asset/Currency stacked bars, Dividend Payouts, wallet cards + `SingaporeWealthCard`), compact tap-to-open `>` `OverviewTab` cards + `DetailSheetModal` (Sankey, Safe-to-Spend/Pace, Expenses, Income), and `BudgetsGoalsTab` (`Budgets | Goals & Debt | Recurring`).
 
-### Track F5 — Smart Local Automation & Power UX `[PLANNED]` *(Includes Tracks E2–E4)*
-- [ ] **Split Transactions & Merchant Refund Linking** (automatically nets reimbursements/refunds back against original spending categories).
-- [ ] **Subscription Price-Hike & Anomaly Alerts** when recurring charges drift upward across consecutive bank statements.
-- [ ] **Power UX & iOS Polish (Tracks E2–E4):** Automated `390×844` Light Mode full visual screenshot audit, iOS Shortcuts `?quickAdd=1` URL pre-fill scheme, and optional touch swipe actions on Activity rows.
+### Track F5 — Smart Local Automation & Power UX `[IN PROGRESS]` *(Includes Tracks E2–E4)*
+- [x] **Pure Engines Merged (PR #2, `e2a0550`):** `anomalyDetector.ts` (price hikes, duplicates, spikes), `refundLinker.ts` (refund-to-expense netting), `quickAddUrl.ts` (`?quickAdd=1` URL parser & sanitizer), and `aiSnapshotExport.ts` (anonymized Markdown/JSON ratio exporter) — unit-tested on `main`, awaiting Slice 4 UI wiring.
+- [ ] **Slice 4 — F5 UI Wiring (Next PR):** Insights card (anomaly/price-hike/refund surfacing), Quick-Add `?quickAdd=1` URL prefill, and AI Snapshot Export buttons wired into the Track U1 UI (engines only, no swipe/split work).
+- [ ] **Power UX & iOS Polish (Tracks E2–E4):** Automated `390×844` Light Mode full visual screenshot audit and optional touch swipe actions on Activity/Home rows.
 
-### Track F6 — Expanded SG Bank/Broker Parsers & Anonymized AI Export `[PLANNED]` *(Includes Track A)*
-- [ ] **DBS / POSB & OCBC Native PDF Extractors** + **Citibank SG & HSBC SG** PDF/CSV support via `meridian-parser-tdd`.
-- [ ] **Moomoo SG, Syfe & Endowus Importers** with exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and `Import_Log` deduplication.
-- [ ] **Anonymized AI Snapshot Export:** One-tap client-side redaction & export of category ratios, cashflow trends, and allocation metrics into Markdown/JSON (zero merchant names, account IDs, or exact balances unless opted in).
+### Track F6 — Expanded SG Bank/Broker Parsers & Anonymized AI Export `[IN PROGRESS]` *(Includes Track A)*
+- [x] **Beta Citibank SG & HSBC SG CSV/PDF Routing (PR #5, `9621d96`):** Synthetic-first beta routing reusing the generic SG bank parser with explicit beta user warnings (no verified public layouts yet).
+- [x] **Beta Moomoo SG, Syfe & Endowus CSV Parsers (PR #4, `e58f906`):** Exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and deterministic dedup fingerprints (synthetic fixtures only; UI wiring pending).
+- [x] **Anonymized AI Snapshot Export Engine (PR #2, `e2a0550`):** Client-side Markdown/JSON ratio exporter stripping merchant notes, account IDs, and exact balances by default (opt-in flag only; UI buttons in Slice 4).
+- [ ] **Verified Native DBS/POSB, OCBC, Citi & HSBC Layouts:** Upgrade beta parsers once verified anonymized layouts are available.
 
 ---
 

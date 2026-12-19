@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_U1_COMPLETE
-LAST_COMPLETED_STAGE: Track U1 — Spendee + Yahoo Finance UI Revamp & Import UX (d309019, a01d5dd, dc169aa)
-NEXT_STAGE: Track F5 (Smart Local Automation & Power UX) — parallel pure engines PR offloaded to feat/f5-f6-pure-engines
-RESUME_FROM: docs/ROADMAP.md (Track F5)
+CURRENT_STAGE: F5_F6_ENGINES_MERGED
+LAST_COMPLETED_STAGE: PR #3 (a1db4e7 lint fix), PR #2 (e2a0550 F5/F6 pure engines), PR #4 (e58f906 beta broker parsers), PR #5 (9621d96 beta Citi/HSBC SG routing)
+NEXT_STAGE: Slice 4 — Wire F5 pure engines & AI Snapshot Export into Track U1 UI (branch + PR, engines only, no swipe/split)
+RESUME_FROM: docs/ROADMAP.md (Track F5 — Slice 4 UI wiring)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -357,6 +357,18 @@ READONLY_USER_SHEET_ENFORCED: true
   - `tsc -b` `0` errors · `oxlint` `0/0` · `vitest` `27` files, `222/222` passed · `vite build` PASS (`15` precache entries, `3011.36 KiB`) · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV) · `PII_CLEAN`.
   - Playwright `e2e/run_qa.py`: `10/10` passed (`0` console/page errors, `0` horizontal overflow); port `4173` released cleanly.
 - **Next Action:** Review/merge parallel external PR `feat/f5-f6-pure-engines` (`anomalyDetector`, `refundLinker`, `quickAddUrl`, `aiSnapshotExport`) and wire into Track U1 UI (Track F5).
+
+---
+
+## Post-U1 Merges — PR #3, #2, #4 & #5 (Beta Citi/HSBC SG)
+- **Timestamp:** `2026-12-19T16:47:00Z`
+- **Status:** COMPLETE (lint caveat closed; `oxlint` verified `0` warnings / `0` errors on `121` files)
+- **Merge Order & Verified CI (`CI` / `Security Sentinel` / `Pages` all `success`):**
+  1. **PR #3 (`fix/lint-category-styles-deps` → `a1db4e7`):** Added missing `categoryStyles` dep in `src/store/financeStore.tsx:2036` — closed the `88d394a` `oxlint` warning caveat (`0/0` on `111` files, `27` files / `222/222` tests). Actions: `50512020531` / `50512020440` / `50512020484`.
+  2. **PR #2 (`feat/f5-f6-pure-engines` → `e2a0550`):** Merged `anomalyDetector.ts`, `refundLinker.ts`, `quickAddUrl.ts`, `aiSnapshotExport.ts` + tests (`29` files / `244/244` tests on PR branch, `oxlint` `0/0`). Actions: `50512249865` / `50512249805` / `50512249817`.
+  3. **PR #4 (`feat/broker-parsers` → `e58f906`):** Merged beta synthetic-first Moomoo SG / Syfe / Endowus CSV parsers (`brokerParsers.ts` + test, `28` files / `229/229` tests on PR branch). Actions: `50512431641` / `50512431607` / `50512431684`.
+  4. **PR #5 (`feat/sg-bank-parsers-citi-hsbc` → `9621d96`):** Rebuilt cleanly on `main` (Builder's local branch was unpushed); synthetic-first **beta** routing for Citibank SG & HSBC SG CSV/PDF statements with explicit user warnings (`src/types/finance.ts`, `bankStatementParser.ts`, `bankStatementParser.test.ts`). Full gate on combined `main` + Slice 3: `tsc -b` `0`, `oxlint` `0/0` (`121` files), `vitest` **`32` files / `263/263` passed**, `vite build` PASS (`15` precache, `3012.31 KiB`), `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV), `PII_CLEAN`. Actions: `50513048589` / `50513048591` / `50513048594`.
+- **Next Action:** Slice 4 — wire PR #2 pure engines (`anomalyDetector`, `refundLinker`, `quickAddUrl`, `aiSnapshotExport`) into Track U1 UI on a dedicated branch + PR (engines only, no swipe/split work).
 
 
 
