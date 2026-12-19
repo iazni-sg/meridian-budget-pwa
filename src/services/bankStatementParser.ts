@@ -1105,12 +1105,12 @@ function parseUobCreditCardPdf(
 }
 
 /**
- * Clean-room Beta PDF parsers for DBS/POSB and OCBC PDF statements.
+ * Clean-room Beta PDF parsers for DBS/POSB, OCBC, Citibank SG, and HSBC SG PDF statements.
  */
 function parseGenericSgBankPdfBeta(
   pages: PdfPageItems[],
   fileName: string,
-  institution: 'DBS' | 'OCBC',
+  institution: 'DBS' | 'OCBC' | 'CITI' | 'HSBC',
   options: ParseBankOptions,
 ): ParsedBankStatement {
   const fullText = pages
@@ -1127,9 +1127,17 @@ function parseGenericSgBankPdfBeta(
         : /POSB/i.test(fullText)
           ? 'POSB Savings Account'
           : 'DBS Multiplier Account'
-      : isCreditCard
-        ? 'OCBC Credit Card'
-        : 'OCBC 360 Account';
+      : institution === 'OCBC'
+        ? isCreditCard
+          ? 'OCBC Credit Card'
+          : 'OCBC 360 Account'
+        : institution === 'CITI'
+          ? isCreditCard
+            ? 'Citibank SG Credit Card'
+            : 'Citibank SG Account'
+          : isCreditCard
+            ? 'HSBC SG Credit Card'
+            : 'HSBC SG Account';
 
   const stmtFullDate =
     parseFullEnglishDate(fullText) ??
@@ -1220,7 +1228,7 @@ function parseGenericSgBankPdfBeta(
             amountSgd,
             direction,
             accountName,
-            importSource: institution === 'DBS' ? 'DBS-PDF' : 'OCBC-PDF',
+            importSource: `${institution}-PDF`,
           },
           options,
           lookup,
@@ -1230,10 +1238,17 @@ function parseGenericSgBankPdfBeta(
     }
   }
 
+  const kindByInst: Record<'DBS' | 'OCBC' | 'CITI' | 'HSBC', 'dbs_pdf' | 'ocbc_pdf' | 'citi_pdf' | 'hsbc_pdf'> = {
+    DBS: 'dbs_pdf',
+    OCBC: 'ocbc_pdf',
+    CITI: 'citi_pdf',
+    HSBC: 'hsbc_pdf',
+  };
+
   return {
     fileName,
     institution,
-    kind: institution === 'DBS' ? 'dbs_pdf' : 'ocbc_pdf',
+    kind: kindByInst[institution],
     isBeta: true,
     accountName,
     accountKind,
@@ -1250,7 +1265,7 @@ function parseGenericSgBankPdfBeta(
     },
     rows,
     warnings: [
-      `${institution} PDF extractor is in Beta. Double-check Debit/Credit direction before confirming, or export directly as CSV from ${institution} internet banking.`,
+      `${institution} PDF extractor is Beta (synthetic-first; no verified public layout). Double-check Debit/Credit direction before confirming, or export directly as CSV from ${institution} internet banking.`,
     ],
   };
 }
@@ -1299,8 +1314,22 @@ export function parseBankPdfPages(
     return parseGenericSgBankPdfBeta(pages, fileName, 'OCBC', options);
   }
 
+  if (
+    combinedUpper.includes('CITIBANK') ||
+    /\bCITI\b/.test(combinedUpper)
+  ) {
+    return parseGenericSgBankPdfBeta(pages, fileName, 'CITI', options);
+  }
+
+  if (
+    combinedUpper.includes('HSBC') ||
+    combinedUpper.includes('HONGKONG AND SHANGHAI')
+  ) {
+    return parseGenericSgBankPdfBeta(pages, fileName, 'HSBC', options);
+  }
+
   throw new Error(
-    `Could not recognize the bank statement format in "${fileName}". Supported PDFs: UOB Bank Account, UOB Credit Card, DBS/POSB (Beta), and OCBC (Beta).`,
+    `Could not recognize the bank statement format in "${fileName}". Supported PDFs: UOB Bank Account, UOB Credit Card, DBS/POSB (Beta), OCBC (Beta), Citibank SG (Beta), and HSBC SG (Beta).`,
   );
 }
 
@@ -1498,20 +1527,59 @@ export function parseBankCsv(
   const iCredit = colIdx(['credit', 'deposit']);
   const iAmt = colIdx(['amount']);
 
+  const topSample = `${fileName}\n${rows.slice(0, Math.min(8, rows.length)).map((r) => r.join(' ')).join('\n')}`.toUpperCase();
+  const isCitiCsv =
+    formatKind === 'generic' &&
+    (topSample.includes('CITIBANK') || /\bCITI\b/.test(topSample));
+  const isHsbcCsv =
+    formatKind === 'generic' &&
+    !isCitiCsv &&
+    (topSample.includes('HSBC') || topSample.includes('HONGKONG AND SHANGHAI'));
+
   const institution: BankInstitution =
-    formatKind === 'dbs_csv' ? 'DBS' : formatKind === 'ocbc_csv' ? 'OCBC' : 'GENERIC';
+    formatKind === 'dbs_csv'
+      ? 'DBS'
+      : formatKind === 'ocbc_csv'
+        ? 'OCBC'
+        : isCitiCsv
+          ? 'CITI'
+          : isHsbcCsv
+            ? 'HSBC'
+            : 'GENERIC';
   const accountName =
     formatKind === 'dbs_csv'
       ? 'DBS / POSB Account'
       : formatKind === 'ocbc_csv'
         ? 'OCBC Bank Account'
-        : 'Bank Import';
+        : isCitiCsv
+          ? 'Citibank SG Account'
+          : isHsbcCsv
+            ? 'HSBC SG Account'
+            : 'Bank Import';
   const importSource =
     formatKind === 'dbs_csv'
       ? 'DBS-CSV'
       : formatKind === 'ocbc_csv'
         ? 'OCBC-CSV'
-        : 'Generic-CSV';
+        : isCitiCsv
+          ? 'CITI-CSV'
+          : isHsbcCsv
+            ? 'HSBC-CSV'
+            : 'Generic-CSV';
+  const resolvedKind =
+    formatKind === 'generic'
+      ? isCitiCsv
+        ? 'citi_csv'
+        : isHsbcCsv
+          ? 'hsbc_csv'
+          : 'generic_csv'
+      : formatKind;
+  const isBeta = isCitiCsv || isHsbcCsv;
+  const warnings = isBeta
+    ? [
+        `${institution} CSV parser is Beta (synthetic-first; no verified public layout). Verify amounts, dates, and Debit/Credit direction before confirming.`,
+      ]
+    : [];
 
   rows.slice(headerIdx + 1).forEach((r, idx) => {
     const rawDate = iDate >= 0 ? String(r[iDate] ?? '').trim() : '';
@@ -1573,8 +1641,8 @@ export function parseBankCsv(
   return {
     fileName,
     institution,
-    kind: formatKind === 'generic' ? 'generic_csv' : formatKind,
-    isBeta: false,
+    kind: resolvedKind,
+    isBeta,
     accountName,
     accountKind: 'Savings',
     periodLabel: `${importSource} (${parsedRows.length} rows)`,
@@ -1584,10 +1652,12 @@ export function parseBankCsv(
       checked: false,
       balanced: parsedRows.length > 0,
       discrepancySgd: 0,
-      note: `Parsed ${parsedRows.length} rows from ${importSource}.`,
+      note: isBeta
+        ? `Beta ${institution} CSV parser extracted ${parsedRows.length} rows. Verify amounts & Debit/Credit direction carefully.`
+        : `Parsed ${parsedRows.length} rows from ${importSource}.`,
     },
     rows: parsedRows,
-    warnings: [],
+    warnings,
   };
 }
 

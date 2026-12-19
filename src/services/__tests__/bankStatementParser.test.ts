@@ -256,5 +256,62 @@ describe('bankStatementParser', () => {
     expect(combined).toContain('Online Groceries');
     expect(combined).not.toContain('BONUS INTEREST');
   });
+
+  it('routes Citibank SG and HSBC SG CSV & PDF statements to beta parsers with synthetic-first warnings', () => {
+    const citiCsv = [
+      'Citibank Singapore Statement Export (Synthetic)',
+      'Date,Description,Debit,Credit',
+      '12/12/2026,SYNTH CAFE SINGAPORE,12.80,',
+      '13/12/2026,SYNTH REBATE,,5.00',
+    ].join('\n');
+    const parsedCitiCsv = parseBankCsv(citiCsv, 'citi_sg_dec2026.csv', baseOpts);
+    expect(parsedCitiCsv.institution).toBe('CITI');
+    expect(parsedCitiCsv.kind).toBe('citi_csv');
+    expect(parsedCitiCsv.isBeta).toBe(true);
+    expect(parsedCitiCsv.accountName).toBe('Citibank SG Account');
+    expect(parsedCitiCsv.rows).toHaveLength(2);
+    expect(parsedCitiCsv.warnings[0]).toMatch(/Beta/i);
+    expect(parsedCitiCsv.warnings[0]).toMatch(/synthetic-first/i);
+
+    const hsbcCsv = [
+      'Date,Description,Amount',
+      '2026-12-14,=EVIL SYNTH MERCHANT,29.90',
+    ].join('\n');
+    const parsedHsbcCsv = parseBankCsv(hsbcCsv, 'hsbc_everyday_dec2026.csv', baseOpts);
+    expect(parsedHsbcCsv.institution).toBe('HSBC');
+    expect(parsedHsbcCsv.kind).toBe('hsbc_csv');
+    expect(parsedHsbcCsv.isBeta).toBe(true);
+    expect(parsedHsbcCsv.accountName).toBe('HSBC SG Account');
+    expect(parsedHsbcCsv.rows).toHaveLength(1);
+    expect(parsedHsbcCsv.warnings[0]).toMatch(/Beta/i);
+    expect(exportParsedBankStatementToCsv(parsedHsbcCsv)).toContain("'=EVIL SYNTH MERCHANT");
+
+    const citiBetaPdf = [
+      makePage(1, [
+        [[50, 'CITIBANK SINGAPORE CREDIT CARD STATEMENT 15 Dec 2026']],
+        [[50, '10 Dec'], [130, 'SYNTH GROCERY'], [360, '45.20']],
+      ]),
+    ];
+    const parsedCitiPdf = parseBankPdfPages(citiBetaPdf, 'citi_cc_stmt.pdf', baseOpts);
+    expect(parsedCitiPdf.institution).toBe('CITI');
+    expect(parsedCitiPdf.kind).toBe('citi_pdf');
+    expect(parsedCitiPdf.isBeta).toBe(true);
+    expect(parsedCitiPdf.accountKind).toBe('CreditCard');
+    expect(parsedCitiPdf.rows).toHaveLength(1);
+    expect(parsedCitiPdf.warnings[0]).toMatch(/synthetic-first/i);
+
+    const hsbcBetaPdf = [
+      makePage(1, [
+        [[50, 'HSBC Singapore Account Statement 15 Dec 2026']],
+        [[50, '11 Dec'], [130, 'SYNTH DINING'], [360, '18.50'], [500, '981.50']],
+      ]),
+    ];
+    const parsedHsbcPdf = parseBankPdfPages(hsbcBetaPdf, 'hsbc_stmt.pdf', baseOpts);
+    expect(parsedHsbcPdf.institution).toBe('HSBC');
+    expect(parsedHsbcPdf.kind).toBe('hsbc_pdf');
+    expect(parsedHsbcPdf.isBeta).toBe(true);
+    expect(parsedHsbcPdf.rows).toHaveLength(1);
+    expect(parsedHsbcPdf.warnings[0]).toMatch(/synthetic-first/i);
+  });
 });
 
