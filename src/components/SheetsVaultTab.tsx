@@ -38,8 +38,13 @@ import { isPlatformAuthenticatorAvailable } from '../security/passkey';
 import { FIXED_PIN_LENGTH } from '../security/pinLock';
 import { generateBridgeSecret } from '../security/vaultSecrets';
 import { MERIDIAN_APPS_SCRIPT_TEMPLATE } from '../services/appsScriptBridgeTemplate';
+import {
+  buildAiSnapshotJson,
+  buildAiSnapshotMarkdown,
+} from '../services/aiSnapshotExport';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance, type VaultSubtab } from '../store/financeStore';
+import { computeMonthlySummary } from '../utils/calculations';
 import type {
   BudgetMode,
   DensityMode,
@@ -76,6 +81,8 @@ function formatDriveFileSize(sizeBytes: number): string {
 
 export function SheetsVaultTab() {
   const {
+    data,
+    activeMonth,
     mode,
     localOnlyMode,
     activeVaultSubtab,
@@ -183,6 +190,8 @@ export function SheetsVaultTab() {
   const [ibkrModalOpen, setIbkrModalOpen] = useState(false);
   const [bankModalOpen, setBankModalOpen] = useState(false);
   const [snapshotLabel, setSnapshotLabel] = useState('');
+  const [aiIncludeExactAmounts, setAiIncludeExactAmounts] = useState(false);
+  const [copiedAiMd, setCopiedAiMd] = useState(false);
   const [setupPinInput, setSetupPinInput] = useState('');
   const [autoLockMins, setAutoLockMins] = useState(5);
   const [changePinCurrent, setChangePinCurrent] = useState('');
@@ -458,6 +467,74 @@ export function SheetsVaultTab() {
       '4. snapshots portability json csv backup export import ibkr bank pdf auto-sync',
     ) ||
       filteredSnapshots.length > 0);
+  const showCardAiSnapshot =
+    inSubtab('backup') &&
+    matchesVaultCard(
+      'ai snapshot export anonymized markdown json llm review ratios budget privacy',
+    );
+
+  const buildAiSummaries = () => {
+    const months = Array.from(
+      new Set(
+        data.transactions
+          .map((t) => (typeof t.date === 'string' ? t.date.slice(0, 7) : ''))
+          .filter((ym) => /^\d{4}-\d{2}$/.test(ym)),
+      ),
+    )
+      .sort()
+      .slice(-3);
+    const targetMonths = months.length > 0 ? months : [activeMonth];
+    return targetMonths.map((ym) =>
+      computeMonthlySummary(data.transactions, data.budgets, ym),
+    );
+  };
+
+  const triggerDownloadText = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleCopyAiMarkdown = async () => {
+    const md = buildAiSnapshotMarkdown(buildAiSummaries(), {
+      includeExactAmounts: aiIncludeExactAmounts,
+    });
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedAiMd(true);
+      setTimeout(() => setCopiedAiMd(false), 1800);
+      pushToast(
+        'success',
+        aiIncludeExactAmounts
+          ? 'Copied AI snapshot Markdown (with SGD amounts).'
+          : 'Copied anonymized AI snapshot Markdown (ratios only).',
+      );
+    } catch {
+      pushToast('info', 'Clipboard unavailable — use Download .md instead.');
+    }
+  };
+
+  const handleDownloadAiMarkdown = () => {
+    const md = buildAiSnapshotMarkdown(buildAiSummaries(), {
+      includeExactAmounts: aiIncludeExactAmounts,
+    });
+    triggerDownloadText(md, 'meridian-ai-snapshot.md', 'text/markdown;charset=utf-8');
+    pushToast('success', 'Downloaded meridian-ai-snapshot.md.');
+  };
+
+  const handleDownloadAiJson = () => {
+    const json = buildAiSnapshotJson(buildAiSummaries(), {
+      includeExactAmounts: aiIncludeExactAmounts,
+    });
+    triggerDownloadText(json, 'meridian-ai-snapshot.json', 'application/json;charset=utf-8');
+    pushToast('success', 'Downloaded meridian-ai-snapshot.json.');
+  };
   const showCard5 =
     inSubtab('security') &&
     orderedVaultCards.includes('vault-security') &&
@@ -1703,6 +1780,78 @@ export function SheetsVaultTab() {
         </article>
         )}
 
+        {/* Anonymized AI Snapshot Export Card */}
+        {showCardAiSnapshot && (
+        <article
+          id="card-ai-snapshot"
+          className="card vault-card"
+          style={{ order: vaultOrderOf('vault-snapshots') + 1 }}
+        >
+          <div className="vault-card-header">
+            <h2 className="vault-card-title">
+              <Copy size={18} className="text-sky" aria-hidden="true" />
+              <span>AI Snapshot Export</span>
+            </h2>
+            <span className="pill pill-pos">
+              {aiIncludeExactAmounts ? 'SGD included' : 'Ratios only'}
+            </span>
+          </div>
+
+          <p className="ov-card-sub" style={{ margin: 0 }}>
+            Exports up to the latest 3 active months for LLM budget reviews. Markdown stays ratios-only; JSON includes exact SGD amounts only if you opt in below.
+          </p>
+
+          <div className="ibkr-options-box">
+            <label
+              className="ibkr-checkbox-row"
+              htmlFor="chk-ai-include-amounts"
+            >
+              <input
+                id="chk-ai-include-amounts"
+                type="checkbox"
+                checked={aiIncludeExactAmounts}
+                onChange={(e) => setAiIncludeExactAmounts(e.target.checked)}
+              />
+              <span>
+                Include exact SGD amounts (off by default — ratios only)
+              </span>
+            </label>
+          </div>
+
+          <div className="vault-actions-wrap">
+            <button
+              type="button"
+              id="btn-copy-ai-md"
+              className="btn btn-primary btn-compact"
+              onClick={() => {
+                void handleCopyAiMarkdown();
+              }}
+            >
+              <Copy size={15} aria-hidden="true" />
+              <span>{copiedAiMd ? 'Copied Markdown' : 'Copy Markdown'}</span>
+            </button>
+            <button
+              type="button"
+              id="btn-download-ai-md"
+              className="btn btn-secondary btn-compact"
+              onClick={handleDownloadAiMarkdown}
+            >
+              <Download size={15} aria-hidden="true" />
+              <span>Download .md</span>
+            </button>
+            <button
+              type="button"
+              id="btn-download-ai-json"
+              className="btn btn-secondary btn-compact"
+              onClick={handleDownloadAiJson}
+            >
+              <Download size={15} aria-hidden="true" />
+              <span>Download .json</span>
+            </button>
+          </div>
+        </article>
+        )}
+
         {/* 5. OWASP Security & AES-GCM PIN Lock Card */}
         {showCard5 && (
         <article
@@ -2507,6 +2656,7 @@ export function SheetsVaultTab() {
         !showCardDrive &&
         !showCard3 &&
         !showCard4 &&
+        !showCardAiSnapshot &&
         !showCard5 &&
         !showCard6 &&
         !showCardNoApi ? (

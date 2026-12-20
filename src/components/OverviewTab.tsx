@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { unsanitizeDisplay } from '../security/sanitize';
+import { detectAnomalies } from '../services/anomalyDetector';
 import { computeSafeToSpend } from '../services/cashflowInsights';
+import { linkRefunds } from '../services/refundLinker';
 import { getCategoryStyle } from '../services/visualRegistry';
 import { useFinance } from '../store/financeStore';
 import { formatCurrency, formatMonthLabel, shiftYearMonth } from '../utils/calculations';
@@ -15,7 +18,7 @@ export interface OverviewTabProps {
   onOpenQuickAdd: () => void;
 }
 
-type OverviewSheet = 'expenses' | 'cashflow' | 'safe' | 'income' | null;
+type OverviewSheet = 'expenses' | 'cashflow' | 'safe' | 'income' | 'insights' | null;
 
 function shortMonth(ym: string): string {
   const [y, m] = ym.split('-').map(Number);
@@ -68,6 +71,28 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
       }),
     [activeMonth, monthlySummary, ownerTxns, data.recurring],
   );
+
+  const anomalyReport = useMemo(
+    () => detectAnomalies(ownerTxns, data.recurring),
+    [ownerTxns, data.recurring],
+  );
+
+  const refundReport = useMemo(() => linkRefunds(ownerTxns), [ownerTxns]);
+
+  const refundCategoryDiffs = useMemo(
+    () =>
+      Object.entries(refundReport.grossCategorySpendSgd)
+        .map(([category, grossSgd]) => {
+          const netSgd = refundReport.netCategorySpendSgd[category] ?? grossSgd;
+          return { category, grossSgd, netSgd, diffSgd: Number((grossSgd - netSgd).toFixed(2)) };
+        })
+        .filter((row) => row.diffSgd > 0.005)
+        .sort((a, b) => b.diffSgd - a.diffSgd),
+    [refundReport],
+  );
+
+  const alertCount = anomalyReport.priceHikes.length + anomalyReport.anomalies.length;
+  const refundCount = refundReport.matches.length;
 
   const expenseCategories = useMemo(
     () =>
@@ -354,6 +379,31 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
         </div>
       </button>
 
+      {/* 6. Smart Insights Card (Anomalies, Price Hikes & Linked Refunds) */}
+      <button
+        id="ov-card-insights"
+        type="button"
+        className="ov-summary-card"
+        onClick={() => setOpenSheet('insights')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Smart Insights</div>
+            <div className="ov-card-sub">
+              {alertCount > 0 || refundCount > 0
+                ? `${alertCount} alert${alertCount === 1 ? '' : 's'} · ${refundCount} refund match${refundCount === 1 ? '' : 'es'}`
+                : 'All clear · No price hikes or spikes'}
+            </div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span className={`pill ${alertCount > 0 ? 'pill-warn' : 'pill-pos'}`}>
+              {alertCount > 0 ? `${alertCount} flagged` : 'Clean'}
+            </span>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
+      </button>
+
       {/* Slide-Over Detail Sheets */}
       <DetailSheetModal
         isOpen={openSheet === 'expenses'}
@@ -437,6 +487,112 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
                 </span>
               </div>
             ))
+          )}
+        </section>
+      </DetailSheetModal>
+
+      <DetailSheetModal
+        isOpen={openSheet === 'insights'}
+        title="Smart Insights"
+        onClose={() => setOpenSheet(null)}
+      >
+        <section className="card wallet-group-card">
+          <div className="ov-card-title">Price Hikes</div>
+          {anomalyReport.priceHikes.length === 0 ? (
+            <p className="ov-card-sub" style={{ margin: 0 }}>
+              No recurring or repeat merchant price hikes detected.
+            </p>
+          ) : (
+            anomalyReport.priceHikes.map((hike) => (
+              <div key={hike.id} className="wallet-row">
+                <div className="wallet-row-main">
+                  <div className="wallet-row-name">{unsanitizeDisplay(hike.label)}</div>
+                  <div className="wallet-row-sub">
+                    {hike.previousDate} → {hike.currentDate} ·{' '}
+                    <span className="tabular-num stealth-value">
+                      {formatCurrency(hike.previousAmountSgd, 'SGD')} →{' '}
+                      {formatCurrency(hike.currentAmountSgd, 'SGD')}
+                    </span>
+                  </div>
+                </div>
+                <span className="pill pill-warn tabular-num">
+                  +{hike.increasePct.toFixed(0)}%
+                </span>
+              </div>
+            ))
+          )}
+        </section>
+
+        <section className="card wallet-group-card">
+          <div className="ov-card-title">Duplicates &amp; Spend Spikes</div>
+          {anomalyReport.anomalies.length === 0 ? (
+            <p className="ov-card-sub" style={{ margin: 0 }}>
+              No duplicate charges or unusual spikes detected.
+            </p>
+          ) : (
+            anomalyReport.anomalies.map((item) => (
+              <div key={item.id} className="wallet-row">
+                <div className="wallet-row-main">
+                  <div className="wallet-row-name">{unsanitizeDisplay(item.label)}</div>
+                  <div className="wallet-row-sub">
+                    {item.kind === 'duplicate' ? 'Duplicate' : 'Spike'} · {item.date}
+                    {item.baselineSgd !== undefined ? (
+                      <>
+                        {' '}· baseline{' '}
+                        <span className="tabular-num stealth-value">
+                          {formatCurrency(item.baselineSgd, 'SGD')}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+                <span className="wallet-row-amt tabular-num stealth-value text-neg">
+                  {formatCurrency(item.amountSgd, 'SGD')}
+                </span>
+              </div>
+            ))
+          )}
+        </section>
+
+        <section className="card wallet-group-card">
+          <div className="ov-card-head">
+            <div className="ov-card-title">Linked Refunds &amp; Net Spend</div>
+            <span className="pill pill-pos tabular-num stealth-value">
+              {formatCurrency(refundReport.totalRefundedSgd, 'SGD')} refunded
+            </span>
+          </div>
+          {refundReport.matches.length === 0 ? (
+            <p className="ov-card-sub" style={{ margin: 0 }}>
+              No matched refunds or cashback reimbursements yet.
+            </p>
+          ) : (
+            <>
+              {refundReport.matches.map((match) => (
+                <div key={match.id} className="wallet-row">
+                  <div className="wallet-row-main">
+                    <div className="wallet-row-name">{unsanitizeDisplay(match.label)}</div>
+                    <div className="wallet-row-sub">
+                      {unsanitizeDisplay(match.category)} · {match.originalDate} → {match.refundDate} ({match.confidence})
+                    </div>
+                  </div>
+                  <span className="wallet-row-amt tabular-num stealth-value text-pos">
+                    −{formatCurrency(match.appliedSgd, 'SGD')}
+                  </span>
+                </div>
+              ))}
+              {refundCategoryDiffs.length > 0 ? (
+                <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {refundCategoryDiffs.map((row) => (
+                    <div key={row.category} className="budget-cat-top">
+                      <span className="text-muted">{unsanitizeDisplay(row.category)}</span>
+                      <span className="tabular-num stealth-value">
+                        {formatCurrency(row.grossSgd, 'SGD')} → {formatCurrency(row.netSgd, 'SGD')} net
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </>
           )}
         </section>
       </DetailSheetModal>
