@@ -18,8 +18,8 @@ export default defineConfig({
         scope: './',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#0B0E11',
-        theme_color: '#0B0E11',
+        background_color: '#000000',
+        theme_color: '#000000',
         categories: ['finance', 'productivity'],
         icons: [
           {

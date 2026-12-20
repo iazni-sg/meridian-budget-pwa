@@ -8,10 +8,15 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
-    "lint": "oxlint",
+    "lint": "oxlint --deny-warnings",
     "preview": "vite preview",
     "security:check": "node scripts/security-check.mjs",
-    "fixtures:starter": "node scripts/generate-starter-sheet.mjs"
+    "fixtures:starter": "node scripts/generate-starter-sheet.mjs",
+    "fixtures:check": "node scripts/check-fixtures.mjs",
+    "check:pii": "node scripts/check-pii.mjs",
+    "e2e": "node scripts/run-e2e.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run check:pii && npm run security:check -- --strict"
   },
   "dependencies": {
     "lucide-react": "^1.90.0",

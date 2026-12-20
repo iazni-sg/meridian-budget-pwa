@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -26,12 +26,13 @@ import { formatCurrency } from '../utils/calculations';
 import { AccountsModal } from './AccountsModal';
 import { BrandMonogramBadge } from './BrandMonogramBadge';
 import { DividendCalendarCard } from './DividendCalendarCard';
-import { IbkrImportModal } from './IbkrImportModal';
 import { InvestmentsTab } from './InvestmentsTab';
 import { PerformanceChart } from './PerformanceChart';
 import { SingaporeWealthCard } from './SingaporeWealthCard';
 import { TickerDetailModal } from './TickerDetailModal';
 import '../styles/revamp.css';
+
+const IbkrImportModal = lazy(() => import('./IbkrImportModal'));
 
 type AccountsSubTab = 'portfolio' | 'wallets' | 'trades';
 
@@ -467,10 +468,14 @@ export function AccountsInvestTab() {
         onClose={() => setAccountsModalOpen(false)}
       />
 
-      <IbkrImportModal
-        isOpen={ibkrOpen}
-        onClose={() => setIbkrOpen(false)}
-      />
+      {ibkrOpen ? (
+        <Suspense fallback={null}>
+          <IbkrImportModal
+            isOpen={ibkrOpen}
+            onClose={() => setIbkrOpen(false)}
+          />
+        </Suspense>
+      ) : null}
 
       <TickerDetailModal
         holding={selectedHolding}

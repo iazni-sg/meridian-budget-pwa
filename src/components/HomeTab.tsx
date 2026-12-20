@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   ChevronRight,
   Download,
@@ -14,12 +14,13 @@ import { exportTabCsv } from '../services/csvExport';
 import { useFinance } from '../store/financeStore';
 import type { Transaction, TransactionType } from '../types/finance';
 import { formatCurrency, formatMonthLabel, shiftYearMonth } from '../utils/calculations';
-import { BankImportModal } from './BankImportModal';
 import { BrandMonogramBadge } from './BrandMonogramBadge';
 import { CategoryIconBadge } from './CategoryIconBadge';
 import type { SplitPrefillData } from './QuickAddModal';
 import { SyncConflictBanner } from './SyncConflictBanner';
 import '../styles/revamp.css';
+
+const BankImportModal = lazy(() => import('./BankImportModal'));
 
 export interface HomeTabProps {
   onOpenQuickAdd: (initialTxn?: Transaction | null) => void;
@@ -534,10 +535,14 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
         )}
       </section>
 
-      <BankImportModal
-        isOpen={bankImportOpen}
-        onClose={() => setBankImportOpen(false)}
-      />
+      {bankImportOpen ? (
+        <Suspense fallback={null}>
+          <BankImportModal
+            isOpen={bankImportOpen}
+            onClose={() => setBankImportOpen(false)}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Pencil, Plus, Search, Trash2, TrendingUp, Upload, X } from 'lucide-react';
 import {
   validateExchangeTicker,
@@ -14,11 +14,12 @@ import type {
 } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
 import { DividendCalendarCard } from './DividendCalendarCard';
-import { IbkrImportModal } from './IbkrImportModal';
 import { PerformanceChart } from './PerformanceChart';
 import { Sparkline } from './Sparkline';
 import { TickerDetailModal } from './TickerDetailModal';
 import '../styles/wealth.css';
+
+const IbkrImportModal = lazy(() => import('./IbkrImportModal'));
 
 const EXAMPLE_TICKERS = ['NYSE:VOO', 'NASDAQ:NVDA', 'SGX:D05'] as const;
 
@@ -1002,10 +1003,14 @@ export function InvestmentsTab() {
         </div>
       )}
 
-      <IbkrImportModal
-        isOpen={ibkrModalOpen}
-        onClose={() => setIbkrModalOpen(false)}
-      />
+      {ibkrModalOpen ? (
+        <Suspense fallback={null}>
+          <IbkrImportModal
+            isOpen={ibkrModalOpen}
+            onClose={() => setIbkrModalOpen(false)}
+          />
+        </Suspense>
+      ) : null}
     </section>
   );
 }

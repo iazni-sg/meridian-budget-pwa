@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type ChangeEvent } from 'react';
 import {
   Ban,
   BookOpen,
@@ -49,11 +49,12 @@ import type {
   ThemeMode,
   UiPreset,
 } from '../types/finance';
-import { BankImportModal } from './BankImportModal';
-import { IbkrImportModal } from './IbkrImportModal';
-import { SheetDoctorModal } from './SheetDoctorModal';
 import { SyncConflictBanner } from './SyncConflictBanner';
 import '../styles/wealth.css';
+
+const BankImportModal = lazy(() => import('./BankImportModal'));
+const IbkrImportModal = lazy(() => import('./IbkrImportModal'));
+const SheetDoctorModal = lazy(() => import('./SheetDoctorModal'));
 
 function formatTimestamp(iso: string): string {
   const dt = new Date(iso);
@@ -2519,32 +2520,44 @@ export function SheetsVaultTab() {
         ) : null}
       </div>
 
-      <SheetDoctorModal
-        isOpen={doctorModalOpen}
-        onClose={() => setDoctorModalOpen(false)}
-      />
+      {doctorModalOpen ? (
+        <Suspense fallback={null}>
+          <SheetDoctorModal
+            isOpen={doctorModalOpen}
+            onClose={() => setDoctorModalOpen(false)}
+          />
+        </Suspense>
+      ) : null}
 
-      <IbkrImportModal
-        isOpen={ibkrModalOpen}
-        onClose={() => {
-          setIbkrModalOpen(false);
-          setDriveIbkrPreload(null);
-        }}
-        initialFiles={driveIbkrPreload?.files}
-        initialDriveFiles={driveIbkrPreload?.driveFiles}
-        onDriveImportConfirmed={(files) => markDriveFilesSeen(files, 'imported')}
-      />
+      {ibkrModalOpen ? (
+        <Suspense fallback={null}>
+          <IbkrImportModal
+            isOpen={ibkrModalOpen}
+            onClose={() => {
+              setIbkrModalOpen(false);
+              setDriveIbkrPreload(null);
+            }}
+            initialFiles={driveIbkrPreload?.files}
+            initialDriveFiles={driveIbkrPreload?.driveFiles}
+            onDriveImportConfirmed={(files) => markDriveFilesSeen(files, 'imported')}
+          />
+        </Suspense>
+      ) : null}
 
-      <BankImportModal
-        isOpen={bankModalOpen}
-        onClose={() => {
-          setBankModalOpen(false);
-          setDriveBankPreload(null);
-        }}
-        initialFiles={driveBankPreload?.files}
-        initialDriveFiles={driveBankPreload?.driveFiles}
-        onDriveImportConfirmed={(files) => markDriveFilesSeen(files, 'imported')}
-      />
+      {bankModalOpen ? (
+        <Suspense fallback={null}>
+          <BankImportModal
+            isOpen={bankModalOpen}
+            onClose={() => {
+              setBankModalOpen(false);
+              setDriveBankPreload(null);
+            }}
+            initialFiles={driveBankPreload?.files}
+            initialDriveFiles={driveBankPreload?.driveFiles}
+            onDriveImportConfirmed={(files) => markDriveFilesSeen(files, 'imported')}
+          />
+        </Suspense>
+      ) : null}
     </section>
   );
 }
