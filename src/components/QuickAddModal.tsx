@@ -11,6 +11,7 @@ import {
   hasCalcOperator,
 } from '../services/calculatorEval';
 import { getSubcategoriesForCategory } from '../services/categoryCatalog';
+import type { QuickAddPrefill } from '../services/quickAddUrl';
 import {
   CATEGORY_COLOR_SWATCHES,
   CATEGORY_ICON_OPTIONS,
@@ -38,6 +39,7 @@ export interface SplitPrefillData {
 export interface QuickAddModalProps {
   isOpen: boolean;
   initialTxn?: Transaction | null;
+  urlPrefill?: QuickAddPrefill | null;
   onClose: () => void;
   onOpenSplit: (prefill?: SplitPrefillData) => void;
 }
@@ -71,10 +73,16 @@ function getDefaultDate(activeMonth: string): string {
   return /^\d{4}-\d{2}$/.test(activeMonth) ? `${activeMonth}-01` : today;
 }
 
+function findCaseInsensitive(options: string[], target: string): string | undefined {
+  const lower = target.trim().toLowerCase();
+  return options.find((opt) => opt.toLowerCase() === lower);
+}
+
 function buildCategories(
   mode: QuickMode,
   budgets: BudgetCategory[],
   initialTxn?: Transaction | null,
+  prefillCategory?: string,
 ): string[] {
   if (mode === 'Income') {
     const list = [...INCOME_CATEGORIES] as string[];
@@ -84,6 +92,12 @@ function buildCategories(
       !list.includes(unsanitizeDisplay(initialTxn.category))
     ) {
       list.unshift(unsanitizeDisplay(initialTxn.category));
+    }
+    if (prefillCategory) {
+      const cleanPrefill = unsanitizeDisplay(prefillCategory);
+      if (cleanPrefill && !findCaseInsensitive(list, cleanPrefill)) {
+        list.unshift(cleanPrefill);
+      }
     }
     return list;
   }
@@ -102,12 +116,19 @@ function buildCategories(
   ) {
     out.unshift(unsanitizeDisplay(initialTxn.category));
   }
+  if (prefillCategory) {
+    const cleanPrefill = unsanitizeDisplay(prefillCategory);
+    if (cleanPrefill && !findCaseInsensitive(out, cleanPrefill)) {
+      out.unshift(cleanPrefill);
+    }
+  }
   if (out.length === 0) out.push('Food & Dining');
   return out;
 }
 
 function QuickAddModalBody({
   initialTxn,
+  urlPrefill,
   onClose,
   onOpenSplit,
 }: Omit<QuickAddModalProps, 'isOpen'>) {
@@ -123,34 +144,55 @@ function QuickAddModalBody({
   } = useFinance();
 
   const isEditing = Boolean(initialTxn);
+  const activeUrlPrefill = isEditing ? null : urlPrefill ?? null;
   const initialMode: QuickMode =
     initialTxn?.entryStatus === 'Transfer'
       ? 'Transfer'
-      : initialTxn?.type === 'Income'
+      : initialTxn?.type === 'Income' || activeUrlPrefill?.type === 'Income'
         ? 'Income'
         : 'Expense';
 
   const [mode, setMode] = useState<QuickMode>(initialMode);
   const [expr, setExpr] = useState<string>(
-    initialTxn ? String(initialTxn.amountSgd) : '',
-  );
-  const [note, setNote] = useState<string>(
-    initialTxn ? unsanitizeDisplay(initialTxn.note) : '',
-  );
-  const [date, setDate] = useState<string>(
-    initialTxn?.date || getDefaultDate(activeMonth),
-  );
-  const [category, setCategory] = useState<string>(() => {
-    const opts = buildCategories(initialMode, data.budgets, initialTxn);
-    return initialTxn ? unsanitizeDisplay(initialTxn.category) : opts[0];
-  });
-  const [account, setAccount] = useState<string>(
-    initialTxn?.account
-      ? unsanitizeDisplay(initialTxn.account)
-      : data.accounts[0]?.name
-        ? unsanitizeDisplay(data.accounts[0].name)
+    initialTxn
+      ? String(initialTxn.amountSgd)
+      : activeUrlPrefill
+        ? String(activeUrlPrefill.amountSgd)
         : '',
   );
+  const [note, setNote] = useState<string>(
+    initialTxn
+      ? unsanitizeDisplay(initialTxn.note)
+      : activeUrlPrefill?.note
+        ? unsanitizeDisplay(activeUrlPrefill.note)
+        : '',
+  );
+  const [date, setDate] = useState<string>(
+    initialTxn?.date || activeUrlPrefill?.date || getDefaultDate(activeMonth),
+  );
+  const [category, setCategory] = useState<string>(() => {
+    const opts = buildCategories(
+      initialMode,
+      data.budgets,
+      initialTxn,
+      activeUrlPrefill?.category,
+    );
+    if (initialTxn) return unsanitizeDisplay(initialTxn.category);
+    if (activeUrlPrefill?.category) {
+      const clean = unsanitizeDisplay(activeUrlPrefill.category);
+      return findCaseInsensitive(opts, clean) ?? clean;
+    }
+    return opts[0];
+  });
+  const [account, setAccount] = useState<string>(() => {
+    if (initialTxn?.account) return unsanitizeDisplay(initialTxn.account);
+    if (activeUrlPrefill?.account) {
+      const clean = unsanitizeDisplay(activeUrlPrefill.account);
+      const acctNames = data.accounts.map((a) => unsanitizeDisplay(a.name));
+      return findCaseInsensitive(acctNames, clean) ?? clean;
+    }
+    return data.accounts[0]?.name ? unsanitizeDisplay(data.accounts[0].name) : '';
+  });
   const [owner, setOwner] = useState<string>(
     initialTxn?.owner ? unsanitizeDisplay(initialTxn.owner) : '',
   );
@@ -158,8 +200,8 @@ function QuickAddModalBody({
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
 
   const categories = useMemo(
-    () => buildCategories(mode, data.budgets, initialTxn),
-    [mode, data.budgets, initialTxn],
+    () => buildCategories(mode, data.budgets, initialTxn, activeUrlPrefill?.category),
+    [mode, data.budgets, initialTxn, activeUrlPrefill?.category],
   );
 
   const quickTags = useMemo(() => {
@@ -174,7 +216,7 @@ function QuickAddModalBody({
 
   const handleModeChange = (next: QuickMode) => {
     setMode(next);
-    const opts = buildCategories(next, data.budgets, null);
+    const opts = buildCategories(next, data.budgets, null, activeUrlPrefill?.category);
     if (!opts.includes(category)) {
       setCategory(opts[0]);
     }
@@ -203,7 +245,12 @@ function QuickAddModalBody({
       return;
     }
 
-    const txnType: TransactionType = mode === 'Income' ? 'Income' : 'Expense';
+    const txnType: TransactionType =
+      !isEditing && activeUrlPrefill?.type === 'Savings' && mode === 'Expense'
+        ? 'Savings'
+        : mode === 'Income'
+          ? 'Income'
+          : 'Expense';
     const entryStatus: TransactionEntryStatus =
       mode === 'Transfer' ? 'Transfer' : 'Cleared';
     const payload = {
@@ -416,6 +463,10 @@ function QuickAddModalBody({
                     {unsanitizeDisplay(a.name)}
                   </option>
                 ))}
+                {account &&
+                !data.accounts.some((a) => unsanitizeDisplay(a.name) === account) ? (
+                  <option value={account}>{account}</option>
+                ) : null}
               </select>
             </div>
           ) : null}
@@ -481,14 +532,21 @@ function QuickAddModalBody({
 export function QuickAddModal({
   isOpen,
   initialTxn,
+  urlPrefill,
   onClose,
   onOpenSplit,
 }: QuickAddModalProps) {
   if (!isOpen) return null;
+  const bodyKey =
+    initialTxn?.id ??
+    (urlPrefill
+      ? `url-${urlPrefill.type}-${urlPrefill.amountSgd}-${urlPrefill.note ?? ''}-${urlPrefill.date ?? ''}`
+      : 'new');
   return (
     <QuickAddModalBody
-      key={initialTxn?.id ?? 'new'}
+      key={bodyKey}
       initialTxn={initialTxn}
+      urlPrefill={urlPrefill}
       onClose={onClose}
       onOpenSplit={onOpenSplit}
     />

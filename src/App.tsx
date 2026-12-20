@@ -14,8 +14,14 @@ import { SplitTransactionModal } from './components/SplitTransactionModal';
 import { TemplateCleanupModal } from './components/TemplateCleanupModal';
 import { Toast } from './components/Toast';
 import { TopBar } from './components/TopBar';
+import { parseQuickAddUrl, type QuickAddPrefill } from './services/quickAddUrl';
 import { useFinance } from './store/financeStore';
 import type { Transaction } from './types/finance';
+
+function clearQuickAddQuery(): void {
+  if (typeof window === 'undefined' || !window.location.search) return;
+  window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+}
 
 export function App() {
   const {
@@ -28,12 +34,24 @@ export function App() {
     applyTemplateCleanup,
     closeTemplateCleanup,
   } = useFinance();
+  const [urlPrefill, setUrlPrefill] = useState<QuickAddPrefill | null>(() =>
+    typeof window !== 'undefined' ? parseQuickAddUrl(window.location.search) : null,
+  );
   const [globalQuickAddOpen, setGlobalQuickAddOpen] = useState(false);
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
   const [globalSplitOpen, setGlobalSplitOpen] = useState(false);
   const [splitPrefill, setSplitPrefill] = useState<SplitPrefillData | null>(
     null,
   );
+
+  const isQuickAddOpen = globalQuickAddOpen || (!locked && urlPrefill !== null);
+
+  const consumeUrlPrefill = () => {
+    if (urlPrefill !== null) {
+      setUrlPrefill(null);
+      clearQuickAddQuery();
+    }
+  };
 
   const openQuickAdd = (initialTxn?: Transaction | null) => {
     setEditingTxn(initialTxn ?? null);
@@ -42,6 +60,7 @@ export function App() {
 
   const openSplit = (prefill?: SplitPrefillData) => {
     setGlobalQuickAddOpen(false);
+    consumeUrlPrefill();
     setSplitPrefill(prefill ?? null);
     setGlobalSplitOpen(true);
   };
@@ -67,11 +86,13 @@ export function App() {
         <Toast />
 
         <QuickAddModal
-          isOpen={globalQuickAddOpen}
+          isOpen={isQuickAddOpen}
           initialTxn={editingTxn}
+          urlPrefill={editingTxn ? null : urlPrefill}
           onClose={() => {
             setGlobalQuickAddOpen(false);
             setEditingTxn(null);
+            consumeUrlPrefill();
           }}
           onOpenSplit={openSplit}
         />

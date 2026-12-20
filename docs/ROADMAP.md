@@ -59,15 +59,18 @@ Make Meridian immediately testable by **anyone with any Gmail account** at `$0/m
 - [x] **Yahoo Finance Portfolio, Detail Sheets & Budgets/Goals (`dc169aa`):** `AccountsInvestTab` (`Portfolio | Accounts & CPF | Trades` — 2×2 KPI hero, `portfolioInsights.ts` drivers + Asset/Currency stacked bars, Dividend Payouts, wallet cards + `SingaporeWealthCard`), compact tap-to-open `>` `OverviewTab` cards + `DetailSheetModal` (Sankey, Safe-to-Spend/Pace, Expenses, Income), and `BudgetsGoalsTab` (`Budgets | Goals & Debt | Recurring`).
 
 ### Track F5 — Smart Local Automation & Power UX `[IN PROGRESS]` *(Includes Tracks E2–E4)*
-- [x] **Pure Engines Merged (PR #2, `e2a0550`):** `anomalyDetector.ts` (price hikes, duplicates, spikes), `refundLinker.ts` (refund-to-expense netting), `quickAddUrl.ts` (`?quickAdd=1` URL parser & sanitizer), and `aiSnapshotExport.ts` (anonymized Markdown/JSON ratio exporter) — unit-tested on `main`, awaiting Slice 4 UI wiring.
-- [ ] **Slice 4 — F5 UI Wiring (Next PR):** Insights card (anomaly/price-hike/refund surfacing), Quick-Add `?quickAdd=1` URL prefill, and AI Snapshot Export buttons wired into the Track U1 UI (engines only, no swipe/split work).
+- [x] **Pure Engines Merged (PR #2, `e2a0550`):** `anomalyDetector.ts` (price hikes, duplicates, spikes), `refundLinker.ts` (refund-to-expense netting), `quickAddUrl.ts` (`?quickAdd=1` URL parser & sanitizer), and `aiSnapshotExport.ts` (anonymized Markdown/JSON ratio exporter) — unit-tested on `main`.
+- [x] **Slice 4 — F5 UI Wiring (`5a28d73` + Slice 4b):** Wired `#ov-card-insights` + `Smart Insights` `DetailSheetModal` (Price Hikes, Duplicates & Spikes, Linked Refunds & Net Spend), `#card-ai-snapshot` inside Vault Backup (`#chk-ai-include-amounts` unchecked by default; Markdown ratios-only, JSON opt-in), and iOS Shortcuts `?quickAdd=1` URL prefill in `App.tsx` + `QuickAddModal.tsx` (URL cleaned on consume/close) — verified with `Slice4Wiring.test.tsx` (`266/266` tests) and Playwright E2E Scenario 11 (`11/11`).
 - [ ] **Power UX & iOS Polish (Tracks E2–E4):** Automated `390×844` Light Mode full visual screenshot audit and optional touch swipe actions on Activity/Home rows.
 
 ### Track F6 — Expanded SG Bank/Broker Parsers & Anonymized AI Export `[IN PROGRESS]` *(Includes Track A)*
 - [x] **Beta Citibank SG & HSBC SG CSV/PDF Routing (PR #5, `9621d96`):** Synthetic-first beta routing reusing the generic SG bank parser with explicit beta user warnings (no verified public layouts yet).
 - [x] **Beta Moomoo SG, Syfe & Endowus CSV Parsers (PR #4, `e58f906`):** Exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and deterministic dedup fingerprints (synthetic fixtures only; UI wiring pending).
-- [x] **Anonymized AI Snapshot Export Engine (PR #2, `e2a0550`):** Client-side Markdown/JSON ratio exporter stripping merchant notes, account IDs, and exact balances by default (opt-in flag only; UI buttons in Slice 4).
+- [x] **Anonymized AI Snapshot Export Engine & Vault UI (PR #2 `e2a0550`, Slice 4a `5a28d73`):** Client-side Markdown/JSON exporter stripping merchant notes, account IDs, and exact balances by default (`#chk-ai-include-amounts` opt-in for JSON only).
 - [ ] **Verified Native DBS/POSB, OCBC, Citi & HSBC Layouts:** Upgrade beta parsers once verified anonymized layouts are available.
+
+### Track S5 — Repo Automation, Hygiene & Bundle Splitting `[COMPLETE]`
+- [x] **Slice 5 (`3e6b5fa`):** `oxlint --deny-warnings`, `scripts/check-pii.mjs` (`npm run check:pii`), `scripts/run-e2e.mjs` (`npm run e2e`), `scripts/check-fixtures.mjs` (`npm run fixtures:check`), `.githooks/` (`pre-commit`, `pre-push`, `npm run hooks:install`), `npm run verify`, CI steps for `check:pii` & `fixtures:check`, OLED `#000000` PWA manifest colors, deleted dead `ActivityTab.tsx`, regenerated stale U1 `fixtures/starter-workbook/`, and lazy-loaded `BankImportModal`, `IbkrImportModal`, and `SheetDoctorModal` (`pdfjs-dist` split out of main chunk).
 
 ---
 

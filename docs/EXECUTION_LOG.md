@@ -372,3 +372,18 @@ READONLY_USER_SHEET_ENFORCED: true
 
 
 
+
+---
+
+## Slice 5 & Slice 4 — Repo Automation, Modal Code-Splitting & F5 UI Wiring (`3e6b5fa`, `5a28d73`, Slice 4b)
+- **Timestamp:** `2026-12-20T00:18:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Slice 5 (`3e6b5fa` — CI/Automation/Cleanup):** Switched `npm run lint` to `oxlint --deny-warnings`; added `scripts/check-pii.mjs` (`check:pii`), `scripts/run-e2e.mjs` (`e2e`), `scripts/check-fixtures.mjs` (`fixtures:check`), `.githooks/` (`pre-commit`, `pre-push`, `hooks:install`), and `npm run verify`; added `check:pii` & `fixtures:check` to `.github/workflows/ci.yml`; aligned `vite.config.ts` manifest colors to OLED `#000000`; deleted dead `src/components/ActivityTab.tsx`; regenerated stale U1 `fixtures/starter-workbook/` (`12` tabs, `21925` bytes `.xlsx`); lazy-loaded `BankImportModal`, `IbkrImportModal`, and `SheetDoctorModal` (`pdfjs-dist` split out of main chunk). *(Reverted `pool: 'vmThreads'` in `vitest.config.ts` because Node VM contexts drop Web Crypto `crypto.subtle` in jsdom.)* Actions: CI `50557991396`, Security `50557991393`, Pages `50557991363` (all `success`).
+  - **Slice 4a (`5a28d73` — Smart Insights & AI Snapshot Export):** Added 6th Overview card `#ov-card-insights` + `Smart Insights` `DetailSheetModal` (`detectAnomalies` + `linkRefunds`: price hikes, duplicates/spikes, matched refunds & gross vs. net spend); added `#card-ai-snapshot` inside Vault Backup (`#chk-ai-include-amounts` unchecked by default; Markdown stays ratios-only, JSON respects opt-in); added `Slice4Wiring.test.tsx`. Actions: CI `50558349747`, Security `50558349820`, Pages `50558349753` (all `success`).
+  - **Slice 4b (`?quickAdd=1` URL Prefill, E2E Scenario 11 & Docs):** Lazily parsed `parseQuickAddUrl(window.location.search)` in `App.tsx`, wired `urlPrefill` into `QuickAddModal.tsx` (preserving `Savings` type, custom category/account fallback, clearing query string on consume/close), extended `Slice4Wiring.test.tsx`, added E2E Scenario 11 in `e2e/run_qa.py`, and refreshed `docs/screenshots/2-overview.png`.
+- **Verification Summary:**
+  - `npm run verify`: `tsc -b` `0` errors · `oxlint --deny-warnings` `0/0` · `vitest` **`33` files / `266/266` passed** · `vite build` PASS (`18` precache entries, `3033.98 KiB`; main chunk `814.09 kB`, lazy `BankImportModal` `556.88 kB`) · `PII_CLEAN (181 text files scanned)` · `security:check -- --strict` exit `0` (`501` pkgs, `0` KEV).
+  - `npm run fixtures:check`: `FIXTURES_CLEAN` (`12` tabs, `xlsx=21925` bytes).
+  - `npm run e2e`: **`11/11` passed** (`0` console/page errors, `0` horizontal overflow); port `4173` released cleanly.
+- **Next Action:** Review queued OpenBot PRs (`feat/spendee-csv-importer`, `feat/stashaway-parser`, `feat/aia-policy-engine`) in the morning without merging overnight.

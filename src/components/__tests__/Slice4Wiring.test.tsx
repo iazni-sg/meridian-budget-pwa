@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FinanceProvider, useFinance } from '../../store/financeStore';
 import { OverviewTab } from '../OverviewTab';
+import { QuickAddModal } from '../QuickAddModal';
 import { SheetsVaultTab } from '../SheetsVaultTab';
 
 function OverviewHarness() {
@@ -128,5 +129,48 @@ describe('Slice 4a UI wiring', () => {
     await waitFor(() => expect(capturedBlobs.length).toBe(1));
     const jsonText = await capturedBlobs[0].text();
     expect(jsonText).toContain('"totalExpensesSgd"');
+  });
+
+  it('prefills QuickAddModal from urlPrefill and saves the transaction cleanly', async () => {
+    const onClose = vi.fn();
+
+    function QuickAddHarness() {
+      const { data } = useFinance();
+      return (
+        <div>
+          <QuickAddModal
+            isOpen
+            urlPrefill={{
+              amountSgd: 18.5,
+              type: 'Expense',
+              note: 'Shortcut Kopi',
+              category: 'Hawker & Dining',
+            }}
+            onClose={onClose}
+            onOpenSplit={() => {}}
+          />
+          <div data-testid="saved-notes">
+            {data.transactions.map((t) => `${t.note}:${t.amountSgd}`).join('|')}
+          </div>
+        </div>
+      );
+    }
+
+    render(
+      <FinanceProvider>
+        <QuickAddHarness />
+      </FinanceProvider>,
+    );
+
+    const amountInput = document.querySelector('#quickadd-amount') as HTMLInputElement;
+    const noteInput = document.querySelector('#quickadd-note') as HTMLInputElement;
+    expect(amountInput.value).toBe('18.5');
+    expect(noteInput.value).toBe('Shortcut Kopi');
+
+    fireEvent.click(document.querySelector('#btn-quickadd-submit') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('saved-notes').textContent).toContain('Shortcut Kopi:18.5');
+    });
   });
 });

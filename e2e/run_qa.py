@@ -273,11 +273,53 @@ def run_qa():
             assert_no_horizontal_overflow(page, f"{label} Overview")
         mark("Scenario 10: Tablet (820x1180) & Desktop (1440x900) responsive layout checks")
 
+        # Scenario 11: F5 Smart Insights, AI Snapshot Export & ?quickAdd=1 URL Prefill
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#nav-overview").click()
+        page.locator("#ov-card-insights").wait_for(state="visible", timeout=5000)
+        page.locator("#ov-card-insights").click()
+        page.locator(".detail-sheet-panel").wait_for(state="visible", timeout=5000)
+        assert "Smart Insights" in page.locator(".detail-sheet-panel").inner_text()
+        assert_no_horizontal_overflow(page, "Smart Insights Sheet 390x844")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+
+        page.locator("#nav-vault").click()
+        page.locator("#btn-vault-tab-backup").click()
+        page.locator("#card-ai-snapshot").scroll_into_view_if_needed()
+        assert page.locator("#card-ai-snapshot").is_visible()
+        assert not page.locator("#chk-ai-include-amounts").is_checked(), "Exact SGD opt-in must default unchecked"
+        assert page.locator("#btn-copy-ai-md").is_visible()
+        assert page.locator("#btn-download-ai-md").is_visible()
+        assert page.locator("#btn-download-ai-json").is_visible()
+
+        page.goto(f"{BASE_URL}?quickAdd=1&amount=18.50&note=Shortcut%20Kopi&type=Expense", wait_until="networkidle")
+        page.wait_for_timeout(300)
+        # Unlock with PIN 123456 if Scenario 9 enabled PIN lock
+        if not page.locator("#quickadd-amount").is_visible():
+            for d in "123456":
+                k = page.get_by_role("button", name=d, exact=True).first
+                if k.is_visible():
+                    k.click()
+            page.wait_for_timeout(400)
+        page.locator("#quickadd-amount").wait_for(state="visible", timeout=8000)
+        qa_amt = page.locator("#quickadd-amount").input_value()
+        assert qa_amt in ("18.5", "18.50"), f"Unexpected prefilled amount: {qa_amt}"
+        assert page.locator("#quickadd-note").input_value() == "Shortcut Kopi"
+        close_btn = page.get_by_role("button", name=re.compile(r"Close", re.I)).first
+        if close_btn.is_visible():
+            close_btn.click()
+        else:
+            page.keyboard.press("Escape")
+        page.wait_for_timeout(250)
+        assert "quickAdd" not in page.evaluate("() => window.location.search")
+        mark("Scenario 11: Smart Insights sheet, AI Snapshot Export & ?quickAdd=1 URL prefill")
+
         browser.close()
 
     assert not console_errors, f"Console errors: {console_errors}"
     assert not page_errors, f"Page errors: {page_errors}"
-    print(f"\nALL {passed}/10 TRACK U1 E2E SCENARIOS PASSED (0 console/page errors).")
+    print(f"\nALL {passed}/11 TRACK U1 + F5 E2E SCENARIOS PASSED (0 console/page errors).")
 
 
 if __name__ == "__main__":
