@@ -23,8 +23,8 @@ describe('parseSpendeeCsv', () => {
   it('parses SGD expenses and income, mapping wallet to account and author to owner', () => {
     const csv = [
       HEADER,
-      '05/12/2026,DBS Main,Expense,Groceries,-22.50,SGD,NTUC FAIRPRICE,weekly,I. M.',
-      '2026-12-01,DBS Main,Income,Salary,5000.00,SGD,"Salary, December",payroll,I. M.',
+      '05/12/2026,DBS Main,Expense,Groceries,-22.50,SGD,NTUC FAIRPRICE,weekly,Alex',
+      '2026-12-01,DBS Main,Income,Salary,5000.00,SGD,"Salary, December",payroll,Alex',
     ].join('\n');
 
     const result = parseSpendeeCsv(csv);
@@ -42,7 +42,7 @@ describe('parseSpendeeCsv', () => {
       note: 'NTUC FAIRPRICE',
       labels: ['weekly'],
       account: 'DBS Main',
-      owner: 'I. M.',
+      owner: 'Alex',
       importSource: 'Spendee-CSV',
       isDuplicate: false,
     });
@@ -58,15 +58,15 @@ describe('parseSpendeeCsv', () => {
       id: expense.id,
       externalRef: expense.externalRef,
       account: 'DBS Main',
-      owner: 'I. M.',
+      owner: 'Alex',
       entryStatus: 'Cleared',
     });
   });
 
-  it('flags non-SGD rows, converts only with an fx rate, and keeps native amount otherwise', () => {
+  it('flags non-SGD rows, converts with an fx rate clearing needsFxConversion, and flags unsupported currencies', () => {
     const csv = [
       HEADER,
-      '10/12/2026,Travel Card,Expense,Travel,-100.00,USD,Hotel Singapore,work,A. R.',
+      '10/12/2026,Travel Card,Expense,Travel,-100.00,USD,Hotel Singapore,work,Sam',
     ].join('\n');
 
     const unconverted = parseSpendeeCsv(csv);
@@ -81,14 +81,31 @@ describe('parseSpendeeCsv', () => {
     expect(unconverted.warnings.join(' ')).toContain('needsFxConversion');
 
     const converted = parseSpendeeCsv(csv, { fxToSgd: { USD: 1.34 } });
+    expect(converted.nonSgdRows).toBe(1);
     expect(converted.transactions[0].amountSgd).toBe(134);
-    expect(converted.transactions[0].needsFxConversion).toBe(true);
+    expect(converted.transactions[0].needsFxConversion).toBe(false);
+    expect(converted.warnings.join(' ')).not.toContain('needsFxConversion');
+
+    const jpyCsv = [
+      HEADER,
+      '12/12/2026,Travel Card,Expense,Travel,-5000,JPY,Tokyo Metro,trip,Sam',
+    ].join('\n');
+    const jpyResult = parseSpendeeCsv(jpyCsv);
+    expect(jpyResult.nonSgdRows).toBe(1);
+    expect(jpyResult.transactions[0]).toMatchObject({
+      currency: null,
+      rawCurrency: 'JPY',
+      amountNative: 5000,
+      amountSgd: 5000,
+      needsFxConversion: true,
+    });
+    expect(jpyResult.warnings.join(' ')).toContain('needsFxConversion');
   });
 
-  it('sanitizes formula-injection attempts in note and category text', () => {
+  it('sanitizes formula-injection attempts in note, category, and categoryMap overrides', () => {
     const csv = [
       HEADER,
-      '07/12/2026,Wallet,Expense,=CMD|TEST SHOP,-9.99,SGD,+1+1 coffee,,I. M.',
+      '07/12/2026,Wallet,Expense,=CMD|TEST SHOP,-9.99,SGD,+1+1 coffee,,Alex',
     ].join('\n');
 
     const result = parseSpendeeCsv(csv);
@@ -97,16 +114,21 @@ describe('parseSpendeeCsv', () => {
     expect(row.category).toBe('Other Expense');
     expect(row.unmappedCategory).toBe("'=CMD|TEST SHOP");
     expect(result.unmappedCategories).toEqual(["'=CMD|TEST SHOP"]);
+
+    const overridden = parseSpendeeCsv(csv, {
+      categoryMap: { '=CMD|TEST SHOP': '=EVIL()' },
+    });
+    expect(overridden.transactions[0].category).toBe("'=EVIL()");
   });
 
   it('skips malformed dates and zero amounts, and infers type from sign when Type is blank', () => {
     const csv = [
       HEADER,
-      '32/13/2026,Wallet,Expense,Groceries,-10.00,SGD,Bad date,,I. M.',
-      'not-a-date,Wallet,Expense,Groceries,-10.00,SGD,Bad date two,,I. M.',
-      '08/12/2026,Wallet,Expense,Groceries,0,SGD,Zero amount,,I. M.',
-      '09/12/2026,Wallet,,Dining,18.90,SGD,Hawker lunch,,I. M.',
-      '09/12/2026,Wallet,,Dining,-18.90,SGD,Hawker dinner,,I. M.',
+      '32/13/2026,Wallet,Expense,Groceries,-10.00,SGD,Bad date,,Alex',
+      'not-a-date,Wallet,Expense,Groceries,-10.00,SGD,Bad date two,,Alex',
+      '08/12/2026,Wallet,Expense,Groceries,0,SGD,Zero amount,,Alex',
+      '09/12/2026,Wallet,,Dining,18.90,SGD,Hawker lunch,,Alex',
+      '09/12/2026,Wallet,,Dining,-18.90,SGD,Hawker dinner,,Alex',
     ].join('\n');
 
     const result = parseSpendeeCsv(csv);
@@ -120,9 +142,9 @@ describe('parseSpendeeCsv', () => {
   it('marks duplicates against existing transactions and within the same batch', () => {
     const csv = [
       HEADER,
-      '05/12/2026,Spendee Wallet,Expense,Groceries,-22.50,SGD,NTUC FAIRPRICE,,I. M.',
-      '06/12/2026,Spendee Wallet,Expense,Groceries,-10.00,SGD,Unique shop,,I. M.',
-      '06/12/2026,Spendee Wallet,Expense,Groceries,-10.00,SGD,Unique shop,,I. M.',
+      '05/12/2026,Spendee Wallet,Expense,Groceries,-22.50,SGD,NTUC FAIRPRICE,,Alex',
+      '06/12/2026,Spendee Wallet,Expense,Groceries,-10.00,SGD,Unique shop,,Alex',
+      '06/12/2026,Spendee Wallet,Expense,Groceries,-10.00,SGD,Unique shop,,Alex',
     ].join('\n');
 
     const result = parseSpendeeCsv(csv, { existingTransactions: [makeExisting()] });
@@ -134,8 +156,8 @@ describe('parseSpendeeCsv', () => {
   it('falls back unmapped categories by type and honours categoryMap overrides', () => {
     const csv = [
       HEADER,
-      '11/12/2026,Wallet,Expense,Pet Supplies,-40.00,SGD,Vet visit,,I. M.',
-      '11/12/2026,Wallet,Income,Cashback,-? ,SGD,Placeholder,,I. M.',
+      '11/12/2026,Wallet,Expense,Pet Supplies,-40.00,SGD,Vet visit,,Alex',
+      '11/12/2026,Wallet,Income,Cashback,-? ,SGD,Placeholder,,Alex',
     ].join('\n');
     const withBadAmount = csv.replace('-? ', '12.30');
 

@@ -16,6 +16,8 @@ export interface SpendeeImportedTransaction {
   amountSgd: number;
   amountNative: number;
   currency: CurrencyCode | null;
+  /** Uppercase ISO currency code when not in Meridian's supported CurrencyCode union. */
+  rawCurrency?: string;
   needsFxConversion: boolean;
   note: string;
   labels: string[];
@@ -216,15 +218,19 @@ export function parseSpendeeCsv(text: string, options: SpendeeParseOptions = {})
 
     const type = parseSpendeeType(cell(row, 'type'), amountNativeRaw);
     const amountNative = round2(Math.abs(amountNativeRaw));
-    const currency = normalizeCurrencyCode(cell(row, 'currency'));
-    const needsFxConversion = currency !== null && currency !== 'SGD';
+    const rawCurrency = cell(row, 'currency').trim().toUpperCase();
+    const currency = normalizeCurrencyCode(rawCurrency);
+    const isUnsupportedNonSgd = currency === null && rawCurrency.length > 0 && rawCurrency !== 'SGD';
+    const isNonSgd = (currency !== null && currency !== 'SGD') || isUnsupportedNonSgd;
     let amountSgd = amountNative;
-    if (needsFxConversion) {
+    let needsFxConversion = false;
+    if (isNonSgd) {
       nonSgdRows += 1;
-      const rate = options.fxToSgd?.[currency];
+      const rate = currency !== null ? options.fxToSgd?.[currency] : undefined;
       if (rate !== undefined && Number.isFinite(rate) && rate > 0) {
         amountSgd = round2(amountNative * rate);
       } else {
+        needsFxConversion = true;
         unconvertedRows += 1;
       }
     }
@@ -235,7 +241,7 @@ export function parseSpendeeCsv(text: string, options: SpendeeParseOptions = {})
     let category: string;
     let unmappedCategory: string | undefined;
     if (mapped) {
-      category = mapped;
+      category = sanitizeForSheetCell(mapped);
     } else {
       category = type === 'Income' ? 'Other Income' : 'Other Expense';
       if (rawCategory.trim()) {
@@ -274,6 +280,7 @@ export function parseSpendeeCsv(text: string, options: SpendeeParseOptions = {})
       importSource: 'Spendee-CSV',
       isDuplicate,
     };
+    if (currency === null && rawCurrency.length > 0) parsed.rawCurrency = sanitizeForSheetCell(rawCurrency);
     if (unmappedCategory) parsed.unmappedCategory = unmappedCategory;
     if (ownerRaw) parsed.owner = sanitizeForSheetCell(ownerRaw);
     transactions.push(parsed);
