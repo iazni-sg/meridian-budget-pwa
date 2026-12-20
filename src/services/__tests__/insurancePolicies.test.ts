@@ -46,12 +46,12 @@ describe('insurancePolicies', () => {
     expect(summary.totalAnnualizedPremiumSgd).toBe(2400);
     expect(summary.monthlyPremiumEquivalentSgd).toBe(200);
     expect(summary.totalCashSurrenderValueSgd).toBe(70000);
-    expect(summary.totalSumAssuredSgd).toBe(100000);
-    expect(summary.sumAssuredByPolicyType).toEqual({ ILP: 100000 });
+    expect(summary.totalSumAssuredSgd).toBe(180000);
+    expect(summary.sumAssuredByPolicyType).toEqual({ ILP: 100000, 'Whole Life': 80000 });
     expect(summary).toMatchObject({ activeCount: 1, paidUpCount: 1, lapsedCount: 1 });
   });
 
-  it('groups sum assured by policy type for active policies', () => {
+  it('groups sum assured by policy type for active and paid-up policies', () => {
     const policies = [
       makePolicy({ id: 'a', policyType: 'Critical Illness', sumAssuredSgd: 150000 }),
       makePolicy({ id: 'b', policyType: 'Critical Illness', sumAssuredSgd: 50000 }),
@@ -80,7 +80,7 @@ describe('insurancePolicies', () => {
   it('builds sorted renewal reminders for active policies inside the horizon only', () => {
     const policies = [
       makePolicy({ id: 'late', nextRenewalDate: '2027-03-10', policyName: 'CI Cover' }),
-      makePolicy({ id: 'early', nextRenewalDate: '2026-12-30', policyName: 'Term Cover', owner: 'I. M.' }),
+      makePolicy({ id: 'early', nextRenewalDate: '2026-12-30', policyName: 'Term Cover', owner: 'Alex' }),
       makePolicy({ id: 'paid-up', status: 'Paid-Up', nextRenewalDate: '2026-12-25' }),
       makePolicy({ id: 'far', nextRenewalDate: '2027-12-01' }),
     ];
@@ -93,7 +93,7 @@ describe('insurancePolicies', () => {
       premiumAmountSgd: 100,
       premiumFrequency: 'Monthly',
       annualizedPremiumSgd: 1200,
-      owner: 'I. M.',
+      owner: 'Alex',
     });
     expect(reminders[1].daysUntil).toBe(80);
     expect(buildPolicyRenewalReminders(policies, 0, AS_OF)).toEqual([]);
@@ -117,7 +117,7 @@ describe('insurancePolicies', () => {
 
   it('round-trips through Settings JSON under the insurance_policies key', () => {
     const policies = [
-      makePolicy({ cashSurrenderValueSgd: 1234.5, owner: 'I. M.', note: 'Synthetic note' }),
+      makePolicy({ cashSurrenderValueSgd: 1234.5, owner: 'Alex', note: 'Synthetic note' }),
       makePolicy({ id: 'pol-2', policyType: 'ILP', isIlp: true, premiumFrequency: 'Annual', premiumAmountSgd: 2400 }),
     ];
     const serialized = serializePoliciesForSettings(policies);
@@ -146,23 +146,37 @@ describe('insurancePolicies', () => {
     expect(mixed.map((p) => p.id)).toEqual(['good']);
   });
 
-  it('redacts long digit runs and neutralizes formula prefixes in free text', () => {
+  it('redacts long and letter-prefixed digit runs, sanitizes id and reminder text, and neutralizes formula prefixes', () => {
     expect(sanitizePolicyText('AIA Policy 12345678')).toBe('AIA Policy [redacted]');
+    expect(sanitizePolicyText('AIA G123456789')).toBe('AIA G[redacted]');
     expect(sanitizePolicyText('=CMD|evil')).toBe("'=CMD|evil");
     expect(sanitizePolicyText('Cover 123456')).toBe('Cover 123456');
 
-    const serialized = serializePoliciesForSettings([
-      makePolicy({
-        policyName: 'Whole Life 87654321',
-        note: '+1+1 injection 99999999',
-        owner: 'Account 11112222',
-      }),
-    ]);
+    const rawPolicy = makePolicy({
+      id: 'pol-123456789',
+      insurer: '=AIA',
+      policyName: 'Whole Life 87654321',
+      note: '+1+1 injection 99999999',
+      owner: 'Account G11112222',
+      nextRenewalDate: '2026-12-30',
+    });
+
+    const serialized = serializePoliciesForSettings([rawPolicy]);
+    expect(serialized).not.toContain('123456789');
     expect(serialized).not.toContain('87654321');
     expect(serialized).not.toContain('99999999');
     expect(serialized).not.toContain('11112222');
     const [parsed] = parsePoliciesFromSettings(serialized);
+    expect(parsed.id).toBe('pol-[redacted]');
     expect(parsed.policyName).toContain('[redacted]');
     expect(parsed.note).toContain('[redacted]');
+    expect(parsed.owner).toBe('Account G[redacted]');
+
+    // Direct reminder calls with unsanitized policies also redact and neutralize.
+    const [reminder] = buildPolicyRenewalReminders([rawPolicy], 30, AS_OF);
+    expect(reminder.policyId).toBe('pol-[redacted]');
+    expect(reminder.insurer).toBe("'=AIA");
+    expect(reminder.policyName).toContain('[redacted]');
+    expect(reminder.owner).toBe('Account G[redacted]');
   });
 });

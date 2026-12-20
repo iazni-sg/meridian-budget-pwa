@@ -46,7 +46,7 @@ export interface ProtectionSummary {
   /** Active policies only. */
   totalAnnualizedPremiumSgd: number;
   monthlyPremiumEquivalentSgd: number;
-  /** Active policies only, grouped by policy type (only types present). */
+  /** Active + Paid-Up (in-force) policies, grouped by policy type (only types present). */
   sumAssuredByPolicyType: Partial<Record<InsurancePolicyType, number>>;
   totalSumAssuredSgd: number;
   /** Active + Paid-Up (excludes Lapsed): non-liquid wealth add-on, never cashflow. */
@@ -89,7 +89,8 @@ const PERIODS_PER_YEAR: Record<PremiumFrequency, number> = {
   'Semi-Annual': 2,
   Annual: 1,
 };
-const LONG_DIGIT_RUN_RE = /\b\d{7,}\b/g;
+// Match 7+ consecutive digits even when letter-prefixed (e.g. G123456789).
+const LONG_DIGIT_RUN_RE = /(?<!\d)\d{7,}(?!\d)/g;
 const DAY_MS = 86_400_000;
 
 function round2(n: number): number {
@@ -107,6 +108,7 @@ export function sanitizePolicyText(value: string): string {
 function sanitizePolicy(policy: InsurancePolicy): InsurancePolicy {
   const clean: InsurancePolicy = {
     ...policy,
+    id: sanitizePolicyText(policy.id),
     insurer: sanitizePolicyText(policy.insurer),
     policyName: sanitizePolicyText(policy.policyName),
   };
@@ -229,6 +231,8 @@ export function computeProtectionSummary(
     }
     if (policy.status === 'Paid-Up') {
       paidUpCount += 1;
+      totalSumAssured += policy.sumAssuredSgd;
+      byType[policy.policyType] = round2((byType[policy.policyType] ?? 0) + policy.sumAssuredSgd);
       totalCsv += policy.cashSurrenderValueSgd ?? 0;
       continue;
     }
@@ -272,17 +276,17 @@ export function buildPolicyRenewalReminders(
     const days = daysUntil(asOfDate, policy.nextRenewalDate);
     if (days === null || days < 0 || days > horizon) continue;
     const reminder: PolicyRenewalReminder = {
-      policyId: policy.id,
-      policyName: policy.policyName,
+      policyId: sanitizePolicyText(policy.id),
+      policyName: sanitizePolicyText(policy.policyName),
       policyType: policy.policyType,
-      insurer: policy.insurer,
+      insurer: sanitizePolicyText(policy.insurer),
       nextRenewalDate: policy.nextRenewalDate,
       daysUntil: days,
       premiumAmountSgd: round2(policy.premiumAmountSgd),
       premiumFrequency: policy.premiumFrequency,
       annualizedPremiumSgd: annualizedPremiumSgd(policy),
     };
-    if (policy.owner !== undefined) reminder.owner = policy.owner;
+    if (policy.owner !== undefined) reminder.owner = sanitizePolicyText(policy.owner);
     reminders.push(reminder);
   }
 
