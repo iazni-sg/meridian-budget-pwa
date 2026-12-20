@@ -387,3 +387,18 @@ READONLY_USER_SHEET_ENFORCED: true
   - `npm run fixtures:check`: `FIXTURES_CLEAN` (`12` tabs, `xlsx=21925` bytes).
   - `npm run e2e`: **`11/11` passed** (`0` console/page errors, `0` horizontal overflow); port `4173` released cleanly.
 - **Next Action:** Review queued OpenBot PRs (`feat/spendee-csv-importer`, `feat/stashaway-parser`, `feat/aia-policy-engine`) in the morning without merging overnight.
+
+---
+
+## OpenBot Overnight PRs Reviewed, Fixed & Merged — PR #6, #7, #8 & #9 (`ad237fe`, `74102cc`, `f874219`, `0e3265a`)
+- **Timestamp:** `2026-12-20T00:44:00Z`
+- **Status:** COMPLETE & LIVE
+- **Merge Order & Review Fixes (all PR CI + Security Sentinel green before squash-merge):**
+  1. **PR #6 (`feat/spendee-csv-importer` → `ad237fe`, fix `ff4d4a6`):** `spendeeImporter.ts` + tests. Fixed unsupported non-SGD currency flagging (`rawCurrency`, e.g. `JPY`), cleared `needsFxConversion` when `fxToSgd` converts, sanitized `categoryMap` overrides, and anonymized test names (`Alex`/`Sam`).
+  2. **PR #7 (`feat/stashaway-parser` → `74102cc`, fix `3d0aff7`):** Beta synthetic-first `stashawayParser.ts` + tests. Added `round6` for fractional ETF shares, matched standalone `Fee` action, sanitized `symbol`/`exchangeTicker` against formula prefixes, and skipped zero-amount cash rows.
+  3. **PR #8 (`feat/aia-policy-engine` → `f874219`, fix `d6f3a80`):** `insurancePolicies.ts` + tests. Updated digit redaction regex to `/(?<!\d)\d{7,}(?!\d)/g` (catches letter-prefixed SG policy numbers like `G123456789`), sanitized `policy.id` and `buildPolicyRenewalReminders` text fields, included in-force `Paid-Up` sum assured in `ProtectionSummary` (still excluded from active premiums), and anonymized test names.
+  4. **PR #9 (`feat/sgfireplanner-research` → `0e3265a`):** Merged `docs/SGFIREPLANNER-RESEARCH.md` (exploration candidates only, zero PII, unverified SG formulas clearly flagged).
+- **Combined Verification on `main` (`0e3265a`):**
+  - `npm run verify`: `tsc -b` `0` errors · `oxlint --deny-warnings` `0/0` · `vitest` **`36` files / `288/288` passed** · `vite build` PASS (`18` precache entries, `3033.98 KiB`) · `PII_CLEAN (188 text files scanned)` · `security:check --strict` exit `0` (`501` pkgs, `0` KEV).
+  - `npm run fixtures:check`: `FIXTURES_CLEAN` (`12` tabs, `xlsx=21925` bytes).
+- **Next Action:** Wire `spendeeImporter.ts`, `stashawayParser.ts`, and `insurancePolicies.ts` into the UI when ready (or start `#9 sgReferenceTables.ts` / `#3 FIRE solver` from `docs/SGFIREPLANNER-RESEARCH.md`).

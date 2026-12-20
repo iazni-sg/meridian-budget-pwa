@@ -67,6 +67,7 @@ Make Meridian immediately testable by **anyone with any Gmail account** at `$0/m
 - [x] **Beta Citibank SG & HSBC SG CSV/PDF Routing (PR #5, `9621d96`):** Synthetic-first beta routing reusing the generic SG bank parser with explicit beta user warnings (no verified public layouts yet).
 - [x] **Beta Moomoo SG, Syfe & Endowus CSV Parsers (PR #4, `e58f906`):** Exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and deterministic dedup fingerprints (synthetic fixtures only; UI wiring pending).
 - [x] **Anonymized AI Snapshot Export Engine & Vault UI (PR #2 `e2a0550`, Slice 4a `5a28d73`):** Client-side Markdown/JSON exporter stripping merchant notes, account IDs, and exact balances by default (`#chk-ai-include-amounts` opt-in for JSON only).
+- [x] **OpenBot Pure Engines & Research (PR #6 `ad237fe`, PR #7 `74102cc`, PR #8 `f874219`, PR #9 `0e3265a`):** Merged `spendeeImporter.ts` (Spendee CSV migration w/ FX flags, category overrides & dedup), beta synthetic-first `stashawayParser.ts` (fractional shares, ETF mapping & dedup), `insurancePolicies.ts` (AIA+/SG protection & ILP metadata in `Settings.insurance_policies`, long/prefixed digit redaction, Paid-Up sum assured, CSV non-liquid separation & renewal reminders), and [`docs/SGFIREPLANNER-RESEARCH.md`](./SGFIREPLANNER-RESEARCH.md) (UI wiring pending).
 - [ ] **Verified Native DBS/POSB, OCBC, Citi & HSBC Layouts:** Upgrade beta parsers once verified anonymized layouts are available.
 
 ### Track S5 — Repo Automation, Hygiene & Bundle Splitting `[COMPLETE]`
