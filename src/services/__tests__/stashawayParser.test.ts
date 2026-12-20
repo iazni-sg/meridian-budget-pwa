@@ -103,4 +103,26 @@ describe('parseStashawayCsv (beta, synthetic-first)', () => {
     expect(noHeader.trades).toHaveLength(0);
     expect(noHeader.warnings.join(' ')).toContain('No header row');
   });
+
+  it('preserves fractional ETF shares, sanitizes formula-leading tickers, matches standalone Fee, and skips zero cash rows', () => {
+    const csv = [
+      HEADER,
+      '07/12/2026,Buy,CSPX,iShares Core S&P 500,0.0432,512.30,0.10,22.23,USD',
+      '08/12/2026,Buy,=EVIL,Formula Ticker,1,10.00,0,10.00,USD',
+      '09/12/2026,Fee,,,,,1.25,-1.25,SGD',
+      '10/12/2026,Deposit,,,,0,0,0,SGD',
+      '11/12/2026,Withdrawal,,,,,,0,SGD',
+    ].join('\n');
+
+    const result = parseStashawayCsv(csv);
+    expect(result.skippedRows).toBe(2);
+    expect(result.trades).toHaveLength(3);
+
+    const [fracBuy, evilTicker, fee] = result.trades;
+    expect(fracBuy.shares).toBe(0.0432);
+    expect(evilTicker.symbol).toBe("'=EVIL");
+    expect(evilTicker.exchangeTicker).toBe("'=EVIL");
+    expect(evilTicker.needsExchangeReview).toBe(true);
+    expect(fee).toMatchObject({ action: 'FEE', fee: 1.25, amountNative: 1.25 });
+  });
 });

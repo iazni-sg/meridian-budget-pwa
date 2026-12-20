@@ -78,6 +78,10 @@ function round2(n: number): number {
   return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
 }
 
+function round6(n: number): number {
+  return Number.isFinite(n) ? Number(n.toFixed(6)) : 0;
+}
+
 function normalizeDate(raw: string): string | null {
   const value = raw.trim();
   const dateTime = /^(\d{4}-\d{2}-\d{2})[ T]/.exec(value);
@@ -100,7 +104,7 @@ function parseAction(raw: string): StashawayTradeAction | null {
   const value = raw.trim().toLowerCase();
   if (/\bdeposit\b|subscription|cash in/.test(value)) return 'DEPOSIT';
   if (/\bwithdrawal\b|redemption|cash out/.test(value)) return 'WITHDRAWAL';
-  if (/management fee|platform fee/.test(value)) return 'FEE';
+  if (/management fee|platform fee|^fee$/.test(value)) return 'FEE';
   if (/dividend|distribution|payout/.test(value)) return 'DIVIDEND';
   if (/\bbuy\b|bought|purchase/.test(value)) return 'BUY';
   if (/\bsell\b|sold|sale|rebalance sell/.test(value)) return 'SELL';
@@ -188,7 +192,7 @@ export function parseStashawayCsv(text: string, options: StashawayParseOptions =
     }
 
     const currency = normalizeCurrencyCode(cell(row, 'currency')) ?? options.defaultCurrency ?? 'SGD';
-    const shares = round2(Math.abs(parseNumberCell(cell(row, 'quantity'))));
+    const shares = round6(Math.abs(parseNumberCell(cell(row, 'quantity'))));
     const pricePerShare = round2(Math.abs(parseNumberCell(cell(row, 'price'))));
     const amountRaw = parseNumberCell(cell(row, 'amount'));
     const feeFromColumn = round2(Math.abs(parseNumberCell(cell(row, 'fee'))));
@@ -202,15 +206,22 @@ export function parseStashawayCsv(text: string, options: StashawayParseOptions =
     let needsExchangeReview = false;
     if (!isCash && rawSymbol) {
       const mapped = mapExchangeTicker(rawSymbol, undefined, overrides);
-      exchangeTicker = mapped.exchangeTicker;
+      exchangeTicker = sanitizeForSheetCell(mapped.exchangeTicker);
       needsExchangeReview = mapped.needsReview;
-      symbol = exchangeTicker.includes(':') ? exchangeTicker.split(':').pop() ?? rawSymbol : rawSymbol;
+      const baseSymbol = mapped.exchangeTicker.includes(':')
+        ? mapped.exchangeTicker.split(':').pop() ?? rawSymbol
+        : rawSymbol;
+      symbol = sanitizeForSheetCell(baseSymbol);
     } else if (!isCash && !rawSymbol) {
       skippedRows += 1;
       continue;
     }
 
     const fee = action === 'FEE' ? round2(feeFromColumn || Math.abs(amountRaw)) : feeFromColumn;
+    if (isCash && (!Number.isFinite(amountRaw) || amountRaw === 0) && fee === 0) {
+      skippedRows += 1;
+      continue;
+    }
     const tradeWithoutId: Omit<StashawayParsedTrade, 'id'> = {
       date,
       action,
