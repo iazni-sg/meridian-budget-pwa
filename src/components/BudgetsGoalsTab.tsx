@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Wand2 } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
 import {
   computeFlexBudgetSummary,
   computeRolloverBalances,
 } from '../services/budgetModes';
+import { detectCategoryDrift } from '../services/categoryTaxonomy';
 import { useFinance } from '../store/financeStore';
 import type { BudgetCategory } from '../types/finance';
 import { formatCurrency, formatMonthLabel } from '../utils/calculations';
 import { CategoryIconBadge } from './CategoryIconBadge';
 import { CategoryModal } from './CategoryModal';
+import { CategoryRemapModal } from './CategoryRemapModal';
 import { GoalsDebtPanel } from './GoalsDebtPanel';
 import { RecurringTab } from './RecurringTab';
 import '../styles/revamp.css';
@@ -28,7 +30,10 @@ export function BudgetsGoalsTab() {
 
   const [subTab, setSubTab] = useState<BudgetsSubTab>('budgets');
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [remapModalOpen, setRemapModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<BudgetCategory | null>(null);
+
+  const driftReport = useMemo(() => detectCategoryDrift(data), [data]);
 
   const rolloverMap = useMemo(
     () => computeRolloverBalances(data.budgets, data.transactions, activeMonth),
@@ -164,17 +169,33 @@ export function BudgetsGoalsTab() {
           <section className="card wallet-group-card">
             <div className="ov-card-head">
               <span className="ov-card-title">Category Caps</span>
-              <button
-                id="btn-add-category"
-                type="button"
-                className="btn btn-primary btn-compact"
-                onClick={() => {
-                  setEditingCat(null);
-                  setCatModalOpen(true);
-                }}
-              >
-                <Plus size={14} aria-hidden="true" /> Category
-              </button>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  id="btn-remap-categories"
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => setRemapModalOpen(true)}
+                >
+                  <Wand2 size={14} aria-hidden="true" />
+                  <span>Clean / Map</span>
+                  {driftReport.totalIssueCount > 0 ? (
+                    <span className="pill pill-warn tabular-num" style={{ padding: '1px 6px', fontSize: '0.68rem' }}>
+                      {driftReport.totalIssueCount}
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  id="btn-add-category"
+                  type="button"
+                  className="btn btn-primary btn-compact"
+                  onClick={() => {
+                    setEditingCat(null);
+                    setCatModalOpen(true);
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" /> Category
+                </button>
+              </div>
             </div>
 
             {data.budgets.map((b) => {
@@ -239,6 +260,11 @@ export function BudgetsGoalsTab() {
           setCatModalOpen(false);
           setEditingCat(null);
         }}
+      />
+
+      <CategoryRemapModal
+        isOpen={remapModalOpen}
+        onClose={() => setRemapModalOpen(false)}
       />
     </div>
   );

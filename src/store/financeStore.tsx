@@ -130,6 +130,10 @@ import {
   sanitizeLayoutConfig,
   serializeLayoutConfig,
 } from '../services/layoutConfig';
+import {
+  applyCategoryRemap,
+  type CategoryRemapStats,
+} from '../services/categoryTaxonomy';
 import { createDefaultSingaporeMerchantRules } from '../services/merchantRules';
 import {
   ALL_WORKBOOK_TABS,
@@ -354,6 +358,7 @@ export interface FinanceContextValue {
   addCategory: (input: Omit<BudgetCategory, 'id'>) => BudgetCategory;
   updateCategory: (id: string, patch: Partial<Omit<BudgetCategory, 'id'>>) => void;
   deleteCategory: (id: string) => void;
+  remapCategories: (mapping: Record<string, string>) => Promise<CategoryRemapStats>;
 
   // Recurring CRUD & advance
   addRecurring: (input: Omit<RecurringItem, 'id'>) => RecurringItem;
@@ -920,7 +925,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       'meta[name="theme-color"]',
     );
     if (metaTheme) {
-      metaTheme.content = resolvedTheme === 'light' ? '#F3F6FB' : '#0B0E11';
+      metaTheme.content = resolvedTheme === 'light' ? '#f4f5f7' : '#000000';
     }
   }, [resolvedTheme, densityMode]);
 
@@ -1294,10 +1299,48 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const updateCategory = useCallback(
     (id: string, patch: Partial<Omit<BudgetCategory, 'id'>>) => {
-      setData((prev) => ({
-        ...prev,
-        budgets: prev.budgets.map((b) => (b.id === id ? { ...b, ...patch } : b)),
-      }));
+      let styleRename: { from: string; to: string } | null = null;
+      setData((prev) => {
+        const target = prev.budgets.find((b) => b.id === id);
+        if (!target) return prev;
+        const oldName = target.category;
+        const nextName = patch.category?.trim();
+        const isRename =
+          Boolean(nextName) &&
+          nextName!.toLowerCase() !== oldName.trim().toLowerCase();
+
+        if (isRename && nextName) {
+          styleRename = { from: oldName, to: nextName };
+          const remapped = applyCategoryRemap(
+            prev,
+            { [oldName]: nextName },
+            {},
+          );
+          return {
+            ...remapped.data,
+            budgets: remapped.data.budgets.map((b) =>
+              b.id === id ? { ...b, ...patch, category: nextName } : b,
+            ),
+          };
+        }
+
+        return {
+          ...prev,
+          budgets: prev.budgets.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+        };
+      });
+      if (styleRename) {
+        const rename = styleRename as { from: string; to: string };
+        const oldKey = rename.from.trim().toLowerCase();
+        const nextKey = rename.to.trim().toLowerCase();
+        setCategoryStylesState((prevStyles) => {
+          if (!prevStyles[oldKey]) return prevStyles;
+          const nextStyles = { ...prevStyles };
+          if (!nextStyles[nextKey]) nextStyles[nextKey] = nextStyles[oldKey];
+          delete nextStyles[oldKey];
+          return nextStyles;
+        });
+      }
       markLocalEdit();
     },
     [markLocalEdit],
@@ -1312,6 +1355,48 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       markLocalEdit();
     },
     [markLocalEdit],
+  );
+
+  const remapCategories = useCallback(
+    async (mapping: Record<string, string>): Promise<CategoryRemapStats> => {
+      // Save a rollback snapshot before mutating historical categories
+      try {
+        const sheetTitle =
+          activeSheet?.title ??
+          (mode === 'demo' ? 'Demo Workbook' : 'Meridian Workbook');
+        const record = createSnapshotRecord(
+          data,
+          'Pre-Category Remap',
+          'pre-repair',
+          sheetTitle,
+        );
+        const nextSnaps = [record, ...snapshots].slice(0, MAX_SNAPSHOTS);
+        setSnapshots(nextSnaps);
+        await persistSnapshotList(nextSnaps);
+      } catch {
+        // Non-fatal: proceed even if snapshot quota is tight
+      }
+
+      const result = applyCategoryRemap(data, mapping, categoryStyles);
+      setData(result.data);
+      setCategoryStylesState(result.categoryStyles);
+      markLocalEdit();
+      pushToast(
+        'success',
+        `Remapped ${result.stats.transactionsUpdated} txn(s), ${result.stats.budgetsRenamed + result.stats.budgetsMerged} budget(s).`,
+      );
+      return result.stats;
+    },
+    [
+      activeSheet,
+      categoryStyles,
+      data,
+      markLocalEdit,
+      mode,
+      persistSnapshotList,
+      pushToast,
+      snapshots,
+    ],
   );
 
   // Recurring CRUD & advance
@@ -5340,6 +5425,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addCategory,
       updateCategory,
       deleteCategory,
+      remapCategories,
       addRecurring,
       updateRecurring,
       deleteRecurring,
@@ -5498,6 +5584,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addCategory,
       updateCategory,
       deleteCategory,
+      remapCategories,
       addRecurring,
       updateRecurring,
       deleteRecurring,

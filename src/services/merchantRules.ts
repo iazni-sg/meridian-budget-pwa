@@ -4,6 +4,7 @@ import type {
   TransactionEntryStatus,
   TransactionType,
 } from '../types/finance';
+import { resolveCategoryForBudgets } from './categoryTaxonomy';
 
 export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
   return [
@@ -17,8 +18,8 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     },
     {
       id: 'rule-transfer-broker',
-      pattern: 'INTERACTIVE BROKERS|IBKR|MOOMOO|SYFE|ENDOWUS|SAXO|TIGERS',
-      category: 'ETF Investing',
+      pattern: 'INTERACTIVE BROKERS|IBKR|MOOMOO|SYFE|ENDOWUS|STASHAWAY|SAXO|TIGERS',
+      category: 'Investing',
       type: 'Savings',
       entryStatus: 'Cleared',
       active: true,
@@ -42,7 +43,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     {
       id: 'rule-income-interest',
       pattern: 'INTEREST CREDIT|ONE BONUS INTEREST|BONUS INTEREST|CASH REBATE|CASHBACK|ONE ACCOUNT INTEREST',
-      category: 'Interest & Rebates',
+      category: 'Dividends & Interest',
       type: 'Income',
       entryStatus: 'Cleared',
       active: true,
@@ -58,7 +59,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     {
       id: 'rule-needs-transport',
       pattern: 'BUS/MRT|TRANSITLINK|SIMPLYGO|NETS FLASHPAY|PARKING.SG|SHELL|ESSO|SPC|CALTEX|GRAB*|GOJEK|TADA|COMFORTDELGRO|LTA|ERP',
-      category: 'MRT & Transport',
+      category: 'Transport',
       type: 'Expense',
       entryStatus: 'Cleared',
       active: true,
@@ -66,7 +67,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     {
       id: 'rule-needs-utilities',
       pattern: 'SP GROUP|SINGTEL|STARHUB|M1|SIMBA|MYREPUBLIC|GIGA|CIRCLES.LIFE|TOWN COUNCIL|HDB|POLYCLINIC|CLINIC',
-      category: 'Utilities & Telco',
+      category: 'Bills & Utilities',
       type: 'Expense',
       entryStatus: 'Cleared',
       active: true,
@@ -74,7 +75,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     {
       id: 'rule-needs-moto',
       pattern: 'BIKEBOYZ|MOTOR|BIKE|WORKSHOP|SERVICING|TYRE|AUTOWASH',
-      category: 'Motorcycle Servicing & Repair',
+      category: 'Transport',
       type: 'Expense',
       entryStatus: 'Cleared',
       active: true,
@@ -82,7 +83,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     {
       id: 'rule-wants-dining',
       pattern: 'MCDONALD|BURGERKING|BURGER KING|KFC|KOUFU|KOPITIAM|FOOD REPUBLIC|YA KUN|TOAST BOX|STARBUCKS|COFFEE|HAWKER|EATING|GRABFOOD|FOODPANDA|DELIVEROO|CAFE|BAKERY|BAECKEREI|RESTAURANT|SUSHI|RAMEN|BISTRO|DRINKS|FEATHERBLADE|WHOLLY GREENS|PIZZA HUT|FOOD DYNASTY',
-      category: 'Hawker & Dining',
+      category: 'Dining',
       type: 'Expense',
       entryStatus: 'Cleared',
       active: true,
@@ -90,7 +91,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     {
       id: 'rule-wants-shopping',
       pattern: 'SHOPEE|LAZADA|ALIEXPRESS|AMAZON|UNIQLO|DECATHLON|IKEA|APPLE.COM|CHALLENGER|COURTS|FUTURE RETAIL|OLIVE YOUNG|DAISO|KYOBO',
-      category: 'Shopping & Lifestyle',
+      category: 'Shopping',
       type: 'Expense',
       entryStatus: 'Cleared',
       active: true,
@@ -106,7 +107,7 @@ export function createDefaultSingaporeMerchantRules(): MerchantRule[] {
     {
       id: 'rule-wants-holiday',
       pattern: 'AIRBNB|KLOOK|AGODA|BOOKING.COM|SINGAPORE AIR|SCOOT|JETSTAR|AIRASIA|TRIP.COM|HOTEL|INCHEON',
-      category: 'Holiday Trips',
+      category: 'Travel',
       type: 'Expense',
       entryStatus: 'Cleared',
       active: true,
@@ -201,9 +202,13 @@ export function classifyBankTransaction(
     if (!rule.active) continue;
     const tokens = rule.pattern.split('|');
     if (tokens.some((tok) => patternMatchesToken(upperDesc, tok))) {
+      const resolvedCategory =
+        rule.entryStatus !== 'Transfer' && rule.type !== 'Income'
+          ? resolveCategoryForBudgets(rule.category, budgets, rule.type)
+          : rule.category;
       return {
         type: rule.type,
-        category: rule.category,
+        category: resolvedCategory,
         entryStatus: rule.entryStatus ?? 'Cleared',
         matchedRuleId: rule.id,
       };
@@ -212,7 +217,7 @@ export function classifyBankTransaction(
 
   if (direction === 'credit') {
     // PayNow / GIRO credits default to Income unless caught by a transfer rule above;
-    // card refunds keep Shopping & Lifestyle unless explicitly PayNow/Transfer
+    // card refunds keep Refunds & Cashback unless explicitly PayNow/Transfer
     return {
       type: 'Income',
       category: 'Other Income',
@@ -220,10 +225,11 @@ export function classifyBankTransaction(
     };
   }
 
-  const fallbackExpenseCategory =
-    budgets.find((b) => b.category.toLowerCase().includes('shopping'))?.category ??
-    budgets.find((b) => b.bucket === 'Wants' || b.bucket === 'Needs')?.category ??
-    'Shopping & Lifestyle';
+  const fallbackExpenseCategory = resolveCategoryForBudgets(
+    'Shopping',
+    budgets,
+    'Expense',
+  );
 
   return {
     type: 'Expense',

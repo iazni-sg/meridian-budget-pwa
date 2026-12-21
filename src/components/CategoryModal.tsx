@@ -157,10 +157,19 @@ function CategoryModalBody({
               className="field-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., Motorcycle Servicing, Holiday Trips, Gym"
+              placeholder="e.g., Transport, Dining, Travel, Health"
               aria-label="Category name"
               autoFocus
             />
+            {isEdit &&
+            initialCategory &&
+            name.trim().length > 0 &&
+            name.trim().toLowerCase() !==
+              unsanitizeDisplay(initialCategory.category).trim().toLowerCase() ? (
+              <span className="field-hint">
+                Renaming also updates matching Transactions, Recurring bills, Merchant Rules &amp; Goals.
+              </span>
+            ) : null}
           </div>
 
           <div className="form-row-2">

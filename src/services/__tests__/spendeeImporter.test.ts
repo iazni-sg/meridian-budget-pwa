@@ -72,7 +72,7 @@ describe('parseSpendeeCsv', () => {
     const unconverted = parseSpendeeCsv(csv);
     expect(unconverted.nonSgdRows).toBe(1);
     expect(unconverted.transactions[0]).toMatchObject({
-      category: 'Holiday Trips',
+      category: 'Travel',
       currency: 'USD',
       amountNative: 100,
       amountSgd: 100,
@@ -153,21 +153,26 @@ describe('parseSpendeeCsv', () => {
     expect(result.transactions[2].isDuplicate).toBe(true);
   });
 
-  it('falls back unmapped categories by type and honours categoryMap overrides', () => {
+  it('falls back unmapped categories by type and honours categoryMap and budget-first matching', () => {
     const csv = [
       HEADER,
       '11/12/2026,Wallet,Expense,Pet Supplies,-40.00,SGD,Vet visit,,Alex',
       '11/12/2026,Wallet,Income,Cashback,-? ,SGD,Placeholder,,Alex',
+      '12/12/2026,Wallet,Expense,Taxi,-18.00,SGD,Grab ride,,Alex',
     ].join('\n');
     const withBadAmount = csv.replace('-? ', '12.30');
 
     const overridden = parseSpendeeCsv(withBadAmount, {
-      categoryMap: { 'Pet Supplies': 'Shopping & Lifestyle' },
+      categoryMap: { 'Pet Supplies': 'Shopping' },
+      budgets: [
+        { id: 'b1', category: 'Transport', bucket: 'Needs', monthlyLimitSgd: 200 },
+      ],
     });
-    expect(overridden.transactions[0].category).toBe('Shopping & Lifestyle');
+    expect(overridden.transactions[0].category).toBe('Shopping');
     expect(overridden.transactions[0].unmappedCategory).toBeUndefined();
-    expect(overridden.transactions[1].category).toBe('Other Income');
-    expect(overridden.unmappedCategories).toEqual(['Cashback']);
+    expect(overridden.transactions[1].category).toBe('Refunds & Cashback');
+    expect(overridden.transactions[2].category).toBe('Transport');
+    expect(overridden.unmappedCategories).toEqual([]);
   });
 
   it('returns an empty result with warnings for empty input and missing headers', () => {

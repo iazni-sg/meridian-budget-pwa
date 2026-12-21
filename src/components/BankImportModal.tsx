@@ -33,6 +33,11 @@ import {
 } from '../services/bankStatementParser';
 import { getSubcategoriesForCategory } from '../services/categoryCatalog';
 import {
+  STANDARD_EXPENSE_CATEGORIES,
+  STANDARD_INCOME_CATEGORIES,
+  STANDARD_SAVINGS_CATEGORIES,
+} from '../services/categoryTaxonomy';
+import {
   combineCandidatesDeduplicated,
   detectRecurringSuggestions,
   normalizeMerchantStem,
@@ -89,19 +94,9 @@ interface PendingEncryptedPdf {
 type ReviewFilter = 'all' | 'new' | 'transfers' | 'duplicates';
 
 const STANDARD_SG_CATEGORIES = [
-  'Groceries',
-  'Hawker & Dining',
-  'MRT & Transport',
-  'Utilities & Telco',
-  'Subscriptions',
-  'Shopping & Lifestyle',
-  'Medical & Health',
-  'Motorcycle Servicing & Repair',
-  'Holiday Trips',
-  'Salary',
-  'Bonus / Reimbursements',
-  'ETF Investing',
-  'Emergency Fund',
+  ...STANDARD_EXPENSE_CATEGORIES,
+  ...STANDARD_SAVINGS_CATEGORIES,
+  ...STANDARD_INCOME_CATEGORIES,
   'Transfer',
   'Others',
 ];

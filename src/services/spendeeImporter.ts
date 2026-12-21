@@ -1,6 +1,15 @@
-import type { CurrencyCode, Transaction, TransactionType } from '../types/finance';
+import type {
+  BudgetCategory,
+  CurrencyCode,
+  Transaction,
+  TransactionType,
+} from '../types/finance';
 import { sanitizeForSheetCell } from '../security/sanitize';
 import { validateISODate } from '../security/validation';
+import {
+  canonicalizeCategoryName,
+  resolveCategoryForBudgets,
+} from './categoryTaxonomy';
 import { normalizeCurrencyCode, parseNumberCell } from './sheetsSchema';
 import { parseCsvRows } from './ibkrParser';
 
@@ -29,6 +38,8 @@ export interface SpendeeImportedTransaction {
 
 export interface SpendeeParseOptions {
   existingTransactions?: Transaction[];
+  /** Active Budgets tab rows for budget-first category matching. */
+  budgets?: BudgetCategory[];
   /** Rates to SGD for non-SGD rows, e.g. { USD: 1.34 }. Missing rate keeps the native amount flagged. */
   fxToSgd?: Partial<Record<CurrencyCode, number>>;
   /** Extra/override Spendee category -> Meridian category mappings (keys matched case-insensitively). */
@@ -56,33 +67,33 @@ const HEADER_ALIASES: Record<string, string[]> = {
   author: ['author', 'owner'],
 };
 
-/** Spendee category (lowercased) -> Meridian starter category. */
+/** Spendee category (lowercased) -> Meridian standard category. */
 const BUILTIN_CATEGORY_MAP: Record<string, string> = {
   salary: 'Salary',
   income: 'Other Income',
   groceries: 'Groceries',
   supermarket: 'Groceries',
-  'food & drink': 'Hawker & Dining',
-  'food and drink': 'Hawker & Dining',
-  restaurants: 'Hawker & Dining',
-  dining: 'Hawker & Dining',
-  transport: 'MRT & Transport',
-  taxi: 'MRT & Transport',
-  'public transport': 'MRT & Transport',
-  utilities: 'Utilities & Telco',
-  bills: 'Utilities & Telco',
-  rent: 'HDB / Rent',
-  housing: 'HDB / Rent',
-  shopping: 'Shopping & Lifestyle',
+  'food & drink': 'Dining',
+  'food and drink': 'Dining',
+  restaurants: 'Dining',
+  dining: 'Dining',
+  transport: 'Transport',
+  taxi: 'Transport',
+  'public transport': 'Transport',
+  utilities: 'Bills & Utilities',
+  bills: 'Bills & Utilities',
+  rent: 'Housing',
+  housing: 'Housing',
+  shopping: 'Shopping',
   subscriptions: 'Subscriptions',
-  travel: 'Holiday Trips',
-  holiday: 'Holiday Trips',
-  investments: 'ETF Investing',
-  investing: 'ETF Investing',
+  travel: 'Travel',
+  holiday: 'Travel',
+  investments: 'Investing',
+  investing: 'Investing',
   savings: 'Emergency Fund',
-  health: 'Shopping & Lifestyle',
-  entertainment: 'Shopping & Lifestyle',
-  education: 'Shopping & Lifestyle',
+  health: 'Health',
+  entertainment: 'Entertainment',
+  education: 'Education & Personal',
 };
 
 function round2(n: number): number {
@@ -237,11 +248,19 @@ export function parseSpendeeCsv(text: string, options: SpendeeParseOptions = {})
 
     const rawCategory = cell(row, 'category');
     const mapKey = rawCategory.trim().toLowerCase();
-    const mapped = categoryOverrides.get(mapKey) ?? BUILTIN_CATEGORY_MAP[mapKey];
+    const mapped =
+      categoryOverrides.get(mapKey) ??
+      BUILTIN_CATEGORY_MAP[mapKey] ??
+      canonicalizeCategoryName(rawCategory) ??
+      undefined;
     let category: string;
     let unmappedCategory: string | undefined;
     if (mapped) {
-      category = sanitizeForSheetCell(mapped);
+      const sanitizedMapped = sanitizeForSheetCell(mapped);
+      category =
+        options.budgets && options.budgets.length > 0
+          ? resolveCategoryForBudgets(sanitizedMapped, options.budgets, type)
+          : sanitizedMapped;
     } else {
       category = type === 'Income' ? 'Other Income' : 'Other Expense';
       if (rawCategory.trim()) {

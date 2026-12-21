@@ -103,7 +103,7 @@ const KEYWORD_STYLES: ReadonlyArray<{ keywords: ReadonlyArray<string>; style: Ca
     style: { icon: 'home', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.16)' },
   },
   {
-    keywords: ['utilit', 'electric', 'water', 'sp group', 'gas', 'power'],
+    keywords: ['bills', 'utilit', 'electric', 'water', 'sp group', 'gas', 'power'],
     style: { icon: 'zap', color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
   },
   {
@@ -127,15 +127,15 @@ const KEYWORD_STYLES: ReadonlyArray<{ keywords: ReadonlyArray<string>; style: Ca
     style: { icon: 'plane', color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.16)' },
   },
   {
-    keywords: ['education', 'tuition', 'course', 'book', 'learning', 'school', 'uni'],
+    keywords: ['education', 'tuition', 'course', 'book', 'learning', 'school', 'uni', 'personal'],
     style: { icon: 'graduation-cap', color: '#818cf8', bg: 'rgba(129, 140, 248, 0.16)' },
   },
   {
-    keywords: ['shopping', 'retail', 'apparel', 'clothes', 'shopee', 'lazada', 'amazon', 'uniqlo', 'personal care', 'beauty'],
+    keywords: ['shopping', 'retail', 'apparel', 'clothes', 'shopee', 'lazada', 'amazon', 'uniqlo', 'beauty'],
     style: { icon: 'shopping-bag', color: '#fb7185', bg: 'rgba(251, 113, 133, 0.16)' },
   },
   {
-    keywords: ['gift', 'charity', 'donation', 'family', 'parents', 'angbao'],
+    keywords: ['gift', 'giving', 'charity', 'donation', 'family', 'parents', 'angbao'],
     style: { icon: 'gift', color: '#f472b6', bg: 'rgba(244, 114, 182, 0.16)' },
   },
   {
@@ -143,7 +143,7 @@ const KEYWORD_STYLES: ReadonlyArray<{ keywords: ReadonlyArray<string>; style: Ca
     style: { icon: 'wallet', color: '#00c896', bg: 'rgba(0, 200, 150, 0.16)' },
   },
   {
-    keywords: ['invest', 'broker', 'etf', 'stock', 'ibkr', 'syfe', 'endowus', 'moomoo', 'ssb', 't-bill', 'crypto'],
+    keywords: ['invest', 'investing', 'broker', 'etf', 'stock', 'ibkr', 'syfe', 'endowus', 'stashaway', 'moomoo', 'ssb', 't-bill', 'crypto'],
     style: { icon: 'trending-up', color: '#00c896', bg: 'rgba(0, 200, 150, 0.16)' },
   },
   {
@@ -151,7 +151,7 @@ const KEYWORD_STYLES: ReadonlyArray<{ keywords: ReadonlyArray<string>; style: Ca
     style: { icon: 'piggy-bank', color: '#14b8a6', bg: 'rgba(20, 184, 166, 0.16)' },
   },
   {
-    keywords: ['cpf', 'srs', 'tax', 'iras', 'bank', 'fee', 'transfer'],
+    keywords: ['cpf', 'srs', 'tax', 'taxes', 'iras', 'bank', 'fee', 'transfer'],
     style: { icon: 'landmark', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.16)' },
   },
   {

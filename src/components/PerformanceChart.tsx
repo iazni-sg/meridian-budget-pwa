@@ -261,7 +261,7 @@ export function PerformanceChart({
     : theme === 'light'
       ? '#BE123C'
       : '#F43F5E';
-  const dotHaloStroke = theme === 'light' ? '#FFFFFF' : '#12161C';
+  const dotHaloStroke = theme === 'light' ? '#FFFFFF' : '#000000';
   const zeroStroke =
     theme === 'light' ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.18)';
   const crosshairStroke =

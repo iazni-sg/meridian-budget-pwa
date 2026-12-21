@@ -4,6 +4,11 @@ import type {
   Transaction,
   TransactionType,
 } from '../types/finance';
+import {
+  canonicalizeCategoryName,
+  normalizeCategoryKey,
+  STANDARD_CATEGORY_TAXONOMY,
+} from './categoryTaxonomy';
 
 export interface CategoryCatalogItem {
   category: string;
@@ -266,13 +271,19 @@ export function getSubcategoriesForCategory(
   category: string,
   existingTxns?: readonly Transaction[],
 ): string[] {
-  const key = category.trim().toLowerCase();
-  const base = [...(SUBCATS_BY_CATEGORY.get(key) ?? [])];
+  const key = normalizeCategoryKey(category);
+  const canon = canonicalizeCategoryName(category);
+  const canonSpec = canon
+    ? STANDARD_CATEGORY_TAXONOMY.find((item) => item.category === canon)
+    : undefined;
+  const base = [
+    ...(SUBCATS_BY_CATEGORY.get(key) ?? canonSpec?.subcategories ?? []),
+  ];
   const seen = new Set(base.map((s) => s.toLowerCase()));
 
   if (existingTxns) {
     for (const t of existingTxns) {
-      if (t.category.trim().toLowerCase() !== key) continue;
+      if (normalizeCategoryKey(t.category) !== key) continue;
       const sub = t.subcategory?.trim();
       if (sub && !seen.has(sub.toLowerCase())) {
         seen.add(sub.toLowerCase());
@@ -304,7 +315,7 @@ export function getCategoriesForTransactionType(
     }
   }
 
-  for (const item of SINGAPORE_CATEGORY_CATALOG) {
+  for (const item of STANDARD_CATEGORY_TAXONOMY) {
     if (item.bucket === 'Income') continue;
     if (!preferredBuckets.includes(item.bucket)) continue;
     if (!seen.has(item.category.toLowerCase())) {
@@ -320,10 +331,10 @@ export function inferSubcategoryFromText(
   category: string,
   text: string,
 ): string {
-  const catLower = category.trim().toLowerCase();
+  const catLower = (canonicalizeCategoryName(category) ?? category).trim().toLowerCase();
   const hay = text.toUpperCase();
 
-  if (catLower === 'hawker & dining') {
+  if (catLower === 'dining' || catLower === 'hawker & dining') {
     if (/GRABFOOD|FOODPANDA|DELIVEROO/.test(hay)) {
       return 'Food Delivery (GrabFood / Deliveroo)';
     }
@@ -348,7 +359,7 @@ export function inferSubcategoryFromText(
     return '';
   }
 
-  if (catLower === 'mrt & transport') {
+  if (catLower === 'transport' || catLower === 'mrt & transport') {
     if (/SIMPLYGO|BUS\/MRT|TRANSITLINK|EZ-LINK/.test(hay)) {
       return 'Public Transit (SimplyGo)';
     }
@@ -357,11 +368,11 @@ export function inferSubcategoryFromText(
     }
     if (/SHELL|ESSO|SPC|CALTEX|ERP|LTA/.test(hay)) return 'Fuel & ERP';
     if (/PARKING/.test(hay)) return 'Parking';
-    if (/MOTOR|BIKE/.test(hay)) return 'Motorcycle';
+    if (/MOTOR|BIKE|WORKSHOP|SERVICING|TYRE/.test(hay)) return 'Vehicle / Bike Servicing';
     return '';
   }
 
-  if (catLower === 'utilities & telco') {
+  if (catLower === 'bills & utilities' || catLower === 'utilities & telco') {
     if (/SP GROUP/.test(hay)) return 'SP Group Electricity & Water';
     if (/TOWN COUNCIL/.test(hay)) return 'Town Council S&CC';
     if (/SINGTEL|STARHUB|M1|SIMBA|GIGA|CIRCLES/.test(hay)) {
@@ -370,12 +381,12 @@ export function inferSubcategoryFromText(
     return '';
   }
 
-  if (catLower === 'shopping & lifestyle') {
+  if (catLower === 'shopping' || catLower === 'shopping & lifestyle') {
     if (/SHOPEE|LAZADA|AMAZON|ALIEXPRESS/.test(hay)) {
       return 'Online (Shopee / Lazada / Amazon)';
     }
     if (/UNIQLO|ZARA|H&M|DECATHLON/.test(hay)) return 'Apparel & Footwear';
-    if (/IKEA|DAISO/.test(hay)) return 'Home & Living (IKEA / Daiso)';
+    if (/IKEA|DAISO/.test(hay)) return 'Home Goods (IKEA / Daiso)';
     if (/APPLE|CHALLENGER|COURTS/.test(hay)) return 'Electronics & Gadgets';
     return '';
   }
@@ -389,8 +400,8 @@ export function inferSubcategoryFromText(
     return '';
   }
 
-  if (catLower === 'etf investing') {
-    if (/INTERACTIVE BROKERS|IBKR|MOOMOO|SAXO|SYFE|ENDOWUS/.test(hay)) {
+  if (catLower === 'investing' || catLower === 'etf investing') {
+    if (/INTERACTIVE BROKERS|IBKR|MOOMOO|SAXO|SYFE|ENDOWUS|STASHAWAY/.test(hay)) {
       return 'Brokerage Cash Funding';
     }
     return 'Index ETF DCA';
