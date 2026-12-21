@@ -14,6 +14,11 @@ import {
   inferSeriesCurrency,
   type BenchmarkSpec,
 } from './priceHistory';
+import {
+  buildInvestmentXirrCashflows,
+  computeXirr,
+  type XirrStatus,
+} from './xirr';
 
 export interface PerformancePoint {
   date: string;
@@ -32,6 +37,9 @@ export interface PortfolioPerformanceResult {
   periodChangePct: number;
   twrPct: number;
   mwrPct: number;
+  xirrPct: number | null;
+  xirrStatus: XirrStatus;
+  xirrHoldingDays: number;
   startDate: string;
   endDate: string;
   currency: DisplayCurrency;
@@ -572,6 +580,18 @@ export function computePortfolioPerformance(opts: {
         ? Number(((latest.pnl / latest.costBasis) * 100).toFixed(2))
         : 0;
 
+  const xirrFlows = buildInvestmentXirrCashflows({
+    txns: scopedTxns,
+    terminalValue: latest.value,
+    endDate,
+    startDate: range === 'All' ? undefined : startDate,
+    startValue: range === 'All' ? undefined : startWindowValue,
+    currency,
+    priceHistory,
+    holdings,
+  });
+  const xirr = computeXirr(xirrFlows);
+
   const hasSufficientHistory =
     points.length >= 2 &&
     tickers.some((t) => (priceHistory?.[t]?.points.length ?? 0) >= 2);
@@ -585,6 +605,9 @@ export function computePortfolioPerformance(opts: {
     periodChangePct,
     twrPct: latest.twrPct,
     mwrPct,
+    xirrPct: xirr.ratePct,
+    xirrStatus: xirr.status,
+    xirrHoldingDays: xirr.holdingDays,
     startDate,
     endDate,
     currency,

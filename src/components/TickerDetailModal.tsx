@@ -6,6 +6,12 @@ import type {
   InvestmentTxn,
   PriceHistoryMap,
 } from '../types/finance';
+import { resolveAnchorEndDate } from '../services/portfolioPerformance';
+import {
+  buildInvestmentXirrCashflows,
+  computeXirr,
+  formatXirrDisplay,
+} from '../services/xirr';
 import { formatCurrency } from '../utils/calculations';
 import { PerformanceChart } from './PerformanceChart';
 import '../styles/wealth.css';
@@ -65,6 +71,27 @@ export function TickerDetailModal({
       .slice()
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [holding, transactions]);
+
+  const holdingXirr = useMemo(() => {
+    if (!holding) {
+      return {
+        ratePct: null,
+        status: 'insufficient_flows' as const,
+        holdingDays: 0,
+      };
+    }
+    const endDate = resolveAnchorEndDate(tickerTxns, priceHistory);
+    const flows = buildInvestmentXirrCashflows({
+      txns: tickerTxns,
+      terminalValue: holding.marketValueSgd,
+      endDate,
+      currency: 'SGD',
+      priceHistory,
+      holdings: [holding],
+      tickerFilter: holding.exchangeTicker,
+    });
+    return computeXirr(flows);
+  }, [holding, tickerTxns, priceHistory]);
 
   if (!holding) {
     return null;
@@ -282,6 +309,38 @@ export function TickerDetailModal({
                 ({totalPos ? '+' : ''}
                 {holding.totalGainPct.toFixed(2)}%)
               </span>
+            </span>
+          </div>
+
+          <div
+            style={{
+              marginTop: 8,
+              paddingTop: 8,
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <span
+              className="portfolio-stat-label"
+              title="Extended Internal Rate of Return (annualized, since inception, SGD, >=90 days)"
+            >
+              Annualized Return (XIRR)
+            </span>
+            <span
+              id="ticker-detail-xirr"
+              className={`tabular-num ${
+                holdingXirr.status === 'ok' && holdingXirr.ratePct !== null
+                  ? holdingXirr.ratePct >= 0
+                    ? 'text-pos'
+                    : 'text-neg'
+                  : 'text-muted'
+              }`}
+              style={{ fontWeight: 700 }}
+            >
+              {formatXirrDisplay(holdingXirr)}
             </span>
           </div>
         </div>

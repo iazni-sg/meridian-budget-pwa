@@ -8,6 +8,7 @@ import {
   BENCHMARK_SPECS,
   buildCustomBenchmarkSpecs,
 } from '../services/priceHistory';
+import { formatXirrDisplay } from '../services/xirr';
 import type {
   BenchmarkId,
   DisplayCurrency,
@@ -331,11 +332,29 @@ export function PerformanceChart({
               {perf.periodChangePct.toFixed(2)}%)
             </span>
             <span>·</span>
-            <span className="tabular-num" title="Time-Weighted Return neutralizes cash deposits; MWR reflects timing of buys/sells">
-              TWR {perf.twrPct >= 0 ? '+' : ''}
-              {perf.twrPct.toFixed(1)}% (MWR {perf.mwrPct >= 0 ? '+' : ''}
-              {perf.mwrPct.toFixed(1)}%)
-            </span>
+            {range === '1Y' || range === '2Y' || range === '5Y' || range === 'All' ? (
+              <span
+                className="tabular-num"
+                title="Time-Weighted Return neutralizes cash deposits; XIRR is the annualized money-weighted return (gated to >=90 days)"
+              >
+                TWR {perf.twrPct >= 0 ? '+' : ''}
+                {perf.twrPct.toFixed(1)}% · XIRR{' '}
+                {formatXirrDisplay({
+                  ratePct: perf.xirrPct,
+                  status: perf.xirrStatus,
+                  holdingDays: perf.xirrHoldingDays,
+                })}
+              </span>
+            ) : (
+              <span
+                className="tabular-num"
+                title="Time-Weighted Return neutralizes cash deposits; MWR reflects timing of buys/sells"
+              >
+                TWR {perf.twrPct >= 0 ? '+' : ''}
+                {perf.twrPct.toFixed(1)}% (MWR {perf.mwrPct >= 0 ? '+' : ''}
+                {perf.mwrPct.toFixed(1)}%)
+              </span>
+            )}
           </div>
         </div>
 

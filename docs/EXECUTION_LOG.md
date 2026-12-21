@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: F5_F6_ENGINES_MERGED
-LAST_COMPLETED_STAGE: PR #3 (a1db4e7 lint fix), PR #2 (e2a0550 F5/F6 pure engines), PR #4 (e58f906 beta broker parsers), PR #5 (9621d96 beta Citi/HSBC SG routing)
-NEXT_STAGE: Slice 4 — Wire F5 pure engines & AI Snapshot Export into Track U1 UI (branch + PR, engines only, no swipe/split)
-RESUME_FROM: docs/ROADMAP.md (Track F5 — Slice 4 UI wiring)
+CURRENT_STAGE: CATEGORIES_XIRR_COMPLETE
+LAST_COMPLETED_STAGE: Commit 1 (ebfeb93 — 15-category taxonomy, budget-first matching, cascade remapper, OLED/PWA update fix), Commit 2 (XIRR engine, Invest/Ticker wiring, E2E 12/12)
+NEXT_STAGE: Wire Spendee/StashAway/Insurance pure engines into UI or explore Track F5/F6 polish (Light screenshot audit, swipe actions, verified SG bank layouts)
+RESUME_FROM: docs/ROADMAP.md (Track F5 / F6 remaining items)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -402,3 +402,17 @@ READONLY_USER_SHEET_ENFORCED: true
   - `npm run verify`: `tsc -b` `0` errors · `oxlint --deny-warnings` `0/0` · `vitest` **`36` files / `288/288` passed** · `vite build` PASS (`18` precache entries, `3033.98 KiB`) · `PII_CLEAN (188 text files scanned)` · `security:check --strict` exit `0` (`501` pkgs, `0` KEV).
   - `npm run fixtures:check`: `FIXTURES_CLEAN` (`12` tabs, `xlsx=21925` bytes).
 - **Next Action:** Wire `spendeeImporter.ts`, `stashawayParser.ts`, and `insurancePolicies.ts` into the UI when ready (or start `#9 sgReferenceTables.ts` / `#3 FIRE solver` from `docs/SGFIREPLANNER-RESEARCH.md`).
+
+---
+
+## Standard 15-Category Taxonomy, OLED/PWA Fix & Annualized XIRR (`ebfeb93` + Commit 2)
+- **Timestamp:** `2026-12-21T05:42:00Z`
+- **Status:** COMPLETE
+- **Implemented Changes:**
+  - **Commit 1 (`ebfeb93`):** Standard 15-Expense / 3-Savings / 5-Income taxonomy (`categoryTaxonomy.ts` + tests), budget-first auto-matching (`merchantRules.ts`, `spendeeImporter.ts`, `categoryCatalog.ts`, `visualRegistry.ts`), cascade rename in `updateCategory`, zero-schema `CategoryRemapModal` (`Pre-Category Remap` rollback snapshots) + `#btn-remap-categories` in `BudgetsGoalsTab.tsx`, regenerated `fixtures/starter-workbook/` (`12` tabs, `21885` bytes), `#000000` `theme-color` / `dotHaloStroke` parity (`index.html`, `financeStore.tsx`, `PerformanceChart.tsx`), and SW `controllerchange` auto-reload (`src/main.tsx`). Actions: CI `50736565099` / Security `50736565102` / Pages `50736565160` (all `success`).
+  - **Commit 2 (XIRR + E2E `12/12`):** Pure browser-safe `src/services/xirr.ts` (ACT/365 damped Newton-Raphson + bisection fallback nearest `0`, `>=90d` gate, historical FX, `BUY`/`SELL`/`DIVIDEND` parity) + `xirr.test.ts` (`11/11`); wired into `portfolioPerformance.ts`, `PerformanceChart.tsx` (`1Y`/`2Y`/`5Y`/`All` show `TWR · XIRR`), `AccountsInvestTab.tsx` (`#kpi-portfolio-xirr`), and `TickerDetailModal.tsx` (`#ticker-detail-xirr`); added `CategoriesAndXirr.test.tsx` (`3/3`), E2E Scenario 12 (`12/12`), and refreshed `docs/screenshots/`.
+- **Verification Summary (Commit 2):**
+  - `npm run verify`: `tsc -b` `0` errors · `oxlint --deny-warnings` `0/0` (`136` files, `116` rules) · `vitest` **`39` files / `306/306` passed** · `vite build` PASS (`18` precache entries, `3058.43 KiB`, main chunk `839.33 kB`) · `PII_CLEAN (194 text files scanned)` · `security:check --strict` exit `0` (`501` pkgs, `0` KEV).
+  - `npm run fixtures:check`: `FIXTURES_CLEAN` (`12` tabs, `xlsx=21885` bytes).
+  - `npm run e2e`: **`12/12` passed** (`0` console/page errors, `0` horizontal overflow); port `4173` released cleanly.
+- **Next Action:** Wire `spendeeImporter.ts`, `stashawayParser.ts`, and `insurancePolicies.ts` into UI, or run Track F5/F6 polish (Light screenshot audit, swipe actions, verified SG bank layouts).

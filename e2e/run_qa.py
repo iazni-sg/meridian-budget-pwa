@@ -315,11 +315,42 @@ def run_qa():
         assert "quickAdd" not in page.evaluate("() => window.location.search")
         mark("Scenario 11: Smart Insights sheet, AI Snapshot Export & ?quickAdd=1 URL prefill")
 
+        # Scenario 12: Category Remap Modal & Portfolio/Ticker XIRR (390x844)
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#nav-budgets").click()
+        page.locator("#btn-remap-categories").wait_for(state="visible", timeout=5000)
+        page.locator("#btn-remap-categories").click()
+        page.locator("#modal-category-remap").wait_for(state="visible", timeout=5000)
+        assert page.locator("#btn-remap-preset-orphans").is_visible()
+        assert page.locator("#btn-remap-preset-standard").is_visible()
+        assert_no_horizontal_overflow(page, "Category Remap Modal 390x844")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+
+        page.locator("#nav-accounts").click()
+        page.locator("#btn-accounts-subtab-portfolio").click()
+        page.locator("#kpi-portfolio-xirr").wait_for(state="visible", timeout=5000)
+        kpi_xirr_text = page.locator("#kpi-portfolio-xirr").inner_text().strip()
+        assert ("% p.a." in kpi_xirr_text) or ("— (<90d)" in kpi_xirr_text) or (kpi_xirr_text == "—"), (
+            f"Unexpected portfolio XIRR text: {kpi_xirr_text}"
+        )
+        assert_no_horizontal_overflow(page, "Portfolio XIRR Hero 390x844")
+        page.locator(".feed-day-rows .wallet-row").first.click()
+        page.locator("#ticker-detail-xirr").wait_for(state="visible", timeout=5000)
+        ticker_xirr_text = page.locator("#ticker-detail-xirr").inner_text().strip()
+        assert ("% p.a." in ticker_xirr_text) or ("— (<90d)" in ticker_xirr_text) or (ticker_xirr_text == "—"), (
+            f"Unexpected ticker XIRR text: {ticker_xirr_text}"
+        )
+        assert_no_horizontal_overflow(page, "Ticker Detail XIRR 390x844")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        mark("Scenario 12: Category Remap Modal & Portfolio/Ticker XIRR (390x844)")
+
         browser.close()
 
     assert not console_errors, f"Console errors: {console_errors}"
     assert not page_errors, f"Page errors: {page_errors}"
-    print(f"\nALL {passed}/11 TRACK U1 + F5 E2E SCENARIOS PASSED (0 console/page errors).")
+    print(f"\nALL {passed}/12 TRACK U1 + F5 + XIRR E2E SCENARIOS PASSED (0 console/page errors).")
 
 
 if __name__ == "__main__":

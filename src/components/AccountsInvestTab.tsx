@@ -20,6 +20,12 @@ import {
   resolveAccountBalanceSgd,
   resolveLiveFxRates,
 } from '../services/singaporeWealth';
+import { resolveAnchorEndDate } from '../services/portfolioPerformance';
+import {
+  buildInvestmentXirrCashflows,
+  computeXirr,
+  formatXirrDisplay,
+} from '../services/xirr';
 import { useFinance } from '../store/financeStore';
 import type { CurrencyCode, Holding } from '../types/finance';
 import { formatCurrency } from '../utils/calculations';
@@ -81,6 +87,24 @@ export function AccountsInvestTab() {
     () => computeRealizedGainSgd(data.investmentTxns, fxRates.rates),
     [data.investmentTxns, fxRates],
   );
+
+  const portfolioXirr = useMemo(() => {
+    const endDate = resolveAnchorEndDate(data.investmentTxns, data.priceHistory);
+    const flows = buildInvestmentXirrCashflows({
+      txns: data.investmentTxns,
+      terminalValue: portfolio.totalValueSgd,
+      endDate,
+      currency: 'SGD',
+      priceHistory: data.priceHistory,
+      holdings: portfolio.holdings,
+    });
+    return computeXirr(flows);
+  }, [
+    data.investmentTxns,
+    data.priceHistory,
+    portfolio.totalValueSgd,
+    portfolio.holdings,
+  ]);
 
   const liquidAccounts = useMemo(
     () => data.accounts.filter((a) => isLiquidCashAccountKind(a.kind)),
@@ -203,6 +227,37 @@ export function AccountsInvestTab() {
                   {formatCurrency(realizedGainSgd, 'SGD')}
                 </div>
               </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingTop: 8,
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              <span
+                className="yf-kpi-label"
+                title="Extended Internal Rate of Return (annualized, since inception, SGD, >=90 days)"
+              >
+                Annualized Return (XIRR)
+              </span>
+              <span
+                id="kpi-portfolio-xirr"
+                className={`yf-kpi-val tabular-num ${
+                  portfolioXirr.status === 'ok' && portfolioXirr.ratePct !== null
+                    ? portfolioXirr.ratePct >= 0
+                      ? 'text-pos'
+                      : 'text-neg'
+                    : 'text-muted'
+                }`}
+                style={{ marginTop: 0 }}
+              >
+                {formatXirrDisplay(portfolioXirr)}
+              </span>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 6 }}>
