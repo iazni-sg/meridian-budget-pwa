@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: CATEGORIES_XIRR_COMPLETE
-LAST_COMPLETED_STAGE: Commit 1 (ebfeb93 — 15-category taxonomy, budget-first matching, cascade remapper, OLED/PWA update fix), Commit 2 (XIRR engine, Invest/Ticker wiring, E2E 12/12)
-NEXT_STAGE: Wire Spendee/StashAway/Insurance pure engines into UI or explore Track F5/F6 polish (Light screenshot audit, swipe actions, verified SG bank layouts)
-RESUME_FROM: docs/ROADMAP.md (Track F5 / F6 remaining items)
+CURRENT_STAGE: ROADMAP_F7_F9_RATIFIED
+LAST_COMPLETED_STAGE: Categories/OLED/PWA (ebfeb93), Annualized XIRR & E2E 12/12 (09620ee), Dependabot PRs #10/#11/#12 (377f9bd, f38ba9f, 57ca9b9)
+NEXT_STAGE: Task 0 (check-pii local-path guard) → Track F8 pure SG FIRE/CPF/ILP engines → Track F7 UI wiring PRs
+RESUME_FROM: docs/ROADMAP.md (Tracks F7, F8 & F9)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -416,3 +416,15 @@ READONLY_USER_SHEET_ENFORCED: true
   - `npm run fixtures:check`: `FIXTURES_CLEAN` (`12` tabs, `xlsx=21885` bytes).
   - `npm run e2e`: **`12/12` passed** (`0` console/page errors, `0` horizontal overflow); port `4173` released cleanly.
 - **Next Action:** Wire `spendeeImporter.ts`, `stashawayParser.ts`, and `insurancePolicies.ts` into UI, or run Track F5/F6 polish (Light screenshot audit, swipe actions, verified SG bank layouts).
+
+---
+
+## Housekeeping & Track F7–F9 Roadmap Ratification (`377f9bd`, `f38ba9f`, `57ca9b9`)
+- **Timestamp:** `2026-12-24T12:27:00Z`
+- **Status:** COMPLETE (docs-only + Dependabot maintenance)
+- **Implemented Changes:**
+  - Squash-merged green Dependabot PRs: `#10` (`377f9bd`, `actions/upload-pages-artifact` `5.0.1`), `#11` (`f38ba9f`, 5 dev-dependency bumps), and `#12` (`57ca9b9`, `lucide-react` `1.94.0`).
+  - Deleted stale closed-PR remote branch `test/live-pipeline-2026-12-22` (PR `#13` closed unmerged).
+  - Ratified **Track F7** (zero-new-tab UI wiring for `spendeeImporter`, `brokerParsers`, `stashawayParser`, `insurancePolicies`), **Track F8** (Task 0 local-path check in `scripts/check-pii.mjs` + pure SG FIRE/CPF/ILP engines from `docs/SGFIREPLANNER-RESEARCH.md`), and **Track F9** (deferred retirement scenarios, Light visual audit, swipe actions, verified SG bank layouts) in [`docs/ROADMAP.md`](./ROADMAP.md) with refreshed continuation prompts.
+- **Verification:** Docs-only change verified via `npm run check:pii` (`PII_CLEAN`); full CI + Security Sentinel + Pages deploy verified on push to `main`.
+- **Next Action:** Execute Task 0 (`scripts/check-pii.mjs` local-path guard) and Track F8a–F8d pure engines on feature-branch PRs, followed by Track F7a–F7b UI wiring PRs.
