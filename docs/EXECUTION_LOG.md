@@ -3,9 +3,9 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: ROADMAP_F7_F9_RATIFIED
-LAST_COMPLETED_STAGE: Categories/OLED/PWA (ebfeb93), Annualized XIRR & E2E 12/12 (09620ee), Dependabot PRs #10/#11/#12 (377f9bd, f38ba9f, 57ca9b9)
-NEXT_STAGE: Task 0 (check-pii local-path guard) → Track F8 pure SG FIRE/CPF/ILP engines → Track F7 UI wiring PRs
+CURRENT_STAGE: F8A_AND_TASK0_MERGED
+LAST_COMPLETED_STAGE: PR #17 (7f1328a), PR #14 (386fbee check-pii local paths), PR #16 (ef6171d CI check-pii tests), PR #15 (c962ac3 F8a sgReferenceTables)
+NEXT_STAGE: Track F8b (firePlanner.ts) → F8c (cpfProjector.ts) → F8d (ilpAnalyser.ts) → Track F7a/F7b UI wiring PRs
 RESUME_FROM: docs/ROADMAP.md (Tracks F7, F8 & F9)
 READONLY_USER_SHEET_ENFORCED: true
 ```
@@ -428,3 +428,16 @@ READONLY_USER_SHEET_ENFORCED: true
   - Ratified **Track F7** (zero-new-tab UI wiring for `spendeeImporter`, `brokerParsers`, `stashawayParser`, `insurancePolicies`), **Track F8** (Task 0 local-path check in `scripts/check-pii.mjs` + pure SG FIRE/CPF/ILP engines from `docs/SGFIREPLANNER-RESEARCH.md`), and **Track F9** (deferred retirement scenarios, Light visual audit, swipe actions, verified SG bank layouts) in [`docs/ROADMAP.md`](./ROADMAP.md) with refreshed continuation prompts.
 - **Verification:** Docs-only change verified via `npm run check:pii` (`PII_CLEAN`); full CI + Security Sentinel + Pages deploy verified on push to `main`.
 - **Next Action:** Execute Task 0 (`scripts/check-pii.mjs` local-path guard) and Track F8a–F8d pure engines on feature-branch PRs, followed by Track F7a–F7b UI wiring PRs.
+
+---
+
+## MausBot PRs Merged — Task 0 & Track F8a (`7f1328a`, `386fbee`, `ef6171d`, `c962ac3`)
+- **Timestamp:** `2026-12-24T14:51:00Z`
+- **Status:** COMPLETE
+- **Merge Order (all PR CI + Security Sentinel green before squash-merge):**
+  1. **PR `#17` (`7f1328a`):** Replaced stale local workspace path in `docs/EXECUTION_PLAN.md`.
+  2. **PR `#14` (`386fbee`):** Extended `scripts/check-pii.mjs` to reject local user home paths (`/Users/<name>`, `C:\Users\<name>`, `/home/<name>` outside generic placeholders) + added `scripts/check-pii.test.mjs`.
+  3. **PR `#16` (`ef6171d`):** Added `npm run check:pii:test --if-present` to `.github/workflows/ci.yml`.
+  4. **PR `#15` (`c962ac3`):** Added `src/services/sgReferenceTables.ts` (dated 2026 CPF OW ceiling & official contribution bands, BRS/FRS/ERS 2025–2027, SRS/RSTU caps, IRAS YA2024+ tax brackets with official source URLs) + tests; refactored `singaporeWealth.ts` (preserving legacy `CPF_ESTIMATOR_RATES` marked `provisional: true`).
+- **Verification:** `npm run check:pii && npm run check:pii:test` locally + full CI (`verify`, `security-sentinel`, `Deploy PWA to GitHub Pages`) verified on `main`.
+- **Next Action:** Run Track F8b (`firePlanner.ts`) → F8c (`cpfProjector.ts`) → F8d (`ilpAnalyser.ts`) → Track F7a/F7b UI wiring PRs.
