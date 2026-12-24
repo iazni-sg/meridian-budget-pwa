@@ -12,6 +12,9 @@ const SLASH = '/';
 const BACKSLASH = '\\';
 const DOUBLE_BACKSLASH = '\\\\';
 const USERS_WORD = ['Us', 'ers'].join('');
+const LOWER_USERS_WORD = ['us', 'ers'].join('');
+const UPPER_USERS_WORD = ['US', 'ERS'].join('');
+const MIXED_USERS_WORD = ['Us', 'ErS'].join('');
 const HOME_WORD = ['ho', 'me'].join('');
 const PLACEHOLDER = ['<', 'na', 'me', '>'].join('');
 const SYNTHETIC_USER = ['syn', 'thetic', 'user'].join('');
@@ -19,12 +22,14 @@ const SECOND_USER = ['syn', 'thetic', 'second'].join('');
 
 const posixUsersPath = (user) => [SLASH, USERS_WORD, SLASH, user, '/proj/file.txt'].join('');
 const linuxHomePath = (user, tail = '') => [SLASH, HOME_WORD, SLASH, user, tail].join('');
-const windowsBackslashPath = (drive, user) =>
-  [drive, ':', BACKSLASH, USERS_WORD, BACKSLASH, user, BACKSLASH, 'proj', BACKSLASH, 'file.txt'].join('');
-const windowsEscapedBackslashPath = (drive, user) =>
-  [drive, ':', DOUBLE_BACKSLASH, USERS_WORD, DOUBLE_BACKSLASH, user, DOUBLE_BACKSLASH, 'proj'].join('');
-const windowsForwardPath = (drive, user) =>
-  [drive, ':', SLASH, USERS_WORD, SLASH, user, '/proj/file.txt'].join('');
+const windowsBackslashPath = (drive, user, word = USERS_WORD) =>
+  [drive, ':', BACKSLASH, word, BACKSLASH, user, BACKSLASH, 'proj', BACKSLASH, 'file.txt'].join('');
+const windowsEscapedBackslashPath = (drive, user, word = USERS_WORD) =>
+  [drive, ':', DOUBLE_BACKSLASH, word, DOUBLE_BACKSLASH, user, DOUBLE_BACKSLASH, 'proj'].join('');
+const windowsForwardPath = (drive, user, word = USERS_WORD) =>
+  [drive, ':', SLASH, word, SLASH, user, '/proj/file.txt'].join('');
+const windowsSegmentPath = (drive, user, word = USERS_WORD) =>
+  [drive, ':', BACKSLASH, word, BACKSLASH, user].join('');
 
 function runScanner(cwd) {
   try {
@@ -119,6 +124,35 @@ const cases = [
     expectFailure: false,
     repo: true,
     samples: [],
+  },
+  {
+    name: 'detects synthetic Windows user-home path in any letter case',
+    expectFailure: true,
+    samples: [
+      `log located at ${windowsBackslashPath('C', SYNTHETIC_USER, LOWER_USERS_WORD)} today`,
+      `log located at ${windowsForwardPath('D', SYNTHETIC_USER, UPPER_USERS_WORD)} today`,
+      `log located at ${windowsEscapedBackslashPath('E', SECOND_USER, LOWER_USERS_WORD)} today`,
+      `log located at ${windowsBackslashPath('F', SYNTHETIC_USER, MIXED_USERS_WORD)} today`,
+    ],
+  },
+  {
+    name: 'allows allowed segments before sentence-ending punctuation',
+    expectFailure: false,
+    samples: [
+      `The placeholder is ${[SLASH, USERS_WORD, SLASH, PLACEHOLDER].join('')}.`,
+      `The tooling home is ${linuxHomePath(['anti', 'gravity'].join(''))}.`,
+      `The placeholder is ${windowsSegmentPath('C', PLACEHOLDER)}.`,
+    ],
+  },
+  {
+    name: 'still detects bare generic username before sentence-ending punctuation',
+    expectFailure: true,
+    samples: [
+      `The location is ${[SLASH, USERS_WORD, SLASH, 'user'].join('')}.`,
+      `The location is ${windowsSegmentPath('C', 'user')}.`,
+      `The location is ${linuxHomePath('user')}.`,
+      `log located at ${linuxHomePath(['synthetic', '.', 'user'].join(''), '/proj/file.txt')} today`,
+    ],
   },
 ];
 
