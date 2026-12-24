@@ -39,6 +39,8 @@ const SAFE_SHEET_ID_PREFIXES = [
   'spreadsheet_id',
 ];
 
+const SAFE_HOME_USER_SEGMENTS = new Set(['<name>', 'antigravity']);
+
 const RULES = [
   {
     name: 'Potential IBKR account ID',
@@ -83,6 +85,11 @@ const RULES = [
       if (lowerDomain === 'sentry.io' || lowerDomain === 'npmjs.org') return true;
       return SAFE_EMAIL_DOMAINS.some((safe) => lowerDomain === safe || lowerDomain.endsWith(`.${safe}`));
     },
+  },
+  {
+    name: 'Local user home path',
+    regex: /(?:(?<![\w./:-])\/(?:Users|home)\/|(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|\/)(?:[Uu][Ss][Ee][Rr][Ss])(?:\\\\|\\|\/))([A-Za-z0-9_<>-]+(?:\.[A-Za-z0-9_<>-]+)*)/g,
+    isAllowed: (_match, group1) => SAFE_HOME_USER_SEGMENTS.has(group1),
   },
 ];
 

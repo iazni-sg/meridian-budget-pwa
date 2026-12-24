@@ -14,9 +14,10 @@
     "fixtures:starter": "node scripts/generate-starter-sheet.mjs",
     "fixtures:check": "node scripts/check-fixtures.mjs",
     "check:pii": "node scripts/check-pii.mjs",
+    "check:pii:test": "node scripts/check-pii.test.mjs",
     "e2e": "node scripts/run-e2e.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run check:pii && npm run security:check -- --strict"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run check:pii && npm run check:pii:test && npm run security:check -- --strict"
   },
   "dependencies": {
     "lucide-react": "^1.94.0",
