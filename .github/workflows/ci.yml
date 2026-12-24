@@ -29,4 +29,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run check:pii
+      - run: npm run check:pii:test --if-present
       - run: npm run fixtures:check
