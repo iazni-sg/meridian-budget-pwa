@@ -6,13 +6,26 @@ import type {
   PriceHistoryMap,
   Transaction,
 } from '../types/finance';
+import {
+  CPF_ESTIMATOR_RATES,
+  SG_CPF_OW_MONTHLY_CEILING_SGD,
+  SG_OVERALL_RELIEF_CAP_SGD,
+  SG_RSTU_FAMILY_CAP_SGD,
+  SG_RSTU_SELF_CAP_SGD,
+  SG_SRS_CAP_CITIZEN_PR_SGD,
+  SG_SRS_CAP_FOREIGNER_SGD,
+} from './sgReferenceTables';
+import type { CpfAgeBracket, CpfBracketRates, SgResidencyStatus } from './sgReferenceTables';
 
-export const SG_CPF_OW_MONTHLY_CEILING_SGD = 8000;
-export const SG_SRS_CAP_CITIZEN_PR_SGD = 15300;
-export const SG_SRS_CAP_FOREIGNER_SGD = 35700;
-export const SG_RSTU_SELF_CAP_SGD = 8000;
-export const SG_RSTU_FAMILY_CAP_SGD = 8000;
-export const SG_OVERALL_RELIEF_CAP_SGD = 80000;
+export {
+  SG_CPF_OW_MONTHLY_CEILING_SGD,
+  SG_OVERALL_RELIEF_CAP_SGD,
+  SG_RSTU_FAMILY_CAP_SGD,
+  SG_RSTU_SELF_CAP_SGD,
+  SG_SRS_CAP_CITIZEN_PR_SGD,
+  SG_SRS_CAP_FOREIGNER_SGD,
+};
+export type { CpfAgeBracket, CpfBracketRates, SgResidencyStatus };
 
 export const FX_FALLBACK_TO_SGD: Record<CurrencyCode, number> = {
   SGD: 1,
@@ -21,86 +34,6 @@ export const FX_FALLBACK_TO_SGD: Record<CurrencyCode, number> = {
   HKD: 0.172,
   EUR: 1.45,
   CNH: 0.185,
-};
-
-export type CpfAgeBracket =
-  | '<=35'
-  | '36-45'
-  | '46-50'
-  | '51-55'
-  | '56-60'
-  | '61-65'
-  | '66-70'
-  | '>70';
-
-export type SgResidencyStatus = 'citizen_pr' | 'foreigner';
-
-export interface CpfBracketRates {
-  employerPct: number;
-  employeePct: number;
-  oaShareOfTotal: number;
-  saShareOfTotal: number;
-  maShareOfTotal: number;
-}
-
-// Singapore CPF rates effective 1 Jan 2026 (private sector >= S$750/mo wage band)
-const CPF_2026_RATES: Record<CpfAgeBracket, CpfBracketRates> = {
-  '<=35': {
-    employerPct: 17,
-    employeePct: 20,
-    oaShareOfTotal: 0.6217,
-    saShareOfTotal: 0.1621,
-    maShareOfTotal: 0.2162,
-  },
-  '36-45': {
-    employerPct: 17,
-    employeePct: 20,
-    oaShareOfTotal: 0.5677,
-    saShareOfTotal: 0.1891,
-    maShareOfTotal: 0.2432,
-  },
-  '46-50': {
-    employerPct: 17,
-    employeePct: 20,
-    oaShareOfTotal: 0.5136,
-    saShareOfTotal: 0.2162,
-    maShareOfTotal: 0.2702,
-  },
-  '51-55': {
-    employerPct: 16,
-    employeePct: 18,
-    oaShareOfTotal: 0.4411,
-    saShareOfTotal: 0.25,
-    maShareOfTotal: 0.3089,
-  },
-  '56-60': {
-    employerPct: 15.5,
-    employeePct: 17,
-    oaShareOfTotal: 0.3846,
-    saShareOfTotal: 0.2923,
-    maShareOfTotal: 0.3231,
-  },
-  '61-65': {
-    employerPct: 12,
-    employeePct: 11.5,
-    oaShareOfTotal: 0.1489,
-    saShareOfTotal: 0.4043,
-    maShareOfTotal: 0.4468,
-  },
-  '66-70': {
-    employerPct: 9,
-    employeePct: 7.5,
-    oaShareOfTotal: 0.0606,
-    saShareOfTotal: 0.303,
-    maShareOfTotal: 0.6364,
-  },
-  '>70': {
-    employerPct: 7.5,
-    employeePct: 5,
-    oaShareOfTotal: 0.08,
-    saShareOfTotal: 0.08,
-    maShareOfTotal: 0.84,
-  },
 };
 
 export interface LiveFxRatesResult {
@@ -309,7 +242,7 @@ export function estimateMonthlyCpfContribution(params: {
     Number.isFinite(params.grossMonthlyWageSgd) ? params.grossMonthlyWageSgd : 0,
   );
   const cappedWageSgd = Math.min(safeGross, SG_CPF_OW_MONTHLY_CEILING_SGD);
-  const rate = CPF_2026_RATES[params.ageBracket] ?? CPF_2026_RATES['<=35'];
+  const rate = CPF_ESTIMATOR_RATES[params.ageBracket] ?? CPF_ESTIMATOR_RATES['<=35'];
   const employeeSgd = Math.floor(cappedWageSgd * (rate.employeePct / 100));
   const employerRaw = Math.round(cappedWageSgd * (rate.employerPct / 100));
   const totalSgd = Math.round(
