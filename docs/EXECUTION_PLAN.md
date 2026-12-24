@@ -6,7 +6,7 @@
 
 ## Global Rules & Safety Invariants
 
-1. **Repository:** `/home/antigravity/meridian-budget-pwa-sha256` (Git SHA-256 object format, branch `main`, remote `origin`).
+1. **Repository:** `iazni-sg/meridian-budget-pwa` (Git SHA-256 object format, branch `main`, remote `origin`).
 2. **Read-Only Reference Workbook:** NEVER mutate the user's shared spreadsheet during development or automated tests. All write/sync tests execute against local Demo Mode or isolated synthetic mocks.
 3. **Zero PII Guarantee:** Never commit real personal names, masked/unmasked card/account numbers, raw real statement descriptions, personal balances, or broker account IDs into source files, fixtures, tests, docs, or screenshots.
 4. **Security & Cryptography Invariants:**
