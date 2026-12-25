@@ -24,14 +24,7 @@ import {
   V1_TRANSACTION_HEADERS,
   V3_TAB_HEADERS,
 } from './sheetsSchema';
-
-function getCell(row: string[], index: number): string {
-  return String(row[index] ?? '').trim();
-}
-
-function isBlankRow(row: string[]): boolean {
-  return row.every((cell) => String(cell ?? '').trim() === '');
-}
+import { getCell, isBlankRow } from './sheetRows';
 
 function headersMatch(actual: string[] | undefined, expected: string[]): boolean {
   if (!actual || actual.length < expected.length) return false;
