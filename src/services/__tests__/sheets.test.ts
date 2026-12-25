@@ -1158,3 +1158,195 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
 
 
 
+
+describe('characterization: getCell and isBlankRow via public surfaces (refactor pilot)', () => {
+  it('characterization: getCell trims in-range cells and returns empty for out-of-range cells via parseWorkbookRawTabs', () => {
+    const rawTabs: Record<string, string[][]> = {
+      Transactions: [
+        [...TAB_HEADERS.Transactions],
+        [
+          '  txn-trim-1  ',
+          ' 2026-12-05 ',
+          ' Expense ',
+          '  Groceries  ',
+          ' 12.5 ',
+          '  Lunch note  ',
+          '   ',
+          '  split-1  ',
+          '  Wallet  ',
+        ],
+      ],
+    };
+
+    const parsed = parseWorkbookRawTabs(rawTabs);
+    expect(parsed.transactions).toHaveLength(1);
+    const txn = parsed.transactions[0];
+    expect(txn.id).toBe('txn-trim-1');
+    expect(txn.date).toBe('2026-12-05');
+    expect(txn.type).toBe('Expense');
+    expect(txn.category).toBe('Groceries');
+    expect(txn.amountSgd).toBe(12.5);
+    expect(txn.note).toBe('Lunch note');
+    expect(txn.splitGroupId).toBe('split-1');
+    expect(txn.account).toBe('Wallet');
+    expect(txn.recurringId).toBeUndefined();
+    expect(txn.importSource).toBeUndefined();
+    expect(txn.externalRef).toBeUndefined();
+    expect(txn.entryStatus).toBeUndefined();
+    expect(txn.subcategory).toBeUndefined();
+    expect(txn.owner).toBeUndefined();
+  });
+
+  it('characterization: getCell yields empty string for whitespace-only cells via parseWorkbookRawTabs', () => {
+    const rawTabs: Record<string, string[][]> = {
+      Transactions: [
+        [...TAB_HEADERS.Transactions],
+        ['txn-ws-1', '2026-12-06', 'Expense', 'Transport', '3.20', '    ', '   ', '   '],
+      ],
+    };
+
+    const parsed = parseWorkbookRawTabs(rawTabs);
+    expect(parsed.transactions).toHaveLength(1);
+    expect(parsed.transactions[0].note).toBe('');
+    expect(parsed.transactions[0].recurringId).toBeUndefined();
+    expect(parsed.transactions[0].splitGroupId).toBeUndefined();
+    expect(parsed.transactions[0].account).toBeUndefined();
+  });
+
+  it('characterization: isBlankRow skips whitespace-only and [] rows while keeping a mixed row via parseWorkbookRawTabs and diagnoseWorkbook', () => {
+    const rawTabs = appDataToHealthyRawTabs(createBlankTemplateData());
+    const before = diagnoseWorkbook(rawTabs, [...ALL_WORKBOOK_TABS]);
+    rawTabs.Transactions.push(
+      ['   ', '   ', '   ', '   ', '   ', '   ', '   ', '   '],
+      [],
+      ['txn-single-cell'],
+    );
+    const after = diagnoseWorkbook(rawTabs, [...ALL_WORKBOOK_TABS]);
+    expect(after.totalRowsScanned).toBe(before.totalRowsScanned + 1);
+    expect(after.totalRowsScanned - before.totalRowsScanned).toBe(1);
+    const lastRowNumber = rawTabs.Transactions.length;
+    const newRowIssues = after.issues.filter(
+      (i) => i.tab === 'Transactions' && i.row !== undefined && i.row >= lastRowNumber - 2,
+    );
+    expect(newRowIssues.length).toBeGreaterThan(0);
+    expect(newRowIssues.every((i) => i.row === lastRowNumber)).toBe(true);
+
+    const parsed = parseWorkbookRawTabs({
+      Transactions: [
+        [...TAB_HEADERS.Transactions],
+        ['   ', '  ', '  ', '  ', '  '],
+        [],
+        ['  txn-mixed  ', '2026-12-08', ' Income ', ' Bonus ', ' 100 ', '  kept  '],
+      ],
+    });
+    expect(parsed.transactions).toHaveLength(1);
+    expect(parsed.transactions[0].id).toBe('txn-mixed');
+    expect(parsed.transactions[0].note).toBe('kept');
+  });
+
+  it('characterization: salvageCleanData and diagnoseWorkbook keep corrupted demo fixture row counts and first/last rows', () => {
+    const corrupted = createCorruptedDemoRawTabs();
+    const salvaged = salvageCleanData(corrupted);
+
+    expect(salvaged.transactions).toHaveLength(2);
+    expect(salvaged.transactions[0]).toEqual({
+      id: 'txn-ok-1',
+      date: '2026-12-01',
+      type: 'Income',
+      category: 'Salary',
+      amountSgd: 6500,
+      note: 'December salary',
+    });
+    expect(salvaged.transactions[salvaged.transactions.length - 1]).toEqual({
+      id: 'txn-ok-2',
+      date: '2026-12-03',
+      type: 'Expense',
+      category: 'Groceries',
+      amountSgd: 94.5,
+      note: 'NTUC FairPrice',
+    });
+
+    expect(salvaged.budgets).toHaveLength(2);
+    expect(salvaged.budgets[0]).toEqual({
+      id: 'bgt-ok-1',
+      category: 'HDB / Rent',
+      bucket: 'Needs',
+      monthlyLimitSgd: 1800,
+    });
+    expect(salvaged.budgets[salvaged.budgets.length - 1]).toEqual({
+      id: 'bgt-ref-2',
+      category: 'Groceries',
+      bucket: 'Needs',
+      monthlyLimitSgd: 450,
+    });
+
+    expect(salvaged.recurring).toHaveLength(1);
+    expect(salvaged.recurring[0]).toEqual({
+      id: 'rec-ok-1',
+      name: 'Circles.Life Mobile',
+      category: 'Utilities & Telco',
+      type: 'Expense',
+      amountSgd: 18,
+      frequency: 'Monthly',
+      nextDueDate: '2026-12-15',
+      active: true,
+      note: '5G plan',
+    });
+
+    expect(salvaged.investmentTxns).toHaveLength(1);
+    expect(salvaged.investmentTxns[0]).toEqual({
+      id: 'inv-ok-1',
+      date: '2026-09-10',
+      action: 'BUY',
+      exchangeTicker: 'NYSE:VOO',
+      shares: 8,
+      pricePerShare: 525,
+      fee: 2,
+      currency: 'USD',
+      note: 'Lowercase ticker to normalize',
+    });
+
+    expect(salvaged.holdingsMeta).toHaveLength(1);
+    expect(salvaged.holdingsMeta[0].exchangeTicker).toBe('NYSE:VOO');
+    expect(salvaged.holdingsMeta[0].name).toBe('Vanguard S&P 500 ETF');
+    expect(salvaged.holdingsMeta[0].currency).toBe('USD');
+    expect(salvaged.holdingsMeta[0].shares).toBe(8);
+    expect(salvaged.accounts).toEqual([]);
+    expect(salvaged.merchantRules).toHaveLength(13);
+    expect(salvaged.importLogs).toEqual([]);
+
+    const report = diagnoseWorkbook(corrupted, Object.keys(corrupted));
+    expect(report.status).toBe('corrupted');
+    expect(report.totalRowsScanned).toBe(10);
+    expect(report.salvageableRows).toBe(7);
+    expect(report.corruptedRows).toBe(3);
+    expect(report.missingTabs).toEqual(['Accounts']);
+    expect(report.issues).toHaveLength(9);
+    expect(report.issues[0]).toEqual({
+      id: 'issue-1',
+      tab: 'Accounts',
+      severity: 'critical',
+      code: 'MISSING_TAB',
+      message: 'Required worksheet "Accounts" is missing.',
+      repairable: true,
+    });
+    expect(report.issues[report.issues.length - 1]).toEqual({
+      id: 'issue-9',
+      tab: 'Merchant_Rules',
+      severity: 'info',
+      code: 'SCHEMA_UPGRADE_AVAILABLE',
+      message:
+        'Schema v2 tabs (Merchant_Rules, Import_Log) are not yet created. Use "Upgrade Sheet to Schema v2" or Sync to add them.',
+      repairable: true,
+    });
+    const lastRowIssue = [...report.issues].reverse().find((i) => i.row !== undefined);
+    expect(lastRowIssue).toMatchObject({
+      tab: 'Holdings',
+      row: 2,
+      column: 'PE',
+      severity: 'info',
+      code: 'FORMULA_ERROR',
+      message: 'Holdings row 2 (PE) returned "#N/A".',
+    });
+  });
+});
