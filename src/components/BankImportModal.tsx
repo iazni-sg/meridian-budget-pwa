@@ -50,6 +50,11 @@ import {
   extractPdfPagesFromBuffer,
   PdfPasswordRequiredError,
 } from '../services/pdfTextExtractor';
+import { resolveLiveFxRates } from '../services/singaporeWealth';
+import {
+  parseSpendeeCsv,
+  type SpendeeParseResult,
+} from '../services/spendeeImporter';
 import { useFinance } from '../store/financeStore';
 import type {
   BankAccountBalanceProposal,
@@ -130,6 +135,79 @@ function makeLocalId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
+function convertSpendeeResultToBankStatement(
+  fileName: string,
+  result: SpendeeParseResult,
+): ParsedBankStatement {
+  let totalDebits = 0;
+  let totalCredits = 0;
+  const rows: ParsedBankRow[] = result.transactions.map((txn, idx) => {
+    const isCredit = txn.type === 'Income';
+    if (isCredit) {
+      totalCredits += txn.amountSgd;
+    } else {
+      totalDebits += txn.amountSgd;
+    }
+
+    let foreignCurrencyNote: string | undefined;
+    if (txn.needsFxConversion) {
+      const code = txn.rawCurrency ?? txn.currency ?? 'FX';
+      foreignCurrencyNote = `FX review needed: ${code} ${txn.amountNative.toFixed(2)} (no SGD rate)`;
+    } else if (txn.currency && txn.currency !== 'SGD') {
+      foreignCurrencyNote = `Converted from ${txn.currency} ${txn.amountNative.toFixed(2)}`;
+    }
+
+    return {
+      tempId: `spendee-${idx}-${txn.id}`,
+      date: txn.date,
+      description: txn.note || txn.unmappedCategory || txn.category,
+      amountSgd: txn.amountSgd,
+      direction: isCredit ? 'credit' : 'debit',
+      type: txn.type,
+      category: txn.category,
+      entryStatus: 'Cleared',
+      accountName: txn.account || 'Spendee Wallet',
+      importSource: txn.importSource,
+      externalRef: txn.externalRef,
+      foreignCurrencyNote,
+      isDuplicate: txn.isDuplicate,
+      included: !txn.isDuplicate,
+    };
+  });
+
+  const warnings = [...result.warnings];
+  if (result.nonSgdRows > 0) {
+    warnings.push(
+      `${result.nonSgdRows} non-SGD row(s) detected — verify FX conversion and native amounts before importing.`,
+    );
+  }
+  if (result.unmappedCategories.length > 0) {
+    warnings.push(
+      `Unmapped Spendee categories defaulted for review: ${result.unmappedCategories.join(', ')}.`,
+    );
+  }
+
+  return {
+    fileName,
+    institution: 'GENERIC',
+    kind: 'generic_csv',
+    isBeta: false,
+    accountName: 'Spendee CSV',
+    accountKind: 'Cash',
+    periodLabel: rows.length > 0 ? `${rows[0].date} – ${rows[rows.length - 1].date}` : 'Spendee CSV',
+    totalDebits: Number(totalDebits.toFixed(2)),
+    totalCredits: Number(totalCredits.toFixed(2)),
+    balanceCheck: {
+      checked: false,
+      balanced: true,
+      discrepancySgd: 0,
+      note: 'Spendee CSV exports do not include opening/closing balances.',
+    },
+    rows,
+    warnings,
+  };
+}
+
 function BankImportContent({
   onClose,
   initialFiles,
@@ -155,6 +233,7 @@ function BankImportContent({
 
   const [entries, setEntries] = useState<LoadedStatementEntry[]>([]);
   const [rows, setRows] = useState<EditableBankRow[]>([]);
+  const [importSourceMode, setImportSourceMode] = useState<'bank' | 'spendee'>('bank');
   const [proposals, setProposals] = useState<BankAccountBalanceProposal[]>([]);
   const [pendingPdfs, setPendingPdfs] = useState<PendingEncryptedPdf[]>([]);
   const [pdfPassword, setPdfPassword] = useState('');
@@ -337,16 +416,29 @@ function BankImportContent({
             }
           } else {
             const text = await file.text();
-            const parsedStmt = parseBankCsv(text, file.name, {
-              rules: data.merchantRules,
-              budgets: data.budgets,
-              existingTxns: runningExisting,
-            });
+            const parsedStmt =
+              importSourceMode === 'spendee'
+                ? convertSpendeeResultToBankStatement(
+                    file.name,
+                    parseSpendeeCsv(text, {
+                      existingTransactions: runningExisting,
+                      budgets: data.budgets,
+                      fxToSgd: resolveLiveFxRates(
+                        data.priceHistory,
+                        data.holdingsMeta,
+                      ).rates,
+                    }),
+                  )
+                : parseBankCsv(text, file.name, {
+                    rules: data.merchantRules,
+                    budgets: data.budgets,
+                    existingTxns: runningExisting,
+                  });
             const entryId = makeLocalId('stmt');
             nextEntries.push({
               entryId,
               fileName: file.name,
-              rawCsvText: text,
+              rawCsvText: importSourceMode === 'spendee' ? undefined : text,
               overrideYearMonth: parsedStmt.inferredYearMonth,
               statement: parsedStmt,
             });
@@ -392,8 +484,11 @@ function BankImportContent({
       batchExistingTxns,
       data.accounts,
       data.budgets,
+      data.holdingsMeta,
       data.merchantRules,
+      data.priceHistory,
       entries,
+      importSourceMode,
       promoteManualOverlapRows,
       rows,
     ],
@@ -824,23 +919,62 @@ function BankImportContent({
           </button>
         </div>
 
+        <div
+          id="bank-import-source-toggle"
+          className="revamp-subtabs"
+          role="group"
+          aria-label="Import file source"
+          style={{ marginBottom: 10 }}
+        >
+          <button
+            type="button"
+            id="btn-source-bank"
+            aria-pressed={importSourceMode === 'bank'}
+            className={`revamp-subtab-btn${importSourceMode === 'bank' ? ' is-active' : ''}`}
+            onClick={() => setImportSourceMode('bank')}
+            disabled={isParsing || isApplying}
+          >
+            SG Bank PDF / CSV
+          </button>
+          <button
+            type="button"
+            id="btn-source-spendee"
+            aria-pressed={importSourceMode === 'spendee'}
+            className={`revamp-subtab-btn${importSourceMode === 'spendee' ? ' is-active' : ''}`}
+            onClick={() => setImportSourceMode('spendee')}
+            disabled={isParsing || isApplying}
+          >
+            Spendee CSV
+          </button>
+        </div>
+
         <label className="bank-upload-zone" htmlFor="input-bank-files">
           <span className="bank-upload-cta">
             <Upload size={18} aria-hidden="true" />
             <span>
-              {hasStatements
-                ? 'Add More Bank PDFs or CSVs'
-                : 'Choose Bank PDF / CSV Files'}
+              {importSourceMode === 'spendee'
+                ? hasStatements
+                  ? 'Add More Spendee CSVs'
+                  : 'Choose Spendee CSV File'
+                : hasStatements
+                  ? 'Add More Bank PDFs or CSVs'
+                  : 'Choose Bank PDF / CSV Files'}
             </span>
           </span>
           <span className="bank-upload-subtext">
-            UOB Bank Account PDF, UOB Credit Card PDF, Check-MCC CSV, DBS &amp; OCBC CSV/PDF (100% browser-local)
+            {importSourceMode === 'spendee'
+              ? 'Maps categories to your active Budgets first and flags non-SGD rows for FX review (100% browser-local)'
+              : 'UOB Bank Account PDF, UOB Credit Card PDF, Check-MCC CSV, DBS & OCBC CSV/PDF (100% browser-local)'}
           </span>
           <input
             id="input-bank-files"
             type="file"
             multiple
-            accept=".pdf,.csv,application/pdf,text/csv"
+            accept={
+              importSourceMode === 'spendee'
+                ? '.csv,text/csv'
+                : '.pdf,.csv,application/pdf,text/csv'
+            }
             onChange={(e) => {
               void handleFilesChange(e);
             }}
@@ -849,26 +983,28 @@ function BankImportContent({
           />
         </label>
 
-        <div className="bank-external-helper">
-          <div style={{ minWidth: 0 }}>
-            <strong style={{ fontSize: '0.82rem', display: 'block' }}>
-              Need Check-MCC CSV format first?
-            </strong>
-            <span className="field-hint" style={{ margin: 0 }}>
-              You can parse UOB/DBS/OCBC PDFs directly above or open Check-MCC externally and upload its CSV.
-            </span>
+        {importSourceMode === 'bank' ? (
+          <div className="bank-external-helper">
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: '0.82rem', display: 'block' }}>
+                Need Check-MCC CSV format first?
+              </strong>
+              <span className="field-hint" style={{ margin: 0 }}>
+                You can parse UOB/DBS/OCBC PDFs directly above or open Check-MCC externally and upload its CSV.
+              </span>
+            </div>
+            <a
+              id="link-check-mcc-parser"
+              className="bank-external-link"
+              href="https://www.check-mcc.sg/tools/bank-statement-parser"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>Open Check-MCC Parser</span>
+              <ExternalLink size={14} aria-hidden="true" />
+            </a>
           </div>
-          <a
-            id="link-check-mcc-parser"
-            className="bank-external-link"
-            href="https://www.check-mcc.sg/tools/bank-statement-parser"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span>Open Check-MCC Parser</span>
-            <ExternalLink size={14} aria-hidden="true" />
-          </a>
-        </div>
+        ) : null}
 
         {isParsing ? (
           <div className="ibkr-banner is-caution">

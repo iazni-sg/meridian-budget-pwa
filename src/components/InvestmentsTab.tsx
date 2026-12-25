@@ -449,11 +449,11 @@ export function InvestmentsTab() {
                   type="button"
                   id="btn-import-ibkr"
                   className="btn btn-secondary btn-compact"
-                  aria-label="Import Interactive Brokers CSV"
+                  aria-label="Import Broker or Interactive Brokers CSV"
                   onClick={() => setIbkrModalOpen(true)}
                 >
                   <Upload size={16} aria-hidden="true" />
-                  <span>Import IBKR</span>
+                  <span>Broker / IBKR</span>
                 </button>
                 <button
                   type="button"
@@ -494,18 +494,18 @@ export function InvestmentsTab() {
                 <TrendingUp size={28} className="text-muted" aria-hidden="true" />
                 <h2 className="empty-state-title">No open equity positions</h2>
                 <p className="empty-state-desc">
-                  Log a BUY trade using EXCHANGE:TICKER format (e.g. NYSE:VOO or SGX:D05), or import your IBKR Activity Statement CSV.
+                  Log a BUY trade using EXCHANGE:TICKER format (e.g. NYSE:VOO or SGX:D05), or import your IBKR, Moomoo, Syfe, Endowus, or StashAway CSV.
                 </p>
                 <div className="inv-toolbar-actions" style={{ justifyContent: 'center' }}>
                   <button
                     type="button"
                     id="btn-empty-import-ibkr"
                     className="btn btn-secondary"
-                    aria-label="Import Interactive Brokers CSV"
+                    aria-label="Import Broker or Interactive Brokers CSV"
                     onClick={() => setIbkrModalOpen(true)}
                   >
                     <Upload size={16} aria-hidden="true" />
-                    <span>Import IBKR CSV</span>
+                    <span>Import Broker / IBKR CSV</span>
                   </button>
                   <button
                     type="button"
