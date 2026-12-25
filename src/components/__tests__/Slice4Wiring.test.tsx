@@ -4,6 +4,8 @@ import { FinanceProvider, useFinance } from '../../store/financeStore';
 import { OverviewTab } from '../OverviewTab';
 import { QuickAddModal } from '../QuickAddModal';
 import { SheetsVaultTab } from '../SheetsVaultTab';
+import { SNAPSHOTS_KEY } from '../../security/pinLock';
+import { createStarterSingaporeData } from '../../services/demoData';
 
 function OverviewHarness() {
   const { addTransaction } = useFinance();
@@ -172,5 +174,270 @@ describe('Slice 4a UI wiring', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('saved-notes').textContent).toContain('Shortcut Kopi:18.5');
     });
+  });
+});
+
+const DISPLAY_TIMESTAMP_OPTIONS = {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+} as const;
+
+const SYNTHETIC_SHEET = {
+  spreadsheetId: 'mock-sheet-refactor-0000001',
+  title: 'Synthetic Pilot Sheet',
+  url: 'https://docs.google.com/spreadsheets/d/mock-sheet-refactor-0000001/edit',
+  lastSyncedAt: '2026-06-15T04:30:00Z',
+  tabCount: 8,
+};
+
+const SYNTHETIC_DRIVE_FOLDER = {
+  folderId: 'mock-drive-folder-0001',
+  folderName: 'Synthetic Statements',
+  folderUrl: 'https://drive.google.com/drive/folders/mock-drive-folder-0001',
+  includeSubfolders: true,
+  autoScanOnOpen: false,
+  linkedAt: '2026-06-01T00:00:00Z',
+  lastScannedAt: '2026-06-15T04:35:00Z',
+  seenFiles: {},
+};
+
+const SYNTHETIC_SNAPSHOT_CREATED_AT = '2026-06-15T04:45:00Z';
+
+function timestampOracle(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function seedSyntheticPrefs(overrides: Record<string, unknown> = {}): void {
+  localStorage.setItem(
+    'meridian_prefs_v1',
+    JSON.stringify({
+      mode: 'demo',
+      activeSheet: null,
+      savedSheets: [],
+      ...overrides,
+    }),
+  );
+}
+
+function seedSyntheticSnapshot(): {
+  transactions: number;
+  budgets: number;
+  investmentTxns: number;
+} {
+  const data = createStarterSingaporeData();
+  localStorage.setItem(
+    SNAPSHOTS_KEY,
+    JSON.stringify([
+      {
+        id: 'snap-synthetic-001',
+        label: 'Synthetic Pilot Snapshot',
+        createdAt: SYNTHETIC_SNAPSHOT_CREATED_AT,
+        source: 'manual',
+        sheetTitle: 'Synthetic Pilot Sheet',
+        counts: {
+          transactions: data.transactions.length,
+          budgets: data.budgets.length,
+          recurring: data.recurring.length,
+          investmentTxns: data.investmentTxns.length,
+          accounts: data.accounts.length,
+        },
+        data,
+      },
+    ]),
+  );
+  return {
+    transactions: data.transactions.length,
+    budgets: data.budgets.length,
+    investmentTxns: data.investmentTxns.length,
+  };
+}
+
+function expectLocaleSpyCall(spy: {
+  mock: { calls: unknown[][] };
+}): void {
+  expect(spy.mock.calls.length).toBeGreaterThan(0);
+  for (const call of spy.mock.calls) {
+    expect(call[0]).toBeUndefined();
+    expect(call[1]).toStrictEqual(DISPLAY_TIMESTAMP_OPTIONS);
+    expect(Object.keys(call[1] as Record<string, unknown>).sort()).toEqual([
+      'day',
+      'hour',
+      'minute',
+      'month',
+    ]);
+  }
+}
+
+describe('Refactor pilot 2 (A-narrow) pre-move characterization', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('pins saved-sheet lastSyncedAt formatting via oracle + undefined-locale spy (line 1125)', async () => {
+    const expected = timestampOracle(SYNTHETIC_SHEET.lastSyncedAt);
+    seedSyntheticPrefs({ savedSheets: [SYNTHETIC_SHEET] });
+
+    const spy = vi.spyOn(Date.prototype, 'toLocaleString');
+    try {
+      render(
+        <FinanceProvider>
+          <SheetsVaultTab />
+        </FinanceProvider>,
+      );
+
+      const meta = await screen.findByText(`Synced ${expected}`);
+      expect(meta.textContent).toBe(`Synced ${expected}`);
+      expect(spy).toHaveBeenCalledWith(undefined, DISPLAY_TIMESTAMP_OPTIONS);
+      expectLocaleSpyCall(spy);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('passes through an unparseable lastSyncedAt unchanged without calling toLocaleString (line 1125)', async () => {
+    seedSyntheticPrefs({
+      savedSheets: [{ ...SYNTHETIC_SHEET, lastSyncedAt: 'not-a-date' }],
+    });
+
+    const spy = vi.spyOn(Date.prototype, 'toLocaleString');
+    try {
+      render(
+        <FinanceProvider>
+          <SheetsVaultTab />
+        </FinanceProvider>,
+      );
+
+      const meta = await screen.findByText('Synced not-a-date');
+      expect(meta.textContent).toBe('Synced not-a-date');
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('passes through an empty lastSyncedAt unchanged without calling toLocaleString (line 1125)', async () => {
+    seedSyntheticPrefs({
+      savedSheets: [{ ...SYNTHETIC_SHEET, lastSyncedAt: '' }],
+    });
+
+    const spy = vi.spyOn(Date.prototype, 'toLocaleString');
+    try {
+      render(
+        <FinanceProvider>
+          <SheetsVaultTab />
+        </FinanceProvider>,
+      );
+
+      const meta = await waitFor(() => {
+        const el = document.querySelector('.saved-sheet-meta');
+        expect(el).toBeTruthy();
+        return el as HTMLElement;
+      });
+      expect(meta.textContent).toBe('Synced ');
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('pins drive folder lastScannedAt formatting via oracle + undefined-locale spy (line 1271)', async () => {
+    const expected = timestampOracle(SYNTHETIC_DRIVE_FOLDER.lastScannedAt);
+    seedSyntheticPrefs({ driveFolder: SYNTHETIC_DRIVE_FOLDER });
+
+    const spy = vi.spyOn(Date.prototype, 'toLocaleString');
+    try {
+      render(
+        <FinanceProvider>
+          <SheetsVaultTab />
+        </FinanceProvider>,
+      );
+
+      const chip = await waitFor(() => {
+        const el = document.querySelector('.drive-id-chip');
+        expect(el).toBeTruthy();
+        return el as HTMLElement;
+      });
+      expect(chip.textContent).toBe(
+        `ID: ${SYNTHETIC_DRIVE_FOLDER.folderId} • Scanned ${expected}`,
+      );
+      expect(spy).toHaveBeenCalledWith(undefined, DISPLAY_TIMESTAMP_OPTIONS);
+      expectLocaleSpyCall(spy);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('pins drive scan row modifiedTime and exact size strings (lines 1443-1444)', async () => {
+    const expectedBankTs = timestampOracle('2026-12-11T09:15:00Z');
+    const expectedIbkrTs = timestampOracle('2026-12-11T09:20:00Z');
+    seedSyntheticPrefs({
+      driveFolder: {
+        ...SYNTHETIC_DRIVE_FOLDER,
+        lastScannedAt: undefined,
+      },
+    });
+
+    const spy = vi.spyOn(Date.prototype, 'toLocaleString');
+    try {
+      render(
+        <FinanceProvider>
+          <SheetsVaultTab />
+        </FinanceProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Scan Demo Folder/i }));
+
+      await waitFor(() => {
+        expect(document.querySelectorAll('.drive-scan-row').length).toBe(2);
+      });
+      const rows = Array.from(document.querySelectorAll('.drive-scan-row'));
+      expect(rows[0].querySelector('.drive-scan-meta')?.textContent).toBe(
+        `${expectedBankTs} • 201 B • Bank Statements`,
+      );
+      expect(rows[1].querySelector('.drive-scan-meta')?.textContent).toBe(
+        `${expectedIbkrTs} • 606 B • Brokerage`,
+      );
+      expect(spy).toHaveBeenCalledWith(undefined, DISPLAY_TIMESTAMP_OPTIONS);
+      expectLocaleSpyCall(spy);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('pins snapshot createdAt formatting via oracle + undefined-locale spy (line 1655)', async () => {
+    const expected = timestampOracle(SYNTHETIC_SNAPSHOT_CREATED_AT);
+    seedSyntheticPrefs();
+    const counts = seedSyntheticSnapshot();
+
+    const spy = vi.spyOn(Date.prototype, 'toLocaleString');
+    try {
+      render(
+        <FinanceProvider>
+          <SheetsVaultTab />
+        </FinanceProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('tab', { name: /Backup/i }));
+      await screen.findByText('Synthetic Pilot Snapshot');
+      const meta = await waitFor(() => {
+        const el = document.querySelector('.snapshot-meta');
+        expect(el).toBeTruthy();
+        return el as HTMLElement;
+      });
+      expect(meta.textContent).toBe(
+        `${expected} • ${counts.transactions} txns, ${counts.budgets} budgets, ${counts.investmentTxns} trades`,
+      );
+      expect(spy).toHaveBeenCalledWith(undefined, DISPLAY_TIMESTAMP_OPTIONS);
+      expectLocaleSpyCall(spy);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
