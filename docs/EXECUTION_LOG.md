@@ -592,3 +592,123 @@ light-doctor-modal:        PIXEL-BYTE-IDENTICAL a00dfab7e1b8ea1f66a8dcb13608c071
 **Gates run / not run:** Ran B1–B10 (including B10 custom 390×844 Dark/Light Sheets/Doctor capture + full `e2e/run_qa.py`, preview stopped, port released), per-edit B3–B5 after every Packet 2 edit, Packet 1 characterization green pre-move. Not run by Builder: independent PR Reviewer and Security Reviewer passes (Chief to dispatch), remote GitHub Actions CI (will be triggered by PR; not awaited in this session), no Notion/Supermemory writes, no Sheet writes.
 
 **Actuals:** harness did not report executor input/output token counts or review rounds; none invented. Wall-clock window observed from task timestamps: ~08:47–09:10 SGT (`01:10Z`), single session. Existing test baseline: 40 files/316 tests.
+
+---
+
+## Refactor pilot 2 (A-narrow) baseline (2026-12-25, base 1717d63)
+
+Scope packet: `meridian-refactor-pilot2-anarrow-scope.md` (RATIFIED §6 Option 1; locale stays `undefined`; module `src/utils/displayFormat.ts`; bundle tolerance 1%).
+
+**B1 — tree state + base pin:** branch `feat/refactor-a-narrow-display-format` created from `origin/main`; clean tree; base `1717d639150577e76a8a2dec9cdd03249f0ea446665ddb6354244586548b68c9` (`1717d63`).
+
+**B2 — LOC baseline:**
+```text
+    2715 src/components/SheetsVaultTab.tsx
+   54894 total (src *.ts/*.tsx)
+```
+
+**Baseline gates (B3–B9):**
+| Gate | Result |
+|---|---|
+| B3 typecheck | exit 0 (`tsc -b --noEmit`) |
+| B4 lint | exit 0 (`oxlint --deny-warnings`) |
+| B5 unit tests | exit 0 — **41 test files, 325/325 passed** |
+| B6 build + bundle | exit 0; 6 assets; **2,838,778 bytes** total; `3.1M dist` |
+| B7 PII | exit 0 — `PII_CLEAN (199 text files scanned)` |
+| B8 security | exit 0 — `Status: PASS — 0 Unmitigated Security Findings Detected`; 0 active KEV matches |
+| B9 definitions/calls | 1+1 definitions (`SheetsVaultTab.tsx:64,75`); call sites 4+1 (lines 1125, 1271, 1443, 1655 timestamp; line 1444 size) |
+
+**B6 baseline asset bytes:**
+```text
+  555416 dist/assets/BankImportModal-RfDJb8z4.js
+   19430 dist/assets/IbkrImportModal-DXl1Rl40.js
+    5804 dist/assets/SheetDoctorModal-C9dLQ90e.js
+  102957 dist/assets/index-2adfgkhZ.css
+  827580 dist/assets/index-D-Oi_YAb.js
+ 1327591 dist/assets/pdf.worker.min-B5Yc7dP4.mjs
+ 2838778 total
+```
+
+**B10 call-site map + navigation steps (all 5 call sites reachable via public surface, Demo Mode):**
+| Call site | Vault screen / seed path |
+|---|---|
+| 1125 `formatTimestamp(sheet.lastSyncedAt)` | Sync subtab → `2. Paste & Switch Google Sheet` → `Saved Sheet Switcher` → `.saved-sheet-meta`. Seed `localStorage['meridian_prefs_v1'].savedSheets[]` (synthetic `mock-sheet-refactor-*`). |
+| 1271 `formatTimestamp(driveFolder.lastScannedAt)` | Sync subtab → `Google Drive Statement Folder` (`#card-vault-drive`) → `.drive-id-chip`. Seed prefs `driveFolder` (`mock-drive-folder-0001`, fixed `lastScannedAt`). |
+| 1443 `formatTimestamp(item.file.modifiedTime)` | Sync subtab → click `#btn-scan-drive-folder` (`Scan Demo Folder`) → `#drive-scan-results .drive-scan-row .drive-scan-meta`. Demo scan uses `createDemoDriveScanBundle()`; `driveScanItems` is not persisted. |
+| 1444 `formatDriveFileSize(item.file.sizeBytes)` | Same demo Drive scan rows as 1443; emitted sizes resolved to `201 B` and `606 B` for the two synthetic demo files. |
+| 1655 `formatTimestamp(snap.createdAt)` | Backup subtab (`#btn-vault-tab-backup`) → `4. Snapshots & Portability` → `.snapshot-row .snapshot-meta`. Seed `localStorage['meridian_snapshots_v1']` with a valid synthetic `SnapshotRecord`. |
+
+B10 navigation: open app in Demo Mode → bottom nav `Vault` (`#nav-vault`) → Sync subtab (default) for call sites 1125/1271/1443/1444; `Backup` subtab for 1655; entry control = Vault Sync top with fresh empty Demo Mode state. 390×844 viewport, Dark and Light, `themeMode` seeded explicitly per theme.
+
+**Packet 1 characterization (commit `000508d`):**
+- Added `describe('Refactor pilot 2 (A-narrow) pre-move characterization')` to `src/components/__tests__/Slice4Wiring.test.tsx`: **+267 lines, 0 deleted**, 6 new `it` cases (all 5 call sites pinned; Layer 1 oracle + Layer 2 `vi.spyOn(Date.prototype, 'toLocaleString')` + invalid passthrough for `''`/`not-a-date` at line-1125 site; exact size strings `201 B` / `606 B` at line-1444 site).
+- **First proof (unmodified production code):** spy interception confirmed under Vitest 5.1.2 + jsdom; expected call args `(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })`, exact 4 keys; invalid inputs call `toLocaleString` 0 times. All pre-move reachability checks passed; Packet 1 stop triggers did not fire.
+- Targeted run: `npx vitest run src/components/__tests__/Slice4Wiring.test.tsx` → **9/9 passed** (3 existing + 6 new).
+- After test commit: B3 exit 0, B4 exit 0, B5 exit 0 — **41 files, 331/331 passed**. Diff audit: `Slice4Wiring.test.tsx` +267/-0, zero production files changed. Commit `000508d` is test-only.
+
+## Refactor pilot 2 (A-narrow) after — Packet 2 move-only extraction (2026-12-25, base 1717d63)
+
+**Extraction + rewire:**
+- New `src/utils/displayFormat.ts` (17 lines): exports only `formatTimestamp(iso: string): string` and `formatDriveFileSize(sizeBytes: number): string`; imports **NONE**. Diff of lines 64–80 at base vs new module shows only `function` → `export function` on the two definitions (2 hunks, no other delta).
+- `src/components/SheetsVaultTab.tsx`: one import line added (`import { formatDriveFileSize, formatTimestamp } from '../utils/displayFormat';`) and the two private definitions deleted. Diff audit: **`1 insertion(+), 18 deletions(-)`** = import line + 17 definition lines + one separating blank line; no call-site, JSX, copy, state, or ordering changes.
+- New `src/utils/__tests__/displayFormat.test.ts` (91 lines): reuses Packet 1 assertions verbatim against imports — Layer 1 oracle (5 valid ISO inputs), Layer 2 spy (`undefined` locale + exact 4-key options), invalid passthrough (`''`, `'not-a-date'`, `'2026-13-45'`, zero calls), exact size table (14 cases incl. `0/-1/NaN/±Infinity → '—'`, `512.5 → '512.5 B'`, `1048575 → '1024.0 KB'`, `1048576 → '1.0 MB'`, `1024 MiB → '1024.0 MB'`, `2.5 GiB → '2560.0 MB'`).
+- Packet 1 characterization unchanged post-move: `git diff 000508d -- src/components/__tests__/Slice4Wiring.test.tsx | wc -l` → `0`.
+
+**Per-edit gates (B3+B4+B5 after each edit):**
+| Edit | B3 typecheck | B4 lint | B5 unit tests |
+|---|---|---|---|
+| 1. Create `src/utils/displayFormat.ts` | exit 0 | exit 0 | exit 0 — 331/331 |
+| 2. Rewire `SheetsVaultTab.tsx` (import + delete defs) | exit 0 | exit 0 | exit 0 — 331/331 |
+| 3. Add `src/utils/__tests__/displayFormat.test.ts` | exit 0 | exit 0 | exit 0 — **42 files, 354/354 passed** |
+| Final re-run | exit 0 | exit 0 | exit 0 — **42 files, 354/354 passed** |
+
+**Checkpoint gates (B6–B10):**
+- **B6:** `npm run build` exit 0; asset count 6 (unchanged; hash filenames renamed, no new chunk/asset); asset total **2,838,778 bytes** vs baseline **2,838,778** → delta **0 bytes (0.0000%)**, within +1% gate.
+- **B7:** `npm run check:pii` exit 0 — `PII_CLEAN (201 text files scanned)`.
+- **B8:** `npm run security:check -- --strict` exit 0 — `Status: PASS — 0 Unmitigated Security Findings Detected`, 0 active KEV matches.
+- **B9 after (working tree, production scan):**
+```text
+src/utils/displayFormat.ts:1:export function formatTimestamp(iso: string): string {
+src/utils/displayFormat.ts:12:export function formatDriveFileSize(sizeBytes: number): string {
+src/components/SheetsVaultTab.tsx:1108: Synced {formatTimestamp(sheet.lastSyncedAt)}
+src/components/SheetsVaultTab.tsx:1254: • Scanned ${formatTimestamp(driveFolder.lastScannedAt)}
+src/components/SheetsVaultTab.tsx:1426: {formatTimestamp(item.file.modifiedTime)} •
+src/components/SheetsVaultTab.tsx:1427: {formatDriveFileSize(item.file.sizeBytes)}
+src/components/SheetsVaultTab.tsx:1638: {formatTimestamp(snap.createdAt)} •
+```
+Definition counts: `formatTimestamp` **1** (`displayFormat.ts`; 0 in `SheetsVaultTab.tsx`), `formatDriveFileSize` **1** (`displayFormat.ts`; 0 in `SheetsVaultTab.tsx`); production call sites unchanged **5** (4 timestamp + 1 size). Module imports: `NONE`.
+- **B10:** dedicated 390×844 Dark/Light capture (fresh Chrome process per screen, software-render flags, frozen clock `2026-12-25T01:00:00Z`, `document.fonts.ready` awaited before capture, toasts/caret hidden; full-page Vault screens; e2e harness not edited). Baseline captured from a clean detached `1717d63` worktree build; after captured from final build. Same-build repeatability verified 3/3 byte-identical before baseline capture. **All 8 screens PIXEL-BYTE-IDENTICAL baseline vs after** (4 states × Dark/Light):
+```text
+dark-01-entry-control:     eeb6d829f7b6c56ce1eaa760acf4151121e6a7dbc7ed63c3f091d4be9af45b91
+dark-02-sync-seeded:       eab6128b49264ead9c62543225194185d71202a89742d72ffc79a0d7db6885af
+dark-03-sync-scanned:      1b580194b6cf6d5a2dd5965cee19620687e3c96825136e03f17d84c09ac1f6d6
+dark-04-backup-snapshot:   d32e92185f7380c28b56f64bb19263f281a1d2b4fc7f68f9752281953be98337
+light-01-entry-control:    be2c6b2009de6986fc3e8522bcff5ab5066eb6d2648e63edf41a14d77e12e121
+light-02-sync-seeded:      e89565bd46823098e1d2a16bcec64d91e9da935f2a2287a718f9e98e2a8da25f
+light-03-sync-scanned:     c8e563a855ec97888a68ee3aca9d1ca864b90dfe57d0060e9767e84d00048b8f
+light-04-backup-snapshot:  6c4035b2a81e893132f23bf8ec2ae3db9abf53e099aa99a2f5e9214015d4777f
+```
+B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Switcher timestamps incl. `not-a-date` passthrough; Drive folder `Scanned` timestamp), Demo Drive scan rows (`201 B` / `606 B`), Backup snapshot row; no overlap/wrapping regression. Full `python3 -u e2e/run_qa.py` on built preview: **12/12 scenarios passed**, 0 console/page errors. Preview stopped; **port 4173 confirmed released** (`lsof` empty). E2E's rewritten tracked `docs/screenshots/*.png` were restored to base so PR diff stays scoped.
+
+**Baseline vs after table:**
+| # | Metric | Baseline (`1717d63`) | After (working tree) |
+|---|---|---|---|
+| B1 | Branch/base | `feat/refactor-a-narrow-display-format` @ `1717d63` clean | + test commit `000508d`; code edits uncommitted |
+| B2 | LOC | `SheetsVaultTab.tsx` 2,715 · src total 54,894 | `SheetsVaultTab.tsx` 2,698 · `displayFormat.ts` 17 · `displayFormat.test.ts` 91 · src total 55,252 |
+| B3 | Typecheck | exit 0 | exit 0 |
+| B4 | Lint | exit 0 | exit 0 |
+| B5 | Tests | 41 files / 325 passed | **42 files / 354 passed** |
+| B6 | Build bundle | 2,838,778 B · 6 assets | 2,838,778 B · 6 assets (**0 B, 0.0000%**) |
+| B7 | PII | exit 0 · 199 files clean | exit 0 · 201 files clean |
+| B8 | Security | exit 0 · PASS | exit 0 · PASS |
+| B9 | Definitions | 1+1 in `SheetsVaultTab.tsx` | **1+1 in `displayFormat.ts`; 0 in `SheetsVaultTab.tsx`**; call sites 5 |
+| B10 | Screens / E2E | 8 screens captured (baseline) | **8/8 byte-identical**; E2E 12/12 |
+
+**Pre-registered adopt/kill gates (§5):**
+- Kill triggers: none observed — B3–B8 all green; B10 all 8 screens byte-identical (no pixel/text diff outside timestamp spans); no existing assertion edited/deleted; Packet 1 characterization byte-unchanged post-move; locale argument remains literally `undefined`, options unchanged, invalid passthrough unchanged; bodies verbatim (only `export` delta); definition counts 1+1 in new module and 0 remaining in component; bundle delta 0 B and no new chunk/asset; Builder's review-round count zero so far (independent reviewers pending), no security-blocking finding from Builder gates.
+- Adopt conditions: all gates green; structure delta honest — `SheetsVaultTab.tsx` loses its 17-line private helper block (+ separator blank) and gains one import line; `displayFormat.ts` dependency-free; repo LOC grows (no LOC win claimed); direct unit cover goes 0 → §2 tables; locale-bearing UI-adjacent method survived characterization-before-move.
+- **Builder verdict: measurable gates pass / no kill trigger; final adopt-kill decision awaits Chief + independent PR Reviewer + Security Reviewer (not self-approved).**
+
+**Gates run / not run:** Ran B1–B10 (B10 dedicated 390×844 Dark/Light capture + full `e2e/run_qa.py`), per-edit B3–B5 after every Packet 2 edit, Packet 1 characterization green pre-move, preview stopped with port 4173 released. Not run by Builder: independent PR Reviewer and Security Reviewer passes (Chief to dispatch), remote GitHub Actions CI (triggered by PR; not awaited in this session), no Notion/Supermemory writes, no Sheet writes, no skill drafted.
+
+**Actuals:** harness did not report executor input/output token counts or review rounds; none invented. Wall-clock window observed from task timestamps: ~09:41–10:21 SGT (`01:41Z–02:21Z`), single session. Baseline test suite: 41 files / 325 tests.
