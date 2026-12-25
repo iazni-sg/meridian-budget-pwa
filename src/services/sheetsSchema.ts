@@ -30,6 +30,7 @@ import {
   parseCompactPriceSeries,
   parseManualPriceLogJson,
 } from './priceHistory';
+import { getCell, isBlankRow } from './sheetRows';
 
 export const REQUIRED_TABS = [
   'Transactions',
@@ -312,14 +313,6 @@ export function buildHoldingsFormulaRows(maxRows = 40): (string | number)[][] {
     ]);
   }
   return rows;
-}
-
-function getCell(row: string[], index: number): string {
-  return String(row[index] ?? '').trim();
-}
-
-function isBlankRow(row: string[]): boolean {
-  return row.every((cell) => String(cell ?? '').trim() === '');
 }
 
 export function parseNumberCell(value: unknown): number {

@@ -441,3 +441,154 @@ READONLY_USER_SHEET_ENFORCED: true
   4. **PR `#15` (`c962ac3`):** Added `src/services/sgReferenceTables.ts` (dated 2026 CPF OW ceiling & official contribution bands, BRS/FRS/ERS 2025–2027, SRS/RSTU caps, IRAS YA2024+ tax brackets with official source URLs) + tests; refactored `singaporeWealth.ts` (preserving legacy `CPF_ESTIMATOR_RATES` marked `provisional: true`).
 - **Verification:** `npm run check:pii && npm run check:pii:test` locally + full CI (`verify`, `security-sentinel`, `Deploy PWA to GitHub Pages`) verified on `main`.
 - **Next Action:** Run Track F8b (`firePlanner.ts`) → F8c (`cpfProjector.ts`) → F8d (`ilpAnalyser.ts`) → Track F7a/F7b UI wiring PRs.
+
+---
+
+## Refactor pilot baseline (2026-12-25, base ec74232)
+
+- **Scope packet:** Meridian Refactor Pilot — Slice C (`getCell` / `isBlankRow` extract), Packets 1+2; trace `c9647219a63f16749e482cb61bc24584`.
+- **Branch / base:** `feat/refactor-sheetrows-pilot` created from current `origin/main` (`ec74232`); full base SHA `ec742329c74f55a96f00bc882cfd1005607a29dd166702ff649ec6a49a86eeca`.
+- **Environment note:** host PATH had no `node`/`npm` binary; package.json scripts were run unchanged through a temporary host wrapper around the app's bundled Node `v24.22.3` (`npm test` reported `vitest v5.1.2`). No dependency, lockfile, or `package.json` change. `node_modules` in the working clone was copied from an existing matching worktree (identical `package.json`/`package-lock.json`).
+
+| # | Metric | Baseline result (before edits) |
+|---|---|---|
+| B1 | Tree state | clean (`git status --short` empty); branch `feat/refactor-sheetrows-pilot`; base `ec74232` |
+| B2 | File LOC | `src/services/sheetsSchema.ts` **1,170**; `src/services/sheetDoctor.ts` **948**; `src` total **54,676** lines |
+| B3 | Typecheck | `npm run typecheck` exit **0** (0 errors) |
+| B4 | Lint | `npm run lint` exit **0** (0 warnings / 0 errors) |
+| B5 | Unit tests | `npm test` exit **0**: **40** test files, **316/316** passed |
+| B6 | Build + bundle | `npm run build` exit **0**; assets listed below; asset total **2,838,927** bytes; `dist` `3.1M` |
+| B7 | PII check | `npm run check:pii` exit **0**: `PII_CLEAN (197 text files scanned)` |
+| B8 | Security sentinel | `npm run security:check -- --strict` exit **0**: `Status: PASS — 0 Unmitigated Security Findings Detected`, 0 active KEV matches |
+| B9 | Duplication scan | `function getCell` + `function isBlankRow`: **2 definitions each** (1 in `sheetsSchema.ts`, 1 in `sheetDoctor.ts`); `diff` of each body pair **IDENTICAL** |
+| B10 | Screenshot set | 390×844 Dark + Light Sheets & Security Vault (Sync top; Backup → Sheet Doctor entry; synthetic corruption Sheet Doctor modal), Demo Mode: 6 screenshots captured, **0 console errors / 0 page errors**; full `e2e/run_qa.py`: **12/12 passed**, 0 console/page errors; port `4173` released |
+
+**B9 exact output (at base):**
+```text
+$ grep -rn "function getCell\|function isBlankRow" src/
+src//services/sheetsSchema.ts:317:function getCell(row: string[], index: number): string {
+src//services/sheetsSchema.ts:321:function isBlankRow(row: string[]): boolean {
+src//services/sheetDoctor.ts:28:function getCell(row: string[], index: number): string {
+src//services/sheetDoctor.ts:32:function isBlankRow(row: string[]): boolean {
+getCell diff: IDENTICAL
+isBlankRow diff: IDENTICAL
+function getCell(row: string[], index: number): string {
+  return String(row[index] ?? '').trim();
+}
+function isBlankRow(row: string[]): boolean {
+  return row.every((cell) => String(cell ?? '').trim() === '');
+}
+```
+
+**B6 baseline asset bytes (`npm run build && wc -c dist/assets/* && du -sh dist`):**
+```text
+  555416 dist/assets/BankImportModal-MYzE5uLG.js
+   19430 dist/assets/IbkrImportModal-CrtlSAHx.js
+    5804 dist/assets/SheetDoctorModal-SigH21y8.js
+  102957 dist/assets/index-2adfgkhZ.css
+  827729 dist/assets/index-dFaF6HlX.js
+ 1327591 dist/assets/pdf.worker.min-B5Yc7dP4.mjs
+ 2838927 total
+3.1M	dist
+```
+
+**B10 baseline screenshots (390×844, Demo Mode; inspected Dark and Light):**
+- Dark: Vault Sync top (`Sheets & Security Vault`), Backup → `3. Sheet Doctor & Recovery` (`Run Sheet Doctor`, `Simulate Corruption Test`), synthetic corruption modal (`Sheet Doctor Report`, 40/100, 10 scanned / 7 salvageable / 3 corrupted, 9 issues).
+- Light: same three screens via Quick UI Switcher; no overlap, text wrapping intact, both themes readable.
+
+**Baseline checkpoint verdict:** B3/B4/B5/B6/B7/B8/B10 green at base; B1 clean; B9 byte-identical; no stop trigger.
+
+**Packet 1 characterization commit:** `77a7214` (`test(sheets): add refactor pilot characterization cases`) — `src/services/__tests__/sheets.test.ts` **+192 lines only** (4 new `it` cases; 0 existing lines changed/deleted). Cases pin: `getCell` trim/out-of-range/whitespace-only via `parseWorkbookRawTabs`; `isBlankRow` whitespace-only + `[]` skipped and single-cell mixed row not blank via `parseWorkbookRawTabs` + `diagnoseWorkbook`; `salvageCleanData`/`diagnoseWorkbook` row counts and first/last rows on `createCorruptedDemoRawTabs()`.
+- Green on unmodified production code: `vitest run src/services/__tests__/sheets.test.ts` → **35/35 passed**; full `npm test` → **40 files, 320/320 passed**.
+- Note: negative-index behavior of `getCell` has no public call path through `parseWorkbookRawTabs`, so it is pinned in the direct helper test added in Packet 2 (`src/services/__tests__/sheetRows.test.ts`).
+
+---
+
+## Refactor pilot after — Packets 1+2 (2026-12-25, base ec74232)
+
+**Packet 2 extraction + rewire (move-only):**
+- New `src/services/sheetRows.ts` (7 lines): exports only `getCell(row: string[], index: number): string` and `isBlankRow(row: string[]): boolean`, exact bodies copied from base; **imports nothing** (`grep -n "^import\|require(" src/services/sheetRows.ts` → `NONE`).
+- `src/services/sheetsSchema.ts`: one import line added, both private helper definitions deleted. Diff: `1 insertion(+), 8 deletions(-)` (import line + helper block incl. blank line); no call-site edits.
+- `src/services/sheetDoctor.ts`: one import line added, both private helper definitions deleted. Diff: `1 insertion(+), 8 deletions(-)`; no call-site edits.
+- New `src/services/__tests__/sheetRows.test.ts` (33 lines): direct tests for trim, surrounding spaces, out-of-range index, negative index, whitespace-only cell, `[]` blank (true), mixed/single-cell row not blank.
+- `docs/EXECUTION_LOG.md` updated (this entry). No forbidden file touched: `financeStore.tsx`, components/UI, schema/tab/header constants, `package.json`, dependencies all untouched.
+
+**Diff audit (`git diff --stat ec74232 -- src/` before committing Packet 2):**
+```text
+ src/services/__tests__/sheets.test.ts | 192 ++++++++++++++++++++++++++++++++++
+ src/services/sheetDoctor.ts           |   9 +-
+ src/services/sheetsSchema.ts          |   9 +-
+ 3 files changed, 194 insertions(+), 16 deletions(-)
+```
+`sheets.test.ts` diff vs base is **additions only** (`git diff ec74232..HEAD -- src/services/__tests__/sheets.test.ts | grep -E "^-[^-]"` → empty; Packet 1 commit `77a7214` changed 1 file, +192/-0).
+
+**Per-edit gates (B3+B4+B5) after each edit:**
+| Edit | B3 typecheck | B4 lint | B5 unit tests |
+|---|---|---|---|
+| 1. Create `sheetRows.ts` | exit 0 | exit 0 | exit 0 — 40 files, 320/320 |
+| 2. Rewire `sheetsSchema.ts` | exit 0 | exit 0 | exit 0 — 40 files, 320/320 |
+| 3. Rewire `sheetDoctor.ts` | exit 0 | exit 0 | exit 0 — 40 files, 320/320 |
+| 4. Add `sheetRows.test.ts` | exit 0 | exit 0 | exit 0 — **41 files, 325/325** |
+
+**Checkpoint gates after (Packet 2, final code):**
+- **B3/B4/B5 re-run:** typecheck exit 0; lint exit 0; `npm test` exit 0 — **41 test files, 325/325 passed**.
+- **B6:** `npm run build` exit 0; asset count **6** (unchanged; 4 content-hash filenames renamed, no new chunk/asset), asset total **2,838,778** bytes vs baseline **2,838,927** → delta **−149 bytes (−0.0052%)**, well inside +1% gate. JS-only (excluding `.mjs` worker): 1,408,230 vs 1,408,379 = **−149 bytes (−0.0106%)**; including `pdf.worker` `.mjs`: 2,735,821 vs 2,735,970 = **−149 bytes (−0.0054%)**.
+- **B7:** `npm run check:pii` exit 0 — `PII_CLEAN (199 text files scanned)`.
+- **B8:** `npm run security:check -- --strict` exit 0 — `Status: PASS — 0 Unmitigated Security Findings Detected`, 0 active KEV matches.
+- **B10:** preview on `127.0.0.1:4173` (production build) → `python3 -u e2e/run_qa.py` **12/12 passed**, 0 console/page errors; dedicated 390×844 Dark/Light Sheets/Vault + Sheet Doctor entry + corruption modal run: **6/6 screenshots byte-identical to baseline (SHA-256 match each)**, 0 console/page errors; preview stopped and **port 4173 confirmed released** (`lsof` empty).
+
+**B9 after:**
+```text
+$ grep -rn "function getCell\|function isBlankRow" src/
+src//services/sheetRows.ts:1:export function getCell(row: string[], index: number): string {
+src//services/sheetRows.ts:5:export function isBlankRow(row: string[]): boolean {
+getCell body vs base: IDENTICAL
+isBlankRow body vs base: IDENTICAL
+sheetRows imports: NONE
+```
+Definition counts: `getCell` 2 → **1** (only `src/services/sheetRows.ts`), `isBlankRow` 2 → **1** (only `src/services/sheetRows.ts`); duplicates **2 → 0**.
+
+**Baseline vs after table:**
+| # | Metric | Baseline (`ec74232`) | After (working tree) |
+|---|---|---|---|
+| B1 | Tree state | clean at `ec74232` | feature branch `feat/refactor-sheetrows-pilot`; Packet 1 commit `77a7214` |
+| B2 | LOC | `sheetsSchema.ts` 1,170 · `sheetDoctor.ts` 948 · repo 54,676 | `sheetsSchema.ts` 1,163 · `sheetDoctor.ts` 941 · repo 54,894 (+ new `sheetRows.ts` 7 + `sheetRows.test.ts` 33; `wc` slice files 2,144 incl. new module/tests) |
+| B3 | Typecheck | exit 0 | exit 0 |
+| B4 | Lint | exit 0 | exit 0 |
+| B5 | Tests | 40 files / 316 passed | **41 files / 325 passed** |
+| B6 | Build bundle | exit 0 · 2,838,927 B assets | exit 0 · **2,838,778 B assets (−149 B, −0.0052%)** |
+| B7 | PII | exit 0 · 197 files clean | exit 0 · 199 files clean |
+| B8 | Security | exit 0 · PASS | exit 0 · PASS |
+| B9 | Definitions each helper | 2 (`sheetsSchema.ts`, `sheetDoctor.ts`) | **1** (`sheetRows.ts`); duplicates **0** |
+| B10 | Screenshots / E2E | 6 shots inspected; E2E 12/12 | 6 shots inspected, **all byte-identical**; E2E 12/12 |
+
+**B6 after asset bytes:**
+```text
+  555416 dist/assets/BankImportModal-RfDJb8z4.js
+   19430 dist/assets/IbkrImportModal-DXl1Rl40.js
+    5804 dist/assets/SheetDoctorModal-C9dLQ90e.js
+  102957 dist/assets/index-2adfgkhZ.css
+  827580 dist/assets/index-D-Oi_YAb.js
+ 1327591 dist/assets/pdf.worker.min-B5Yc7dP4.mjs
+ 2838778 total
+3.1M	dist
+```
+
+**B10 after screenshot parity (SHA-256 baseline vs after):**
+```text
+dark-sheets-vault-top:     PIXEL-BYTE-IDENTICAL 8877a75dad4c029274297def8e40decfd51d90cb3b1dc844124d3b4d67ff2697
+dark-sheets-doctor-entry:  PIXEL-BYTE-IDENTICAL aeeebccdfbf3d401032b57f0e96c738087d9fcd561f7112beb7504161561a390
+dark-doctor-modal:         PIXEL-BYTE-IDENTICAL 70762be8ca531f90bd8a6f44cd5e67408c92c98f33165f26bace65e4f3b62a01
+light-sheets-vault-top:    PIXEL-BYTE-IDENTICAL 255c1693e9541e19b15191e822e96ad8b5d98b13388853ff80a331ab88fe546a
+light-sheets-doctor-entry: PIXEL-BYTE-IDENTICAL d7fa00e20a9e9fa45a5dc932adab3d72d5f0ec09b51009bba2bd2654c118116a
+light-doctor-modal:        PIXEL-BYTE-IDENTICAL a00dfab7e1b8ea1f66a8dcb13608c071f40ed35246ba6474f77ec8d11c507675
+```
+
+**Pre-registered adopt/kill gates (§5):**
+- Kill triggers: none observed — all mandatory gates green (B3–B8), B10 screens identical (no diff), no existing assertion changed/deleted (`sheets.test.ts` additions only), characterization test unmodified after move, bundle **decreased** (−149 B, no new chunk/asset), review-round count not yet started (independent PR Reviewer + Security Reviewer pending; no security-blocking finding from Builder gates).
+- Adopt conditions: all gates green; definition count 1 each in `sheetRows.ts`, 0 in source pair; duplication 2→0; tests strengthened 316→325; no LOC win claimed (repo +218 lines incl. tests/new module).
+- **Builder verdict: measurable gates pass / no kill trigger; final adopt-kill decision awaits Chief + independent PR Reviewer + Security Reviewer (not self-approved).**
+
+**Gates run / not run:** Ran B1–B10 (including B10 custom 390×844 Dark/Light Sheets/Doctor capture + full `e2e/run_qa.py`, preview stopped, port released), per-edit B3–B5 after every Packet 2 edit, Packet 1 characterization green pre-move. Not run by Builder: independent PR Reviewer and Security Reviewer passes (Chief to dispatch), remote GitHub Actions CI (will be triggered by PR; not awaited in this session), no Notion/Supermemory writes, no Sheet writes.
+
+**Actuals:** harness did not report executor input/output token counts or review rounds; none invented. Wall-clock window observed from task timestamps: ~08:47–09:10 SGT (`01:10Z`), single session. Existing test baseline: 40 files/316 tests.
