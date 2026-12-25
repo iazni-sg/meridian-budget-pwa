@@ -33,6 +33,7 @@ import { AccountsModal } from './AccountsModal';
 import { BrandMonogramBadge } from './BrandMonogramBadge';
 import { DividendCalendarCard } from './DividendCalendarCard';
 import { InvestmentsTab } from './InvestmentsTab';
+import { InsuranceProtectionCard } from './InsuranceProtectionCard';
 import { PerformanceChart } from './PerformanceChart';
 import { SingaporeWealthCard } from './SingaporeWealthCard';
 import { TickerDetailModal } from './TickerDetailModal';
@@ -57,6 +58,8 @@ export function AccountsInvestTab() {
     customBenchmarks,
     addCustomBenchmark,
     removeCustomBenchmark,
+    insurancePolicies,
+    setInsurancePolicies,
     syncPriceHistoryToSheet,
     backfillPriceHistoryWithApi,
   } = useFinance();
@@ -505,6 +508,11 @@ export function AccountsInvestTab() {
           ) : null}
 
           <SingaporeWealthCard accounts={data.accounts} />
+
+          <InsuranceProtectionCard
+            policies={insurancePolicies}
+            onSavePolicies={setInsurancePolicies}
+          />
 
           <button
             type="button"
