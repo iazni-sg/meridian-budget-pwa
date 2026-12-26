@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeTab } from '../HomeTab';
+import { OverviewTab } from '../OverviewTab';
 import { FinanceProvider, useFinance } from '../../store/financeStore';
 import { APP_PREFS_KEY, VAULT_DATA_KEY } from '../../security/pinLock';
 import type { Transaction } from '../../types/finance';
@@ -47,6 +48,16 @@ function HomeHarness() {
   );
 }
 
+function HomeDashboardHarness() {
+  const { activeMonth } = useFinance();
+  return (
+    <div>
+      <output data-testid="active-month">{activeMonth}</output>
+      <OverviewTab onOpenQuickAdd={() => {}} />
+    </div>
+  );
+}
+
 function renderHome() {
   return render(
     <FinanceProvider>
@@ -55,7 +66,7 @@ function renderHome() {
   );
 }
 
-describe('HomeTab current month, Today button and Incoming roll-up', () => {
+describe('Activity feed (HomeTab) current month, Today button and Incoming roll-up', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -86,7 +97,9 @@ describe('HomeTab current month, Today button and Incoming roll-up', () => {
     renderHome();
 
     expect(screen.getByTestId('active-month')).toHaveTextContent('2026-12');
-    expect(screen.getByText('Net Cash Flow · December 2026')).toBeInTheDocument();
+    const strip = document.querySelector('#activity-month-strip');
+    expect(strip).toBeTruthy();
+    expect(strip?.textContent).toContain('Dec');
     expect(screen.getByText(/No transactions for December 2026/)).toBeInTheDocument();
     expect(screen.queryByText(/April future input/)).not.toBeInTheDocument();
   });
@@ -102,7 +115,7 @@ describe('HomeTab current month, Today button and Incoming roll-up', () => {
     const pastPill = screen.getByRole('tab', { name: 'Nov' });
     fireEvent.click(pastPill);
     expect(screen.getByTestId('active-month')).toHaveTextContent('2026-11');
-    expect(screen.getByText('Net Cash Flow · November 2026')).toBeInTheDocument();
+    expect(document.querySelector('#activity-month-strip')?.textContent).toContain('Nov');
     expect(screen.getByText('November manual view item')).toBeInTheDocument();
     expect(screen.queryByText('December today lunch')).not.toBeInTheDocument();
 
@@ -112,9 +125,28 @@ describe('HomeTab current month, Today button and Incoming roll-up', () => {
     fireEvent.click(todayButton);
 
     expect(screen.getByTestId('active-month')).toHaveTextContent('2026-12');
-    expect(screen.getByText('Net Cash Flow · December 2026')).toBeInTheDocument();
+    expect(document.querySelector('#activity-month-strip')?.textContent).toContain('Dec');
     expect(screen.getByText('December today lunch')).toBeInTheDocument();
     expect(screen.queryByText('November manual view item')).not.toBeInTheDocument();
+  });
+
+  it('keeps the new Home dashboard (OverviewTab) on the current month without a duplicate Today button', () => {
+    seedVault([
+      makeTxn({ id: 'future-apr', date: '2027-04-12', note: 'April future dashboard item' }),
+    ], { activeMonth: '2027-04' });
+
+    render(
+      <FinanceProvider>
+        <HomeDashboardHarness />
+      </FinanceProvider>,
+    );
+
+    expect(screen.getByTestId('active-month')).toHaveTextContent('2026-12');
+    expect(screen.getAllByText('December 2026').length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole('button', { name: /Jump to current month/i }),
+    ).not.toBeInTheDocument();
+    expect(document.querySelector('#activity-month-strip')).toBeNull();
   });
 
   it('collapses future-dated day groups under an Incoming roll-up by default and expands them on demand', () => {
