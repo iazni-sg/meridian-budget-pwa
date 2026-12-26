@@ -21,6 +21,11 @@ import {
   mergeIbkrStatements,
   parseIbkrActivityCsv,
 } from '../services/ibkrParser';
+import {
+  parseBrokerCsv,
+  type BrokerSource,
+} from '../services/brokerParsers';
+import { parseStashawayCsv } from '../services/stashawayParser';
 import { useFinance } from '../store/financeStore';
 import type {
   CurrencyCode,
@@ -89,6 +94,140 @@ function formatQtyCompact(value: number): string {
   return Number(value.toFixed(4)).toString();
 }
 
+type ImportBrokerSource = 'IBKR' | BrokerSource | 'StashAway';
+
+const BROKER_SOURCE_OPTIONS: ReadonlyArray<{
+  id: ImportBrokerSource;
+  btnId: string;
+  label: string;
+}> = [
+  { id: 'IBKR', btnId: 'btn-broker-source-ibkr', label: 'IBKR' },
+  { id: 'Moomoo', btnId: 'btn-broker-source-moomoo', label: 'Moomoo (Beta)' },
+  { id: 'Syfe', btnId: 'btn-broker-source-syfe', label: 'Syfe (Beta)' },
+  { id: 'Endowus', btnId: 'btn-broker-source-endowus', label: 'Endowus (Beta)' },
+  { id: 'StashAway', btnId: 'btn-broker-source-stashaway', label: 'StashAway (Beta)' },
+];
+
+function convertBrokerCsvToIbkrResult(
+  source: Exclude<ImportBrokerSource, 'IBKR'>,
+  text: string,
+  knownTickersBySymbol: Record<string, string>,
+): IbkrParseResult {
+  if (source === 'StashAway') {
+    const parsed = parseStashawayCsv(text, {
+      tickerOverrides: knownTickersBySymbol,
+    });
+    const trades: IbkrParseResult['trades'] = [];
+    const dividends: IbkrParseResult['dividends'] = [];
+    let skippedCashCount = 0;
+
+    for (const row of parsed.trades) {
+      if (row.action === 'BUY' || row.action === 'SELL') {
+        trades.push({
+          date: row.date,
+          action: row.action,
+          symbol: row.symbol,
+          exchangeTicker: row.exchangeTicker,
+          shares: row.shares,
+          pricePerShare: row.pricePerShare,
+          fee: row.fee,
+          currency: row.currency,
+          note: row.note || 'StashAway CSV (Beta)',
+          needsExchangeReview: row.needsExchangeReview,
+        });
+      } else if (row.action === 'DIVIDEND') {
+        dividends.push({
+          date: row.date,
+          symbol: row.symbol,
+          exchangeTicker: row.exchangeTicker,
+          amount: row.amountNative ?? Number((row.shares * row.pricePerShare).toFixed(2)),
+          currency: row.currency,
+          note: row.note || 'StashAway Dividend (Beta)',
+          needsExchangeReview: row.needsExchangeReview,
+        });
+      } else {
+        skippedCashCount += 1;
+      }
+    }
+
+    const warnings = [...parsed.warnings];
+    if (skippedCashCount > 0) {
+      warnings.push(
+        `${skippedCashCount} non-trade cash movement(s) skipped from the securities trade ledger.`,
+      );
+    }
+
+    const dates = [...trades.map((t) => t.date), ...dividends.map((d) => d.date)].sort();
+    return {
+      statementTitle: 'StashAway CSV (Beta)',
+      periodLabel: dates.length > 0 ? `${dates[0]} – ${dates[dates.length - 1]}` : 'StashAway CSV',
+      startDate: dates[0] ?? null,
+      endDate: dates[dates.length - 1] ?? null,
+      statementKind: 'custom',
+      recommendationLevel: 'caution',
+      recommendationText:
+        'Synthetic-first beta parser — verify EXCHANGE:TICKER mappings, quantities, and currencies before confirming import.',
+      positions: [],
+      trades,
+      dividends,
+      skippedForexCount: 0,
+      skippedUnsupportedCount: skippedCashCount + parsed.skippedRows,
+      warnings,
+    };
+  }
+
+  const parsed = parseBrokerCsv(text, source, {
+    tickerOverrides: knownTickersBySymbol,
+  });
+  const trades: IbkrParseResult['trades'] = [];
+  const dividends: IbkrParseResult['dividends'] = [];
+
+  for (const row of parsed.trades) {
+    if (row.action === 'BUY' || row.action === 'SELL') {
+      trades.push({
+        date: row.date,
+        action: row.action,
+        symbol: row.symbol,
+        exchangeTicker: row.exchangeTicker,
+        shares: row.shares,
+        pricePerShare: row.pricePerShare,
+        fee: row.fee,
+        currency: row.currency,
+        note: row.note || `${source} CSV (Beta)`,
+        needsExchangeReview: row.needsExchangeReview,
+      });
+    } else if (row.action === 'DIVIDEND') {
+      dividends.push({
+        date: row.date,
+        symbol: row.symbol,
+        exchangeTicker: row.exchangeTicker,
+        amount: row.amountNative ?? Number((row.shares * row.pricePerShare).toFixed(2)),
+        currency: row.currency,
+        note: row.note || `${source} Dividend (Beta)`,
+        needsExchangeReview: row.needsExchangeReview,
+      });
+    }
+  }
+
+  const dates = [...trades.map((t) => t.date), ...dividends.map((d) => d.date)].sort();
+  return {
+    statementTitle: `${source} CSV (Beta)`,
+    periodLabel: dates.length > 0 ? `${dates[0]} – ${dates[dates.length - 1]}` : `${source} CSV`,
+    startDate: dates[0] ?? null,
+    endDate: dates[dates.length - 1] ?? null,
+    statementKind: 'custom',
+    recommendationLevel: 'caution',
+    recommendationText:
+      'Synthetic-first beta parser — verify EXCHANGE:TICKER mappings, quantities, and currencies before confirming import.',
+    positions: [],
+    trades,
+    dividends,
+    skippedForexCount: 0,
+    skippedUnsupportedCount: parsed.skippedRows,
+    warnings: [...parsed.warnings],
+  };
+}
+
 function IbkrImportContent({
   onClose,
   initialFiles,
@@ -112,6 +251,7 @@ function IbkrImportContent({
   } = useFinance();
 
   const [loadedFiles, setLoadedFiles] = useState<LoadedIbkrFile[]>([]);
+  const [brokerSource, setBrokerSource] = useState<ImportBrokerSource>('IBKR');
   const [parseError, setParseError] = useState<string | null>(null);
   const [mode, setMode] = useState<IbkrImportMode>('holdings_snapshot');
   const [keepManualHoldings, setKeepManualHoldings] = useState(true);
@@ -171,7 +311,10 @@ function IbkrImportContent({
         const nextLoaded: LoadedIbkrFile[] = [...loadedFiles];
         for (const file of fileList) {
           const text = await file.text();
-          const result = parseIbkrActivityCsv(text, knownTickersBySymbol);
+          const result =
+            brokerSource === 'IBKR'
+              ? parseIbkrActivityCsv(text, knownTickersBySymbol)
+              : convertBrokerCsvToIbkrResult(brokerSource, text, knownTickersBySymbol);
           const existingIdx = nextLoaded.findIndex(
             (f) => f.fileName === file.name,
           );
@@ -191,7 +334,7 @@ function IbkrImportContent({
         setParseError(null);
         setMode(hasPositions ? 'holdings_snapshot' : 'trades_ledger');
         setKeepManualHoldings(true);
-        setIncludeTrades(!isTxOnly && merged.trades.length > 0);
+        setIncludeTrades((brokerSource !== 'IBKR' || !isTxOnly) && merged.trades.length > 0);
         setIncludeDividends(merged.dividends.length > 0);
         setTickerOverrides({});
       } catch (err) {
@@ -202,7 +345,7 @@ function IbkrImportContent({
         setParseError(message);
       }
     },
-    [knownTickersBySymbol, loadedFiles],
+    [brokerSource, knownTickersBySymbol, loadedFiles],
   );
 
   useEffect(() => {
@@ -452,14 +595,14 @@ function IbkrImportContent({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileSpreadsheet size={20} className="text-pos" aria-hidden="true" />
             <h2 id="ibkr-modal-title" className="modal-title">
-              Import Interactive Brokers CSV
+              Broker / IBKR Import
             </h2>
           </div>
           <button
             type="button"
             id="btn-close-ibkr-modal"
             className="icon-btn"
-            aria-label="Close IBKR import modal"
+            aria-label="Close broker import modal"
             onClick={onClose}
             disabled={isApplying}
           >
@@ -469,6 +612,53 @@ function IbkrImportContent({
 
         {!parsed ? (
           <>
+            <div
+              id="broker-source-selector"
+              role="group"
+              aria-label="Select broker CSV format"
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 6,
+                marginBottom: 10,
+              }}
+            >
+              {BROKER_SOURCE_OPTIONS.map((opt) => {
+                const isActive = brokerSource === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    id={opt.btnId}
+                    aria-pressed={isActive}
+                    className={`btn btn-compact ${isActive ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{
+                      flex: '0 0 auto',
+                      whiteSpace: 'nowrap',
+                      minHeight: 34,
+                      padding: '6px 10px',
+                      fontSize: '0.78rem',
+                    }}
+                    onClick={() => {
+                      setBrokerSource(opt.id);
+                      setParseError(null);
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {brokerSource !== 'IBKR' ? (
+              <div className="ibkr-banner is-caution" role="note" style={{ marginBottom: 10 }}>
+                <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span>
+                  Synthetic-first beta parser — verify <strong>EXCHANGE:TICKER</strong> mappings, quantities, and currencies before confirming import.
+                </span>
+              </div>
+            ) : null}
+
             <div className="ibkr-dropzone">
               <div className="ibkr-dropzone-head">
                 <Upload size={22} className="text-pos" aria-hidden="true" />
@@ -478,10 +668,14 @@ function IbkrImportContent({
                     htmlFor="input-ibkr-csv"
                     style={{ display: 'block', marginBottom: 4 }}
                   >
-                    Upload One or More IBKR CSVs (YTD + Transaction History Smart Merge)
+                    {brokerSource === 'IBKR'
+                      ? 'Upload One or More IBKR CSVs (YTD + Transaction History Smart Merge)'
+                      : `Upload ${brokerSource} CSV Export (Beta)`}
                   </label>
                   <p className="field-hint" style={{ margin: 0 }}>
-                    Select your YTD / Daily Activity Statement plus optional Transaction History CSV together. Holdings, trades, and dividends merge safely in your browser vault.
+                    {brokerSource === 'IBKR'
+                      ? 'Select your YTD / Daily Activity Statement plus optional Transaction History CSV together. Holdings, trades, and dividends merge safely in your browser vault.'
+                      : `Trades and dividends are mapped locally for review before updating your ledger.${brokerSource === 'StashAway' ? ' Non-trade cash movements (deposits, withdrawals, fees) are skipped.' : ''}`}
                   </p>
                 </div>
               </div>
@@ -491,7 +685,7 @@ function IbkrImportContent({
                 type="file"
                 multiple
                 accept=".csv,text/csv"
-                aria-label="Upload Interactive Brokers CSV statement"
+                aria-label={`Upload ${brokerSource} CSV statement`}
                 onChange={(e) => {
                   void handleFileChange(e);
                 }}
@@ -511,6 +705,7 @@ function IbkrImportContent({
               </span>
             </div>
 
+            {brokerSource === 'IBKR' ? (
             <div className="ibkr-guide-card">
               <h3 className="ibkr-guide-title">
                 Which IBKR CSV Should I Upload?
@@ -574,6 +769,7 @@ function IbkrImportContent({
                 </ol>
               </div>
             </div>
+            ) : null}
           </>
         ) : (
           <>
@@ -582,6 +778,9 @@ function IbkrImportContent({
                 <span className={getKindPillClass(parsed.recommendationLevel)}>
                   {formatKindBadge(parsed.statementKind)}
                 </span>
+                {parsed.statementTitle ? (
+                  <span className="pill pill-neutral">{parsed.statementTitle}</span>
+                ) : null}
                 {loadedFiles.length > 1 ? (
                   <span id="ibkr-smart-merge-badge" className="pill pill-pos">
                     Smart Merge ({loadedFiles.length} CSVs)
