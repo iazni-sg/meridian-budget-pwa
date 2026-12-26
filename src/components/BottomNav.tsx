@@ -1,8 +1,8 @@
 import type { ComponentType } from 'react';
 import {
   Home,
-  PieChart,
   Plus,
+  ReceiptText,
   ShieldCheck,
   Target,
   Wallet,
@@ -24,7 +24,7 @@ const NAV_ITEM_BY_TAB: Record<NavTab, NavItemConfig> = {
     id: 'nav-home',
     tab: 'home',
     label: 'Home',
-    ariaLabel: 'Home feed tab',
+    ariaLabel: 'Home dashboard tab',
     Icon: Home,
   },
   accounts: {
@@ -37,9 +37,9 @@ const NAV_ITEM_BY_TAB: Record<NavTab, NavItemConfig> = {
   overview: {
     id: 'nav-overview',
     tab: 'overview',
-    label: 'Overview',
-    ariaLabel: 'Overview analytics tab',
-    Icon: PieChart,
+    label: 'Activity',
+    ariaLabel: 'Activity transactions tab',
+    Icon: ReceiptText,
   },
   budgets: {
     id: 'nav-budgets',

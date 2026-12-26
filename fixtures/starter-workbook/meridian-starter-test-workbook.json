@@ -15180,7 +15180,7 @@
       "density_mode": "standard",
       "budget_mode": "50-30-20",
       "ui_preset": "full",
-      "layout_config": "{\"tabOrder\":[\"home\",\"accounts\",\"overview\",\"budgets\",\"vault\"],\"heroTab\":\"home\",\"cardOrder\":{\"home\":[\"home-hero\",\"home-scheduled\",\"home-feed\"],\"accounts\":[\"accounts-hero\",\"accounts-chart\",\"accounts-drivers\",\"accounts-dividends\",\"accounts-allocation\",\"accounts-wallets\"],\"overview\":[\"overview-summary\",\"overview-allocation\",\"overview-categories\",\"overview-sankey\",\"overview-pace\"],\"budgets\":[\"budgets-allocation\",\"budgets-goals\",\"budgets-recurring\"],\"vault\":[\"vault-google\",\"vault-sheet\",\"vault-drive\",\"vault-doctor\",\"vault-snapshots\",\"vault-security\",\"vault-display\"]},\"hiddenCards\":{\"home\":[],\"accounts\":[],\"overview\":[],\"budgets\":[],\"vault\":[]}}"
+      "layout_config": "{\"tabOrder\":[\"home\",\"accounts\",\"overview\",\"budgets\",\"vault\"],\"heroTab\":\"home\",\"cardOrder\":{\"home\":[\"home-safe-to-spend\",\"home-expenses-cashflow\",\"home-net-worth\",\"home-insights\",\"home-recent-activity\"],\"accounts\":[\"accounts-hero\",\"accounts-chart\",\"accounts-drivers\",\"accounts-dividends\",\"accounts-allocation\",\"accounts-wallets\"],\"overview\":[\"activity-summary\",\"activity-scheduled\",\"activity-feed\"],\"budgets\":[\"budgets-allocation\",\"budgets-goals\",\"budgets-recurring\"],\"vault\":[\"vault-google\",\"vault-sheet\",\"vault-drive\",\"vault-doctor\",\"vault-snapshots\",\"vault-security\",\"vault-display\"]},\"hiddenCards\":{\"home\":[],\"accounts\":[],\"overview\":[],\"budgets\":[],\"vault\":[]}}"
     }
   }
 }

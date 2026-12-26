@@ -843,11 +843,9 @@ describe('layoutConfig & optional Schema v3 Settings tab', () => {
       tabOrder: ['overview', 'overview', 'invalid' as unknown as 'vault'],
       hiddenCards: {
         overview: [
-          'overview-summary',
-          'overview-allocation',
-          'overview-categories',
-          'overview-sankey',
-          'overview-pace',
+          'activity-summary',
+          'activity-scheduled',
+          'activity-feed',
         ],
       },
     });

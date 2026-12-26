@@ -85,16 +85,20 @@ def run_qa():
         page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
-        # Scenario 1: OLED Dark Load + Floating 5-Tab Pill Dock + FAB Clearance
+        # Scenario 1: OLED Dark Load (Home Dashboard) + Floating 5-Tab Pill Dock + FAB Clearance
         page.goto(BASE_URL, wait_until="networkidle")
         page.locator("#nav-home").wait_for(state="visible", timeout=15000)
+        page.locator("#overview-safe-to-spend").wait_for(state="visible", timeout=10000)
+        page.locator("#ov-card-expenses").wait_for(state="visible", timeout=10000)
+        page.locator("#ov-card-cashflow").wait_for(state="visible", timeout=10000)
+        page.locator("#home-card-recent").wait_for(state="visible", timeout=10000)
         assert_no_horizontal_overflow(page, "Home 390x844")
         dock_res = assert_dock_and_fab_clear(page, "Home 390x844")
         assert dock_res["bg"] == "rgb(0, 0, 0)", f"Expected OLED black #000000, got {dock_res['bg']}"
         page.wait_for_timeout(300)
         hide_toasts(page)
-        page.screenshot(path=str(SCREENSHOT_DIR / "3-activity.png"), full_page=False)
-        mark("Scenario 1: OLED #000000 Home load, 5-tab floating pill & FAB clearance (390x844)")
+        page.screenshot(path=str(SCREENSHOT_DIR / "2-overview.png"), full_page=False)
+        mark("Scenario 1: OLED #000000 5-card Home load, 5-tab floating pill & FAB clearance (390x844)")
 
         # Scenario 2: Stealth Mode Toggle
         page.locator("#btn-stealth-toggle").click()
@@ -103,7 +107,7 @@ def run_qa():
         assert page.locator(".app-shell.stealth-active").count() == 0
         mark("Scenario 2: Stealth mode privacy blur toggle")
 
-        # Scenario 3: Spendee Quick-Add with Calculator Expression (12+8=20)
+        # Scenario 3: Spendee Quick-Add with Calculator Expression (12+8=20) -> Home Recent & Activity
         page.locator("#fab-quick-add").click()
         page.locator("#quickadd-amount").wait_for(state="visible")
         page.locator("#quickadd-amount").fill("12+8")
@@ -120,10 +124,22 @@ def run_qa():
             if cleanup_dialog.is_visible():
                 cleanup_dialog.get_by_role("button", name=re.compile(r"Keep|Close|Later|Cancel", re.I)).first.click()
                 page.wait_for_timeout(200)
+        assert page.locator("#home-card-recent").get_by_text("QA Kopitiam Lunch").first.is_visible()
+        page.locator("#btn-home-see-all-activity").click()
+        page.locator("#activity-month-strip").wait_for(state="visible", timeout=5000)
         assert page.get_by_text("QA Kopitiam Lunch").first.is_visible()
-        mark("Scenario 3: Quick-Add calculator (12+8 -> 20) & grouped Home feed entry")
+        mark("Scenario 3: Quick-Add calculator (12+8 -> 20), Home Recent & See-all Activity feed")
 
-        # Scenario 4: Bank Import Modal Compact Rows & Non-Overflowing Sticky Footer
+        # Scenario 4: Activity Slim Strip, Collapsible Scheduled Bills & Bank Import Modal
+        assert page.locator(".spendee-bars-wrap").count() == 0, "Activity must not show bulky 6-month bars hero"
+        scheduled_card = page.locator("#activity-scheduled-card")
+        if scheduled_card.is_visible():
+            assert scheduled_card.locator(".scheduled-strip-chips").count() == 0, "Scheduled bills must start collapsed"
+            page.locator("#btn-toggle-activity-scheduled").click()
+            scheduled_card.locator(".scheduled-strip-chips").wait_for(state="visible", timeout=5000)
+            page.locator("#btn-toggle-activity-scheduled").click()
+            page.wait_for_timeout(150)
+        page.screenshot(path=str(SCREENSHOT_DIR / "3-activity.png"), full_page=False)
         csv_path = SCRATCH_DIR / "qa_bank_sample.csv"
         csv_path.write_text(
             "Transaction Date,Transaction Description,Transaction Amount,Local Currency\n"
@@ -155,16 +171,17 @@ def run_qa():
         page.screenshot(path=str(SCRATCH_DIR / "u1-bank-import-dark.png"), full_page=False)
         page.keyboard.press("Escape")
         page.wait_for_timeout(200)
-        mark("Scenario 4: Bank Import compact tap-to-expand rows & non-overflowing sticky footer")
+        mark("Scenario 4: Activity slim strip, collapsible scheduled bills & Bank Import footer")
 
-        # Scenario 5: Overview Compact Tap-to-Open > Cards & Detail Sheets (Sankey + Pace)
-        page.locator("#nav-overview").click()
+        # Scenario 5: Home Compact Tap-to-Open > Cards & Detail Sheets (Sankey + Income Trend + Pace)
+        page.locator("#nav-home").click()
         page.locator("#ov-card-expenses").wait_for(state="visible")
-        assert_no_horizontal_overflow(page, "Overview 390x844")
+        assert_no_horizontal_overflow(page, "Home Dashboard 390x844")
         page.wait_for_timeout(250)
-        page.screenshot(path=str(SCREENSHOT_DIR / "2-overview.png"), full_page=False)
         page.locator("#ov-card-cashflow").click()
         page.locator(".detail-sheet-panel").wait_for(state="visible")
+        sheet_text = page.locator(".detail-sheet-panel").inner_text()
+        assert "Income Trend" in sheet_text, "Cash Flow sheet must include 6-month Income Trend"
         sankey_ok = page.evaluate(
             """() => {
                 const svgs = Array.from(document.querySelectorAll('.detail-sheet-panel svg'));
@@ -176,7 +193,7 @@ def run_qa():
         page.locator("#overview-safe-to-spend").click()
         page.locator(".detail-sheet-panel").wait_for(state="visible")
         page.keyboard.press("Escape")
-        mark("Scenario 5: Overview tap-to-open > Detail Sheets (Cashflow Sankey & Safe-to-Spend Pace)")
+        mark("Scenario 5: Home tap-to-open > Detail Sheets (Sankey + Income Trend & Safe-to-Spend Pace)")
 
         # Scenario 6: Accounts & Invest (Yahoo Finance Portfolio + Accounts & CPF + Trades)
         page.locator("#nav-accounts").click()
@@ -275,7 +292,7 @@ def run_qa():
 
         # Scenario 11: F5 Smart Insights, AI Snapshot Export & ?quickAdd=1 URL Prefill
         page.set_viewport_size({"width": 390, "height": 844})
-        page.locator("#nav-overview").click()
+        page.locator("#nav-home").click()
         page.locator("#ov-card-insights").wait_for(state="visible", timeout=5000)
         page.locator("#ov-card-insights").click()
         page.locator(".detail-sheet-panel").wait_for(state="visible", timeout=5000)

@@ -7,8 +7,8 @@ import {
   sanitizeLayoutConfig,
 } from '../layoutConfig';
 
-describe('layoutConfig — Track U1 5-tab navigation & legacy migration', () => {
-  it('uses the Spendee + Yahoo Finance 5-tab order by default', () => {
+describe('layoutConfig — Track U2 Home/Activity 5-tab navigation & legacy migration', () => {
+  it('keeps internal NavTab keys stable while labelling Tab 3 as Activity', () => {
     expect(DEFAULT_TAB_ORDER).toEqual([
       'home',
       'accounts',
@@ -18,20 +18,22 @@ describe('layoutConfig — Track U1 5-tab navigation & legacy migration', () => 
     ]);
     expect(TAB_DISPLAY_LABELS.home).toBe('Home');
     expect(TAB_DISPLAY_LABELS.accounts).toBe('Accounts');
-    expect(TAB_DISPLAY_LABELS.overview).toBe('Overview');
+    expect(TAB_DISPLAY_LABELS.overview).toBe('Activity');
     expect(TAB_DISPLAY_LABELS.budgets).toBe('Budgets');
     expect(TAB_DISPLAY_LABELS.vault).toBe('Vault');
   });
 
-  it('migrates legacy v1/v2 saved tab IDs transparently without losing order', () => {
+  it('migrates legacy v1/v2 saved tab IDs transparently and preserves valid Track U2 card ordering', () => {
     const migrated = sanitizeLayoutConfig({
       tabOrder: ['activity', 'investments', 'overview', 'recurring', 'sheets'],
       heroTab: 'activity',
       cardOrder: {
-        overview: ['overview-sankey', 'overview-summary'],
+        home: ['home-recent-activity', 'home-net-worth'],
+        overview: ['activity-feed', 'activity-summary'],
       },
       hiddenCards: {
-        overview: ['overview-pace'],
+        home: ['home-insights'],
+        overview: ['activity-scheduled'],
       },
     });
 
@@ -43,8 +45,16 @@ describe('layoutConfig — Track U1 5-tab navigation & legacy migration', () => 
       'vault',
     ]);
     expect(migrated.heroTab).toBe('home');
-    expect(migrated.cardOrder.overview[0]).toBe('overview-sankey');
-    expect(migrated.hiddenCards.overview).toEqual(['overview-pace']);
+    expect(migrated.cardOrder.home.slice(0, 2)).toEqual([
+      'home-recent-activity',
+      'home-net-worth',
+    ]);
+    expect(migrated.hiddenCards.home).toEqual(['home-insights']);
+    expect(migrated.cardOrder.overview.slice(0, 2)).toEqual([
+      'activity-feed',
+      'activity-summary',
+    ]);
+    expect(migrated.hiddenCards.overview).toEqual(['activity-scheduled']);
   });
 
   it('deduplicates and fills missing tabs safely on invalid config', () => {
@@ -64,60 +74,80 @@ describe('layoutConfig — Track U1 5-tab navigation & legacy migration', () => 
   });
 });
 
-describe('layoutConfig card registration invariants', () => {
-  it('includes overview-sankey, overview-pace, and budgets-recurring in defaults', () => {
+describe('layoutConfig Track U2 card registration invariants', () => {
+  it('registers the 5 Home dashboard cards and 3 Activity cards in locked default order', () => {
     const cfg = createDefaultLayoutConfig();
 
-    expect(cfg.cardOrder.overview).toContain('overview-sankey');
-    expect(cfg.cardOrder.overview).toContain('overview-pace');
+    expect(cfg.cardOrder.home).toEqual([
+      'home-safe-to-spend',
+      'home-expenses-cashflow',
+      'home-net-worth',
+      'home-insights',
+      'home-recent-activity',
+    ]);
+    expect(cfg.cardOrder.overview).toEqual([
+      'activity-summary',
+      'activity-scheduled',
+      'activity-feed',
+    ]);
     expect(cfg.cardOrder.budgets).toContain('budgets-recurring');
-    expect(cfg.hiddenCards.overview).not.toContain('overview-sankey');
-    expect(cfg.hiddenCards.budgets).not.toContain('budgets-recurring');
+    expect(cfg.hiddenCards.home).toEqual([]);
+    expect(cfg.hiddenCards.overview).toEqual([]);
   });
 
-  it('appends new cards to a persisted pre-existing layout without dropping order', () => {
+  it('safely upgrades legacy pre-U2 card IDs to the new defaults without crashing', () => {
     const base = createDefaultLayoutConfig();
     const legacy = {
       ...base,
       cardOrder: {
         ...base.cardOrder,
-        overview: ['overview-summary', 'overview-allocation', 'overview-categories'],
+        home: ['home-hero', 'home-scheduled', 'home-feed'],
+        overview: [
+          'overview-summary',
+          'overview-allocation',
+          'overview-categories',
+          'overview-sankey',
+          'overview-pace',
+        ],
+      },
+      hiddenCards: {
+        ...base.hiddenCards,
+        overview: ['overview-pace'],
       },
     };
 
     const out = sanitizeLayoutConfig(JSON.parse(JSON.stringify(legacy)));
 
-    expect(out.cardOrder.overview).toContain('overview-sankey');
-    expect(out.cardOrder.overview.slice(0, 3)).toEqual([
-      'overview-summary',
-      'overview-allocation',
-      'overview-categories',
+    expect(out.cardOrder.home).toEqual([
+      'home-safe-to-spend',
+      'home-expenses-cashflow',
+      'home-net-worth',
+      'home-insights',
+      'home-recent-activity',
     ]);
-  });
-
-  it('keeps overview-sankey and overview-pace after overview-categories', () => {
-    const cfg = createDefaultLayoutConfig();
-
-    expect(cfg.cardOrder.overview.slice(0, 3)).toEqual([
-      'overview-summary',
-      'overview-allocation',
-      'overview-categories',
+    expect(out.cardOrder.overview).toEqual([
+      'activity-summary',
+      'activity-scheduled',
+      'activity-feed',
     ]);
-    expect(cfg.cardOrder.overview.slice(3)).toEqual([
-      'overview-sankey',
-      'overview-pace',
-    ]);
+    expect(out.hiddenCards.overview).toEqual([]);
   });
 
   it('never allows hiding every card on a tab', () => {
     const cfg = createDefaultLayoutConfig();
-    const allIds = TAB_CARD_DEFINITIONS.overview.map((c) => c.id);
+    const allHomeIds = TAB_CARD_DEFINITIONS.home.map((c) => c.id);
+    const allActivityIds = TAB_CARD_DEFINITIONS.overview.map((c) => c.id);
 
     const out = sanitizeLayoutConfig({
       ...cfg,
-      hiddenCards: { ...cfg.hiddenCards, overview: allIds },
+      hiddenCards: {
+        ...cfg.hiddenCards,
+        home: allHomeIds,
+        overview: allActivityIds,
+      },
     });
 
-    expect(out.hiddenCards.overview.length).toBeLessThan(allIds.length);
+    expect(out.hiddenCards.home.length).toBeLessThan(allHomeIds.length);
+    expect(out.hiddenCards.overview.length).toBeLessThan(allActivityIds.length);
   });
 });

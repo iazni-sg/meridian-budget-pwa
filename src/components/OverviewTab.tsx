@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { unsanitizeDisplay } from '../security/sanitize';
 import { detectAnomalies } from '../services/anomalyDetector';
 import { computeSafeToSpend } from '../services/cashflowInsights';
+import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { linkRefunds } from '../services/refundLinker';
 import { getCategoryStyle } from '../services/visualRegistry';
 import { useFinance } from '../store/financeStore';
@@ -18,7 +20,7 @@ export interface OverviewTabProps {
   onOpenQuickAdd: () => void;
 }
 
-type OverviewSheet = 'expenses' | 'cashflow' | 'safe' | 'income' | 'insights' | null;
+type OverviewSheet = 'expenses' | 'cashflow' | 'safe' | 'insights' | null;
 
 function shortMonth(ym: string): string {
   const [y, m] = ym.split('-').map(Number);
@@ -40,9 +42,15 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
     categoryStyles,
     monthlySummary,
     netWorth,
+    userLayoutConfig,
   } = useFinance();
 
   const [openSheet, setOpenSheet] = useState<OverviewSheet>(null);
+
+  const visibleHomeCards = useMemo(
+    () => getOrderedVisibleCards(userLayoutConfig, 'home'),
+    [userLayoutConfig],
+  );
 
   const monthPills = useMemo(
     () => [
@@ -60,6 +68,15 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
       (t) => (t.owner ?? '').trim().toLowerCase() === ownerFilter.trim().toLowerCase(),
     );
   }, [data.transactions, ownerFilter]);
+
+  const recentTxns = useMemo(
+    () =>
+      ownerTxns
+        .filter((t) => t.date.startsWith(activeMonth))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+        .slice(0, 3),
+    [ownerTxns, activeMonth],
+  );
 
   const safeToSpend = useMemo(
     () =>
@@ -93,6 +110,7 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
 
   const alertCount = anomalyReport.priceHikes.length + anomalyReport.anomalies.length;
   const refundCount = refundReport.matches.length;
+  const insightsCompact = alertCount === 0 && refundCount === 0;
 
   const expenseCategories = useMemo(
     () =>
@@ -137,7 +155,7 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
   );
 
   const donutSegments = useMemo(() => {
-    const r = 34;
+    const r = 30;
     const circ = 2 * Math.PI * r;
     const segments = expenseCategories.slice(0, 4).map((cat) => ({
       cat: cat.category,
@@ -158,18 +176,261 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
     monthlySummary.totalIncomeSgd -
     monthlySummary.totalExpensesSgd -
     monthlySummary.totalSavingsSgd;
-  const maxFlow = Math.max(
-    1,
-    monthlySummary.totalIncomeSgd,
-    monthlySummary.totalExpensesSgd,
-  );
+
+  const cardById: Record<string, ReactNode> = {
+    'home-safe-to-spend': (
+      <button
+        key="home-safe-to-spend"
+        id="overview-safe-to-spend"
+        data-home-card-id="home-safe-to-spend"
+        type="button"
+        className="ov-summary-card home-safe-card"
+        onClick={() => setOpenSheet('safe')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Safe-to-Spend &amp; Pace</div>
+            <div className="ov-card-sub">
+              {safeToSpend.dailyAllowanceSgd !== null
+                ? `${formatCurrency(safeToSpend.dailyAllowanceSgd, 'SGD')}/day · ${safeToSpend.daysRemaining} days left`
+                : 'After upcoming unpaid bills'}
+              {safeToSpend.unpaidBills.length > 0
+                ? ` · ${safeToSpend.unpaidBills.length} unpaid bill${safeToSpend.unpaidBills.length === 1 ? '' : 's'}`
+                : ' · bills clear'}
+            </div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className={`tabular-num stealth-value home-safe-amt ${safeToSpend.safeToSpendSgd >= 0 ? 'text-pos' : 'text-neg'}`}>
+              {formatCurrency(safeToSpend.safeToSpendSgd, 'SGD')}
+            </strong>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
+      </button>
+    ),
+
+    'home-expenses-cashflow': (
+      <div
+        key="home-expenses-cashflow"
+        data-home-card-id="home-expenses-cashflow"
+        className="home-paired-card"
+      >
+        <button
+          id="ov-card-expenses"
+          type="button"
+          className="home-paired-top"
+          onClick={() => setOpenSheet('expenses')}
+        >
+          <div className="ov-card-head">
+            <div>
+              <div className="ov-card-title">Expenses</div>
+              <div className="ov-card-sub">{formatMonthLabel(activeMonth)}</div>
+            </div>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <strong className="tabular-num stealth-value text-neg">
+                {formatCurrency(totalExpense, 'SGD')}
+              </strong>
+              <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+            </span>
+          </div>
+
+          <div className="ov-donut-layout">
+            <svg width="78" height="78" viewBox="0 0 78 78" aria-hidden="true">
+              <circle cx="39" cy="39" r="30" fill="none" stroke="var(--bg-elevated)" strokeWidth="9" />
+              {donutSegments.map((seg) => (
+                <circle
+                  key={seg.cat}
+                  cx="39"
+                  cy="39"
+                  r="30"
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth="9"
+                  strokeDasharray={`${seg.dash} ${seg.gap}`}
+                  strokeDashoffset={seg.offset}
+                  transform="rotate(-90 39 39)"
+                />
+              ))}
+            </svg>
+            <div className="ov-donut-legend">
+              {expenseCategories.slice(0, 3).map((cat) => (
+                <div key={cat.category} className="ov-donut-row">
+                  <CategoryIconBadge category={cat.category} customStyles={categoryStyles} size={22} />
+                  <span className="ov-donut-name">{cat.category}</span>
+                  <span className="tabular-num stealth-value text-muted">
+                    {formatCurrency(cat.spentSgd, 'SGD')}
+                  </span>
+                </div>
+              ))}
+              {expenseCategories.length === 0 ? (
+                <span className="ov-card-sub">No expenses logged yet</span>
+              ) : null}
+            </div>
+          </div>
+        </button>
+
+        <button
+          id="ov-card-cashflow"
+          type="button"
+          className="home-paired-bottom"
+          onClick={() => setOpenSheet('cashflow')}
+          aria-label="Open Cash Flow Sankey and 6-month Income Trend"
+        >
+          <span className="home-cf-inline">
+            <span className="home-cf-label">Cash Flow</span>
+            <span className="tabular-num stealth-value text-pos">
+              In +{formatCurrency(monthlySummary.totalIncomeSgd, 'SGD')}
+            </span>
+            <span className="tabular-num stealth-value text-neg">
+              Out -{formatCurrency(monthlySummary.totalExpensesSgd, 'SGD')}
+            </span>
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className={`tabular-num stealth-value ${netCashflow >= 0 ? 'text-pos' : 'text-neg'}`}>
+              {netCashflow >= 0 ? '+' : ''}
+              {formatCurrency(netCashflow, 'SGD')}
+            </strong>
+            <ChevronRight size={16} className="text-muted" aria-hidden="true" />
+          </span>
+        </button>
+      </div>
+    ),
+
+    'home-net-worth': (
+      <button
+        key="home-net-worth"
+        id="ov-card-networth"
+        data-home-card-id="home-net-worth"
+        type="button"
+        className="ov-summary-card"
+        onClick={() => setActiveTab('accounts')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Net Worth Split</div>
+            <div className="ov-card-sub">Cash · Investments · CPF/SRS · Debt</div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <strong className="tabular-num stealth-value">
+              {formatCurrency(netWorth.netWorthSgd, 'SGD')}
+            </strong>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
+        <div className="yf-legend-row home-nw-row">
+          <span className="text-pos tabular-num stealth-value">Cash {formatCurrency(netWorth.cashAndSavingsSgd, 'SGD')}</span>
+          <span className="text-sky tabular-num stealth-value">Invest {formatCurrency(netWorth.investmentsSgd, 'SGD')}</span>
+          <span className="tabular-num stealth-value" style={{ color: 'var(--accent-violet)' }}>
+            CPF/SRS {formatCurrency(netWorth.retirementSgd ?? 0, 'SGD')}
+          </span>
+          <span className="text-neg tabular-num stealth-value">
+            Debt {formatCurrency(netWorth.liabilitiesSgd ?? 0, 'SGD')}
+          </span>
+        </div>
+      </button>
+    ),
+
+    'home-insights': (
+      <button
+        key="home-insights"
+        id="ov-card-insights"
+        data-home-card-id="home-insights"
+        type="button"
+        className={`ov-summary-card${insightsCompact ? ' home-insights-compact' : ''}`}
+        onClick={() => setOpenSheet('insights')}
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Smart Insights</div>
+            <div className="ov-card-sub">
+              {insightsCompact
+                ? 'All clear · No spikes or refunds'
+                : `${alertCount} alert${alertCount === 1 ? '' : 's'} · ${refundCount} refund match${refundCount === 1 ? '' : 'es'}`}
+            </div>
+          </div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span className={`pill ${alertCount > 0 ? 'pill-warn' : 'pill-pos'}`}>
+              {alertCount > 0 ? `${alertCount} flagged` : 'Clean'}
+            </span>
+            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
+          </span>
+        </div>
+      </button>
+    ),
+
+    'home-recent-activity': (
+      <section
+        key="home-recent-activity"
+        id="home-card-recent"
+        data-home-card-id="home-recent-activity"
+        className="card home-recent-card"
+        aria-label="Recent activity"
+      >
+        <div className="ov-card-head">
+          <div>
+            <div className="ov-card-title">Recent Activity</div>
+            <div className="ov-card-sub">{formatMonthLabel(activeMonth)}</div>
+          </div>
+          <button
+            id="btn-home-see-all-activity"
+            type="button"
+            className="scheduled-strip-link"
+            onClick={() => setActiveTab('overview')}
+          >
+            See all <ChevronRight size={15} aria-hidden="true" />
+          </button>
+        </div>
+
+        {recentTxns.length === 0 ? (
+          <p className="ov-card-sub" style={{ margin: 0 }}>
+            No transactions logged for {formatMonthLabel(activeMonth)} yet.
+          </p>
+        ) : (
+          <div className="home-recent-rows">
+            {recentTxns.map((txn) => {
+              const isTransfer = txn.entryStatus === 'Transfer';
+              const title = unsanitizeDisplay(txn.note || txn.category);
+              const subParts = [unsanitizeDisplay(txn.category)];
+              if (txn.account) subParts.push(unsanitizeDisplay(txn.account));
+              return (
+                <button
+                  key={txn.id}
+                  type="button"
+                  className="feed-txn-row home-recent-row"
+                  onClick={() => setActiveTab('overview')}
+                >
+                  <CategoryIconBadge
+                    category={txn.category}
+                    customStyles={categoryStyles}
+                    size={34}
+                  />
+                  <div className="feed-txn-main">
+                    <div className="feed-txn-title">{title}</div>
+                    <div className="feed-txn-sub">{subParts.join(' · ')}</div>
+                  </div>
+                  <span
+                    className={`feed-txn-amt tabular-num stealth-value ${
+                      isTransfer ? 'text-sky' : txn.type === 'Income' ? 'text-pos' : ''
+                    }`}
+                  >
+                    {isTransfer ? '' : txn.type === 'Income' ? '+' : '-'}
+                    {formatCurrency(txn.amountSgd, 'SGD')}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    ),
+  };
 
   return (
     <div className="tab-stack">
       <SyncConflictBanner />
 
       <div className="home-top-strip">
-        <div className="month-pill-row" role="tablist" aria-label="Overview month">
+        <div className="month-pill-row" role="tablist" aria-label="Home month">
           {monthPills.map((ym) => (
             <button
               key={ym}
@@ -198,211 +459,7 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
         ) : null}
       </div>
 
-      {/* 1. Expenses Donut Card */}
-      <button
-        id="ov-card-expenses"
-        type="button"
-        className="ov-summary-card"
-        onClick={() => setOpenSheet('expenses')}
-      >
-        <div className="ov-card-head">
-          <div>
-            <div className="ov-card-title">Expenses</div>
-            <div className="ov-card-sub">{formatMonthLabel(activeMonth)}</div>
-          </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <strong className="tabular-num stealth-value text-neg">
-              {formatCurrency(totalExpense, 'SGD')}
-            </strong>
-            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
-          </span>
-        </div>
-
-        <div className="ov-donut-layout">
-          <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
-            <circle cx="44" cy="44" r="34" fill="none" stroke="var(--bg-elevated)" strokeWidth="10" />
-            {donutSegments.map((seg) => (
-              <circle
-                key={seg.cat}
-                cx="44"
-                cy="44"
-                r="34"
-                fill="none"
-                stroke={seg.color}
-                strokeWidth="10"
-                strokeDasharray={`${seg.dash} ${seg.gap}`}
-                strokeDashoffset={seg.offset}
-                transform="rotate(-90 44 44)"
-              />
-            ))}
-          </svg>
-          <div className="ov-donut-legend">
-            {expenseCategories.slice(0, 3).map((cat) => (
-              <div key={cat.category} className="ov-donut-row">
-                <CategoryIconBadge category={cat.category} customStyles={categoryStyles} size={24} />
-                <span className="ov-donut-name">{cat.category}</span>
-                <span className="tabular-num stealth-value text-muted">
-                  {formatCurrency(cat.spentSgd, 'SGD')}
-                </span>
-              </div>
-            ))}
-            {expenseCategories.length === 0 ? (
-              <span className="ov-card-sub">No expenses logged yet</span>
-            ) : null}
-          </div>
-        </div>
-      </button>
-
-      {/* 2. Cash Flow Summary Card (opens Sankey sheet) */}
-      <button
-        id="ov-card-cashflow"
-        type="button"
-        className="ov-summary-card"
-        onClick={() => setOpenSheet('cashflow')}
-      >
-        <div className="ov-card-head">
-          <div>
-            <div className="ov-card-title">Cash Flow</div>
-            <div className="ov-card-sub">Tap for interactive Sankey flow</div>
-          </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <strong className={`tabular-num stealth-value ${netCashflow >= 0 ? 'text-pos' : 'text-neg'}`}>
-              {netCashflow >= 0 ? '+' : ''}
-              {formatCurrency(netCashflow, 'SGD')}
-            </strong>
-            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <div className="budget-cat-top">
-            <span className="text-muted">Income</span>
-            <span className="tabular-num stealth-value text-pos">{formatCurrency(monthlySummary.totalIncomeSgd, 'SGD')}</span>
-          </div>
-          <div className="budget-cat-track">
-            <div className="budget-cat-fill" style={{ width: `${(monthlySummary.totalIncomeSgd / maxFlow) * 100}%`, backgroundColor: 'var(--accent-emerald)' }} />
-          </div>
-          <div className="budget-cat-top">
-            <span className="text-muted">Expense</span>
-            <span className="tabular-num stealth-value text-neg">{formatCurrency(monthlySummary.totalExpensesSgd, 'SGD')}</span>
-          </div>
-          <div className="budget-cat-track">
-            <div className="budget-cat-fill" style={{ width: `${(monthlySummary.totalExpensesSgd / maxFlow) * 100}%`, backgroundColor: 'var(--accent-coral)' }} />
-          </div>
-        </div>
-      </button>
-
-      {/* 3. Safe-to-Spend & Pace Card */}
-      <button
-        id="overview-safe-to-spend"
-        type="button"
-        className="ov-summary-card"
-        onClick={() => setOpenSheet('safe')}
-      >
-        <div className="ov-card-head">
-          <div>
-            <div className="ov-card-title">Safe-to-Spend &amp; Pace</div>
-            <div className="ov-card-sub">
-              {safeToSpend.dailyAllowanceSgd !== null
-                ? `${formatCurrency(safeToSpend.dailyAllowanceSgd, 'SGD')}/day · ${safeToSpend.daysRemaining} days left`
-                : 'After upcoming unpaid bills'}
-            </div>
-          </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <strong className={`tabular-num stealth-value ${safeToSpend.safeToSpendSgd >= 0 ? 'text-pos' : 'text-neg'}`}>
-              {formatCurrency(safeToSpend.safeToSpendSgd, 'SGD')}
-            </strong>
-            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
-          </span>
-        </div>
-      </button>
-
-      {/* 4. Income Trend Card */}
-      <button
-        id="ov-card-income"
-        type="button"
-        className="ov-summary-card"
-        onClick={() => setOpenSheet('income')}
-      >
-        <div className="ov-card-head">
-          <div>
-            <div className="ov-card-title">Income Trend</div>
-            <div className="ov-card-sub">6-month trajectory</div>
-          </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <strong className="tabular-num stealth-value text-pos">
-              {formatCurrency(monthlySummary.totalIncomeSgd, 'SGD')}
-            </strong>
-            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
-          </span>
-        </div>
-        <div className="spendee-bars-wrap">
-          {sixMonthIncome.map((m) => (
-            <div key={m.ym} className="spendee-bar-col">
-              <span className="spendee-bar-pair" style={{ height: 42 }}>
-                <span
-                  className="spendee-bar is-inc"
-                  style={{ height: Math.max(m.total > 0 ? 5 : 2, Math.round((m.total / incomeMax) * 40)), width: 14 }}
-                />
-              </span>
-              <span className="spendee-bar-label">{m.label}</span>
-            </div>
-          ))}
-        </div>
-      </button>
-
-      {/* 5. Net Worth Split Card */}
-      <button
-        id="ov-card-networth"
-        type="button"
-        className="ov-summary-card"
-        onClick={() => setActiveTab('accounts')}
-      >
-        <div className="ov-card-head">
-          <div>
-            <div className="ov-card-title">Net Worth Split</div>
-            <div className="ov-card-sub">Cash · Investments · CPF &amp; SRS · Debt</div>
-          </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <strong className="tabular-num stealth-value">
-              {formatCurrency(netWorth.netWorthSgd, 'SGD')}
-            </strong>
-            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
-          </span>
-        </div>
-        <div className="yf-legend-row">
-          <span className="text-pos tabular-num stealth-value">Cash {formatCurrency(netWorth.cashAndSavingsSgd, 'SGD')}</span>
-          <span className="text-sky tabular-num stealth-value">Invest {formatCurrency(netWorth.investmentsSgd, 'SGD')}</span>
-          <span className="tabular-num stealth-value" style={{ color: 'var(--accent-violet)' }}>
-            CPF/SRS {formatCurrency(netWorth.retirementSgd ?? 0, 'SGD')}
-          </span>
-        </div>
-      </button>
-
-      {/* 6. Smart Insights Card (Anomalies, Price Hikes & Linked Refunds) */}
-      <button
-        id="ov-card-insights"
-        type="button"
-        className="ov-summary-card"
-        onClick={() => setOpenSheet('insights')}
-      >
-        <div className="ov-card-head">
-          <div>
-            <div className="ov-card-title">Smart Insights</div>
-            <div className="ov-card-sub">
-              {alertCount > 0 || refundCount > 0
-                ? `${alertCount} alert${alertCount === 1 ? '' : 's'} · ${refundCount} refund match${refundCount === 1 ? '' : 'es'}`
-                : 'All clear · No price hikes or spikes'}
-            </div>
-          </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <span className={`pill ${alertCount > 0 ? 'pill-warn' : 'pill-pos'}`}>
-              {alertCount > 0 ? `${alertCount} flagged` : 'Clean'}
-            </span>
-            <ChevronRight size={17} className="text-muted" aria-hidden="true" />
-          </span>
-        </div>
-      </button>
+      {visibleHomeCards.map((id) => cardById[id] ?? null)}
 
       {/* Slide-Over Detail Sheets */}
       <DetailSheetModal
@@ -430,10 +487,50 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
 
       <DetailSheetModal
         isOpen={openSheet === 'cashflow'}
-        title={`Cashflow Sankey · ${formatMonthLabel(activeMonth)}`}
+        title={`Cash Flow · ${formatMonthLabel(activeMonth)}`}
         onClose={() => setOpenSheet(null)}
       >
         <CashflowSankeyCard monthlySummary={monthlySummary} />
+
+        <section className="card wallet-group-card" aria-label="6-month income trend">
+          <div className="ov-card-head">
+            <div>
+              <div className="ov-card-title">Income Trend</div>
+              <div className="ov-card-sub">6-month trajectory</div>
+            </div>
+            <strong className="tabular-num stealth-value text-pos">
+              {formatCurrency(monthlySummary.totalIncomeSgd, 'SGD')}
+            </strong>
+          </div>
+          <div className="spendee-bars-wrap">
+            {sixMonthIncome.map((m) => (
+              <div key={m.ym} className="spendee-bar-col">
+                <span className="spendee-bar-pair" style={{ height: 48 }}>
+                  <span
+                    className="spendee-bar is-inc"
+                    style={{ height: Math.max(m.total > 0 ? 5 : 2, Math.round((m.total / incomeMax) * 44)), width: 14 }}
+                  />
+                </span>
+                <span className="spendee-bar-label">{m.label}</span>
+              </div>
+            ))}
+          </div>
+          {incomeRows.length > 0 ? (
+            <div style={{ marginTop: 6 }}>
+              {incomeRows.map((row) => (
+                <div key={row.category} className="wallet-row">
+                  <CategoryIconBadge category={row.category} customStyles={categoryStyles} size={30} />
+                  <div className="wallet-row-main">
+                    <div className="wallet-row-name">{row.category}</div>
+                  </div>
+                  <span className="wallet-row-amt text-pos tabular-num stealth-value">
+                    +{formatCurrency(row.amountSgd, 'SGD')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </section>
       </DetailSheetModal>
 
       <DetailSheetModal
@@ -460,30 +557,6 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
                 </div>
                 <span className="wallet-row-amt tabular-num stealth-value text-neg">
                   {formatCurrency(bill.amountSgd, 'SGD')}
-                </span>
-              </div>
-            ))
-          )}
-        </section>
-      </DetailSheetModal>
-
-      <DetailSheetModal
-        isOpen={openSheet === 'income'}
-        title={`Income · ${formatMonthLabel(activeMonth)}`}
-        onClose={() => setOpenSheet(null)}
-      >
-        <section className="card wallet-group-card">
-          {incomeRows.length === 0 ? (
-            <p className="ov-card-sub" style={{ margin: 0 }}>No income recorded this month.</p>
-          ) : (
-            incomeRows.map((row) => (
-              <div key={row.category} className="wallet-row">
-                <CategoryIconBadge category={row.category} customStyles={categoryStyles} size={34} />
-                <div className="wallet-row-main">
-                  <div className="wallet-row-name">{row.category}</div>
-                </div>
-                <span className="wallet-row-amt text-pos tabular-num stealth-value">
-                  +{formatCurrency(row.amountSgd, 'SGD')}
                 </span>
               </div>
             ))
