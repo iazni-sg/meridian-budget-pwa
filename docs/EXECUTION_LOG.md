@@ -735,3 +735,41 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - Playwright E2E (per UI PRs `#23` & `#24`): `12/12` scenarios passed (`0` console/page errors); `390×844` Dark/Light visual audit passed (caught & fixed `.revamp-subtabs` truncation on `#broker-source-selector` in `#23`; pre-existing narrow-width clipping on `#btn-toggle-bank-guide` logged under Track F9).
   - Remote GitHub Actions (`8e31137`): CI `51955605422` (`success`), Security Sentinel `51955605415` (`success`), Deploy PWA to GitHub Pages `51955605423` (`success`).
 - **Next Action:** Track F9 polish/decumulation items (after primary-source CPF/IRAS verification pass) or optional compact UI cards wiring F8b/F8c/F8d calculators.
+
+---
+
+## Fix A — Single Passkey Auto-Prompt per Lock Episode (`2026-12-26`)
+- **Timestamp:** 2026-12-26T14:22:00Z
+- **Status:** IN PROGRESS (feature branch `fix/passkey-single-autoprompt`, PR pending against `main`; not merged)
+- **Base:** `origin/main` `8dfa1f6`
+- **Root cause (proven):** `src/components/PinLockScreen.tsx` has one `#btn-unlock-passkey` render site (DOM check = 1 button), and `passkey.ts` calls `navigator.credentials.get()` once per `unlockWithPasskeyConfig`. The duplicate prompt came from the `visibilitychange` hidden handler resetting `autoAttemptedRef.current = false` after the auto-attempt had already consumed this lock episode. Returning to `visible` therefore re-armed `triggerAutoPasskey` and fired a second `credentials.get()`.
+- **Failing-first regression test:** `src/components/__tests__/PinLockScreen.test.tsx` — `renders one passkey button and auto-prompts only once per lock episode across visibility changes` failed before the fix with `expected "vi.fn()" to be called 1 times, but got 2 times` (pre-fix counts: DOM buttons `1`, `credentials.get` calls `1` on mount → `2` after hidden→visible).
+- **Fix (one focused change):** removed the hidden-handler reset of `autoAttemptedRef`, added an in-flight guard in `triggerAutoPasskey`, and consumed the episode on deliberate manual passkey taps so visibility changes cannot auto-prompt again while a manual tap still works. Preserved cooldown checks, silent-dismiss hint, and abort on PIN input/unmount.
+- **Post-fix evidence:**
+  - Unit/component: `PinLockScreen.test.tsx` `4/4` passed (visibility cycle stays at 1 call; manual tap after dismissal reaches 2 calls; typing PIN aborts pending prompt; StrictMode double-mount still 1 call/1 button).
+  - Built-preview browser instrumentation (`390×844`, mocked `navigator.credentials.get`): `{"initial_auto_calls":1,"passkey_buttons_in_dom":1,"calls_after_visibility_cycle":1,"calls_after_manual_tap":2,"dark_overflow":0,"light_overflow":0,"console_errors":0,"page_errors":0}`.
+  - `390×844` Dark and Light lock-screen screenshots with passkey enabled inspected: one passkey button, one prompt state, zero overlap/clipping, `0` console/page errors.
+- **Gates run:**
+  - `npm run typecheck` (`tsc -b --noEmit`): exit `0`
+  - `npm run lint` (`oxlint --deny-warnings`): exit `0` (0 warnings, 0 errors)
+  - `npm test` (`vitest run`): `48` files / `421` tests passed
+  - `npm run build`: PASS (`18` Workbox precache entries, `3078.75 KiB`)
+  - `npm run security:check -- --strict`: PASS — `0` Unmitigated Security Findings (`503` packages via OSV.dev, `0` active KEV matches)
+  - `npm run check:pii`: `PII_CLEAN (211 text files scanned)` · `check:pii:test`: `12/12` · `fixtures:check`: `FIXTURES_CLEAN`
+  - Playwright `e2e/run_qa.py` (built preview port `4173`): `12/12` scenarios passed, `0` console/page errors; preview stopped and port released.
+- **Not run:** remote GitHub Actions CI/Security Sentinel are triggered by the PR and reported there; no merge/deploy.
+
+---
+
+## T1 Rebase Addendum — Fix A (`2026-12-26`, rebased onto `main` `1bb681e`)
+- **Rebased head:** `fix/passkey-single-autoprompt` rebased cleanly (0 conflicts) onto `1bb681e` (T1 `#30` + U2 `#31`).
+- **T1 alignment:** `PinLockScreen.test.tsx` (behavioral PIN-lock/Passkey suite) now uses `__setPbkdf2IterationsForTest(1000)` in `beforeEach` and resets to `null` in `afterEach`, per `docs/TESTING_GUIDELINES.md` §3; the real `describe('crypto')` suite in `security.test.ts` remains on real 600,000 iterations.
+- **Gates run:**
+  - `npm run test:dom -- src/components/__tests__/PinLockScreen.test.tsx`: **1 file / 4 tests passed** (`3.37s`).
+  - `npm run test:dom`: **15 files / 120 tests passed** (`15.61s`).
+  - `npm run verify:quiet`: `PASS typecheck (902ms)` · `PASS lint (1.1s)` · `PASS test (20.7s) — 49 files / 425 tests` · `PASS build (4.5s)` · `PASS check:pii (255ms)` · `PASS check:pii:test (4.1s)` · `PASS security:check (2.7s)` · `PASS fixtures:check (1.2s)` · `ALL PASS (35.5s)`.
+  - Bundle audit: `NO_TEST_HOOK_LEAK`; `6e5` retained (`2` hits in `dist/assets/index-*.js`), `600000` literal `0` hits; production hook absent.
+  - `npm run e2e:smoke`: **PASS** (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `python3 -u e2e/run_qa.py`: **12/12** scenarios passed, `0` console/page errors; preview stopped/port released.
+  - Built-preview passkey instrumentation: `{"initial_auto_calls":1,"passkey_buttons_in_dom":1,"calls_after_visibility_cycle":1,"calls_after_manual_tap":2,"dark_overflow":0,"light_overflow":0,"console_errors":0,"page_errors":0}`; fresh Dark/Light lock-screen screenshots inspected (single passkey button/prompt state, clean).
+- **Not run:** no merge/deploy; final visual E2E remains with Antigravity/I. M. per protected security-lock-screen rule; historical pre-T1 entry above untouched.
