@@ -758,3 +758,18 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `npm run check:pii`: `PII_CLEAN (211 text files scanned)` · `check:pii:test`: `12/12` · `fixtures:check`: `FIXTURES_CLEAN`
   - Playwright `e2e/run_qa.py` (built preview port `4173`): `12/12` scenarios passed, `0` console/page errors; preview stopped and port released.
 - **Not run:** remote GitHub Actions CI/Security Sentinel are triggered by the PR and reported there; no merge/deploy.
+
+---
+
+## T1 Rebase Addendum — Fix A (`2026-12-26`, rebased onto `main` `1bb681e`)
+- **Rebased head:** `fix/passkey-single-autoprompt` rebased cleanly (0 conflicts) onto `1bb681e` (T1 `#30` + U2 `#31`).
+- **T1 alignment:** `PinLockScreen.test.tsx` (behavioral PIN-lock/Passkey suite) now uses `__setPbkdf2IterationsForTest(1000)` in `beforeEach` and resets to `null` in `afterEach`, per `docs/TESTING_GUIDELINES.md` §3; the real `describe('crypto')` suite in `security.test.ts` remains on real 600,000 iterations.
+- **Gates run:**
+  - `npm run test:dom -- src/components/__tests__/PinLockScreen.test.tsx`: **1 file / 4 tests passed** (`3.37s`).
+  - `npm run test:dom`: **15 files / 120 tests passed** (`15.61s`).
+  - `npm run verify:quiet`: `PASS typecheck (902ms)` · `PASS lint (1.1s)` · `PASS test (20.7s) — 49 files / 425 tests` · `PASS build (4.5s)` · `PASS check:pii (255ms)` · `PASS check:pii:test (4.1s)` · `PASS security:check (2.7s)` · `PASS fixtures:check (1.2s)` · `ALL PASS (35.5s)`.
+  - Bundle audit: `NO_TEST_HOOK_LEAK`; `6e5` retained (`2` hits in `dist/assets/index-*.js`), `600000` literal `0` hits; production hook absent.
+  - `npm run e2e:smoke`: **PASS** (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `python3 -u e2e/run_qa.py`: **12/12** scenarios passed, `0` console/page errors; preview stopped/port released.
+  - Built-preview passkey instrumentation: `{"initial_auto_calls":1,"passkey_buttons_in_dom":1,"calls_after_visibility_cycle":1,"calls_after_manual_tap":2,"dark_overflow":0,"light_overflow":0,"console_errors":0,"page_errors":0}`; fresh Dark/Light lock-screen screenshots inspected (single passkey button/prompt state, clean).
+- **Not run:** no merge/deploy; final visual E2E remains with Antigravity/I. M. per protected security-lock-screen rule; historical pre-T1 entry above untouched.
