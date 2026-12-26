@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: F8A_AND_TASK0_MERGED
-LAST_COMPLETED_STAGE: PR #17 (7f1328a), PR #14 (386fbee check-pii local paths), PR #16 (ef6171d CI check-pii tests), PR #15 (c962ac3 F8a sgReferenceTables)
-NEXT_STAGE: Track F8b (firePlanner.ts) → F8c (cpfProjector.ts) → F8d (ilpAnalyser.ts) → Track F7a/F7b UI wiring PRs
-RESUME_FROM: docs/ROADMAP.md (Tracks F7, F8 & F9)
+CURRENT_STAGE: TRACK_F7_F8_COMPLETE
+LAST_COMPLETED_STAGE: PR #20 (2017d3e F8b), PR #21 (40fd0cc F8c), PR #22 (a3a234c F8d), PR #23 (c4442a9 F7a), PR #24 (8e31137 F7b)
+NEXT_STAGE: Track F9 (retirement decumulation, property toggle, Light E2E audit, swipe actions, verified SG bank layouts) & optional F8 UI cards
+RESUME_FROM: docs/ROADMAP.md (Track F9)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -712,3 +712,26 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
 **Gates run / not run:** Ran B1–B10 (B10 dedicated 390×844 Dark/Light capture + full `e2e/run_qa.py`), per-edit B3–B5 after every Packet 2 edit, Packet 1 characterization green pre-move, preview stopped with port 4173 released. Not run by Builder: independent PR Reviewer and Security Reviewer passes (Chief to dispatch), remote GitHub Actions CI (triggered by PR; not awaited in this session), no Notion/Supermemory writes, no Sheet writes, no skill drafted.
 
 **Actuals:** harness did not report executor input/output token counts or review rounds; none invented. Wall-clock window observed from task timestamps: ~09:41–10:21 SGT (`01:41Z–02:21Z`), single session. Baseline test suite: 41 files / 325 tests.
+
+---
+
+## Tracks F8b–F8d & F7a–F7b Complete — Pure Engines, Importers & Insurance Card (`2026-12-26`)
+- **Timestamp:** 2026-12-26T13:42:00Z
+- **Status:** COMPLETE (merged on `main` at `8e31137`)
+- **Merged PRs (independent, zero-conflict squash merges):**
+  - **PR `#20` (`2017d3e`, Track F8b):** `src/services/firePlanner.ts` + `src/services/__tests__/firePlanner.test.ts` (`+34` tests) — pure FIRE number, Fisher real return, closed-form years-to-FI (positive/zero/negative real returns), target retirement-age solver (Coast FIRE floor + bracketed-bisection return solver), individual/couple toggle, and `MonthlySummary`/`NetWorthSummary` adapter (`includeRetirementWealth: false` default).
+  - **PR `#21` (`40fd0cc`, Track F8c):** `src/services/cpfProjector.ts` + `src/services/__tests__/cpfProjector.test.ts` (`+12` tests) — beta CPF OA/SA/MA projector to age 55 reusing `sgReferenceTables.ts` (pinned 2025–2027 BRS/FRS/ERS, escalated post-2027 cohorts, `S$8,000` OW ceiling, `+1%` extra interest on first `S$60k` combined / `S$20k` OA credited to SA `<55`), CPF Board source links, and explicit `beta: true` disclaimer.
+  - **PR `#22` (`a3a234c`, Track F8d):** `src/services/ilpAnalyser.ts` + `src/services/__tests__/ilpAnalyser.test.ts` (`+10` tests) — educational-only ILP fee-drag / DIY-vs-ILP illustrator (`4.5% / 6.5% / 8.5%` gross scenarios, exit-charge schedule, `diyStartMode`, term-insurance deduction, `sanitizePolicyText` redaction) and coverage-multiple needs-gap arithmetic reusing `computeProtectionSummary`.
+  - **PR `#23` (`c4442a9`, Track F7a):** `src/components/BankImportModal.tsx`, `src/components/IbkrImportModal.tsx`, `src/components/InvestmentsTab.tsx`, `src/components/__tests__/TrackF7aImporters.test.tsx` (`+3` tests) — Spendee CSV toggle with live FX rates, budget-first matching, and `FX review needed` row badges; *"Broker / IBKR Import"* modal with wrapping flex beta selector (`IBKR`, `Moomoo (Beta)`, `Syfe (Beta)`, `Endowus (Beta)`, `StashAway (Beta)`) and skipped cash-movement warnings.
+  - **PR `#24` (`8e31137`, Track F7b):** `src/components/InsuranceProtectionCard.tsx`, `src/store/financeStore.tsx`, `src/components/AccountsInvestTab.tsx`, `src/components/__tests__/InsuranceProtectionCard.test.tsx` (`+4` tests) — compact tap-to-expand card (`#card-insurance-protection`) in `Accounts & CPF` persisted under `Settings.insurance_policies`, redacting 7+ digit policy numbers via `sanitizePolicyText`, with cash surrender value kept strictly separate from liquid net worth / emergency runway.
+- **Combined Verification on `main` (`8e31137`):**
+  - `npm run typecheck` (`tsc -b --noEmit`): exit 0
+  - `npm run lint` (`oxlint --deny-warnings`): `0 warnings and 0 errors` (`152` files, `116` rules)
+  - `npm test` (`vitest run`): **`47/47` files, `417/417` passed** (note 1st combined run hit a `5000ms` PBKDF2 timeout flake in unrelated `security.test.ts` at `5026ms` under 47 parallel jsdom workers; passed cleanly on rerun)
+  - `npm run build`: clean Vite + Workbox (`18` precache entries, `3092.59 KiB`)
+  - `npm run check:pii`: `PII_CLEAN (210 text files scanned)` · `npm run check:pii:test`: `12/12` passed
+  - `npm run security:check -- --strict`: `Status: PASS — 0 Unmitigated Security Findings Detected` (`503` pkgs OSV.dev, `0` active KEV)
+  - `npm run fixtures:check`: `FIXTURES_CLEAN`
+  - Playwright E2E (per UI PRs `#23` & `#24`): `12/12` scenarios passed (`0` console/page errors); `390×844` Dark/Light visual audit passed (caught & fixed `.revamp-subtabs` truncation on `#broker-source-selector` in `#23`; pre-existing narrow-width clipping on `#btn-toggle-bank-guide` logged under Track F9).
+  - Remote GitHub Actions (`8e31137`): CI `51955605422` (`success`), Security Sentinel `51955605415` (`success`), Deploy PWA to GitHub Pages `51955605423` (`success`).
+- **Next Action:** Track F9 polish/decumulation items (after primary-source CPF/IRAS verification pass) or optional compact UI cards wiring F8b/F8c/F8d calculators.
