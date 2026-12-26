@@ -842,3 +842,18 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - Built-preview browser checks (`390×844`): `{"home_overflow_initial":0,"today_button_visible":true,"jan_header_after_pill":"Net Cash Flow · January 2027","header_after_today_button":"Net Cash Flow · December 2026","incoming_visible_after_future_add":true,"incoming_aria_expanded_before":"false","incoming_aria_expanded_after":"true","incoming_summary":"Incoming | 1 entry · -S$50.00","light_overflow":0,"dark_overflow_end":0,"console_errors":0,"page_errors":0}`.
   - Dark and Light `390×844` Home screenshots inspected (Today button, current month pill visible, Incoming collapsed and expanded) — zero overflow/overlap, `0` console/page errors.
 - **Not run:** remote GitHub Actions CI/Security Sentinel triggered by PR; no merge/deploy; no Sheet schema change.
+
+---
+
+## T1/U2 Rebase Addendum — Fix B (`2026-12-26`, rebased onto `main` `1bb681e`)
+- **Rebased head:** `fix/home-current-month-incoming` rebased onto `1bb681e` (T1 `#30` + U2 `#31`). One expected conflict in `src/components/HomeTab.tsx` resolved; `revamp.css` auto-merged with Today/Incoming styles retained.
+- **U2 integration (resolved conflict):** preserved U2's Tab 1 Home dashboard (`OverviewTab`, 5 locked cards, live Layout Editor), Tab 3 Activity feed (`HomeTab`), slim `#activity-month-strip`, collapsible `#activity-scheduled-card`, `data-activity-card-id` ordering, and mounts. Integrated fix: local-current-month startup ignoring persisted month, Today button (`#btn-home-today`) in Activity month-pill strip, collapsed Incoming future-group roll-up (`#btn-toggle-incoming`, `aria-expanded`/`aria-controls`) inside the `activity-feed` card, Today/Incoming state preserved across layout ordering. **Semantics decision:** Today/Incoming live in the feed now labelled **Activity**; new Home dashboard (`OverviewTab`) shares current-month startup but has no duplicate Today button (verified in test).
+- **Tests adapted:** `HomeTab.test.tsx` updated from legacy hero/card assertions to U2 Activity DOM (`#activity-month-strip`, no hero), added Home-dashboard current-month/no-Today regression; `calculations.test.ts`, `TrackU2LayoutAndTabs.test.tsx`, `layoutConfig.test.ts` green.
+- **Gates run:**
+  - `npm run test:fast`: **34 files / 307 tests passed** (`4.83s`).
+  - `npm run test:dom`: **15 files / 122 tests passed** (`15.75s`).
+  - `npm run verify:quiet`: `PASS typecheck (1.2s)` · `PASS lint (1.2s)` · `PASS test (19.5s) — 49 files / 429 tests` · `PASS build (4.8s)` · `PASS check:pii (265ms)` · `PASS check:pii:test (4.1s)` · `PASS security:check (3.6s)` · `PASS fixtures:check (1.1s)` · `ALL PASS (35.8s)`.
+  - Bundle audit: `NO_TEST_HOOK_LEAK`; `6e5` retained (`2` hits), `600000` literal `0` hits.
+  - `npm run e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`); `python3 -u e2e/run_qa.py`: **12/12** scenarios passed (`0` console/page errors).
+  - Fresh built-preview checks (`390×844`): Home dashboard visible (`#overview-safe-to-spend`, `#home-card-recent`), **0** Today buttons on Home dashboard, overflow `0`; Activity Today visible, Incoming `aria-expanded false → true`, Jan strip `Jan +S$0.00 -S$0.00 +S$0.00` → Today returns to `Dec +S$6,500.00 -S$2,738.30 +S$2,261.70`; Light overflow `0`; `0` console/page errors. Dark/Light Home-dashboard and Activity-feed/Incoming screenshots inspected clean.
+- **Not run:** no merge/deploy; protected store + UI remain flagged for Antigravity/I. M. final visual E2E; historical pre-T1 entry above untouched.
