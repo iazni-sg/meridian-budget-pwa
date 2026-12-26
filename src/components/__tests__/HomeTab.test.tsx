@@ -130,9 +130,10 @@ describe('Activity feed (HomeTab) current month, Today button and Incoming roll-
     expect(screen.queryByText('November manual view item')).not.toBeInTheDocument();
   });
 
-  it('keeps the new Home dashboard (OverviewTab) on the current month without a duplicate Today button', () => {
+  it('keeps the new Home dashboard (OverviewTab) on the current month with a working Today button', () => {
     seedVault([
       makeTxn({ id: 'future-apr', date: '2027-04-12', note: 'April future dashboard item' }),
+      makeTxn({ id: 'nov-item', date: '2026-11-05', note: 'November dashboard item' }),
     ], { activeMonth: '2027-04' });
 
     render(
@@ -143,10 +144,14 @@ describe('Activity feed (HomeTab) current month, Today button and Incoming roll-
 
     expect(screen.getByTestId('active-month')).toHaveTextContent('2026-12');
     expect(screen.getAllByText('December 2026').length).toBeGreaterThan(0);
-    expect(
-      screen.queryByRole('button', { name: /Jump to current month/i }),
-    ).not.toBeInTheDocument();
     expect(document.querySelector('#activity-month-strip')).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Nov' }));
+    expect(screen.getByTestId('active-month')).toHaveTextContent('2026-11');
+    fireEvent.click(
+      screen.getByRole('button', { name: /Jump to current month \(December 2026\)/i }),
+    );
+    expect(screen.getByTestId('active-month')).toHaveTextContent('2026-12');
   });
 
   it('collapses future-dated day groups under an Incoming roll-up by default and expands them on demand', () => {
@@ -241,5 +246,31 @@ describe('Activity feed (HomeTab) current month, Today button and Incoming roll-
     });
     expect(screen.queryByRole('button', { name: /Incoming/ })).not.toBeInTheDocument();
     expect(screen.getByText(/No transactions for December 2026 matching your filters/)).toBeInTheDocument();
+  });
+
+  it('blurs the Incoming net amount with .stealth-value and wires Today pill on Home OverviewTab', () => {
+    seedVault([
+      makeTxn({ id: 'dec-today', date: '2026-12-15', note: 'December today lunch' }),
+      makeTxn({ id: 'dec-future', date: '2026-12-22', amountSgd: 42, note: 'Future bill' }),
+      makeTxn({ id: 'nov-item', date: '2026-11-05', note: 'November item' }),
+    ]);
+
+    const { unmount } = renderHome();
+    const incomingBtn = document.querySelector('#btn-toggle-incoming');
+    const stealthSpan = incomingBtn?.querySelector('.stealth-value');
+    expect(stealthSpan).toBeTruthy();
+    expect(stealthSpan?.textContent).toContain('-S$42.00');
+    unmount();
+
+    render(
+      <FinanceProvider>
+        <OverviewTab onOpenQuickAdd={() => {}} />
+      </FinanceProvider>,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Nov' }));
+    const todayBtn = document.querySelector('#btn-overview-today') as HTMLButtonElement;
+    expect(todayBtn).toBeTruthy();
+    fireEvent.click(todayBtn);
+    expect(screen.getByRole('tab', { name: 'Dec' })).toHaveAttribute('aria-selected', 'true');
   });
 });

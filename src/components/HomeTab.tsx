@@ -417,8 +417,10 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
               <span className="feed-incoming-title">Incoming</span>
               <span className="feed-incoming-summary tabular-num">
                 {incomingCount} {incomingCount === 1 ? 'entry' : 'entries'} ·{' '}
-                {incomingNet >= 0 ? '+' : ''}
-                {formatCurrency(incomingNet, 'SGD')}
+                <span className="stealth-value">
+                  {incomingNet >= 0 ? '+' : ''}
+                  {formatCurrency(incomingNet, 'SGD')}
+                </span>
               </span>
               <ChevronRight
                 size={16}

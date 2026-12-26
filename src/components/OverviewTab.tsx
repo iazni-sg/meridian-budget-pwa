@@ -8,7 +8,12 @@ import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { linkRefunds } from '../services/refundLinker';
 import { getCategoryStyle } from '../services/visualRegistry';
 import { useFinance } from '../store/financeStore';
-import { formatCurrency, formatMonthLabel, shiftYearMonth } from '../utils/calculations';
+import {
+  formatCurrency,
+  formatMonthLabel,
+  getCurrentYearMonth,
+  shiftYearMonth,
+} from '../utils/calculations';
 import { CashflowSankeyCard } from './CashflowSankeyCard';
 import { CategoryIconBadge } from './CategoryIconBadge';
 import { DetailSheetModal } from './DetailSheetModal';
@@ -46,6 +51,7 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
   } = useFinance();
 
   const [openSheet, setOpenSheet] = useState<OverviewSheet>(null);
+  const currentMonth = getCurrentYearMonth();
 
   const visibleHomeCards = useMemo(
     () => getOrderedVisibleCards(userLayoutConfig, 'home'),
@@ -54,7 +60,6 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
 
   const monthPills = useMemo(
     () => [
-      shiftYearMonth(activeMonth, -3),
       shiftYearMonth(activeMonth, -2),
       shiftYearMonth(activeMonth, -1),
       activeMonth,
@@ -430,19 +435,30 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
       <SyncConflictBanner />
 
       <div className="home-top-strip">
-        <div className="month-pill-row" role="tablist" aria-label="Home month">
-          {monthPills.map((ym) => (
-            <button
-              key={ym}
-              type="button"
-              role="tab"
-              aria-selected={ym === activeMonth}
-              className={`month-pill-btn${ym === activeMonth ? ' is-active' : ''}`}
-              onClick={() => setActiveMonth(ym)}
-            >
-              {shortMonth(ym)}
-            </button>
-          ))}
+        <div className="home-month-cluster">
+          <button
+            id="btn-overview-today"
+            type="button"
+            className="month-pill-btn home-today-pill"
+            aria-label={`Jump to current month (${formatMonthLabel(currentMonth)})`}
+            onClick={() => setActiveMonth(currentMonth)}
+          >
+            Today
+          </button>
+          <div className="month-pill-row" role="tablist" aria-label="Home month">
+            {monthPills.map((ym) => (
+              <button
+                key={ym}
+                type="button"
+                role="tab"
+                aria-selected={ym === activeMonth}
+                className={`month-pill-btn${ym === activeMonth ? ' is-active' : ''}`}
+                onClick={() => setActiveMonth(ym)}
+              >
+                {shortMonth(ym)}
+              </button>
+            ))}
+          </div>
         </div>
         {availableOwners.length > 0 ? (
           <select
