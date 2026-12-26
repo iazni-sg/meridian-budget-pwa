@@ -152,6 +152,7 @@ function PinLockContent() {
       if (
         document.visibilityState === 'visible' &&
         autoPromptEnabled &&
+        lockReason !== 'manual' &&
         cooldownSeconds === 0 &&
         !autoAttemptedRef.current
       ) {
@@ -167,6 +168,7 @@ function PinLockContent() {
     };
   }, [
     autoPromptEnabled,
+    lockReason,
     cooldownSeconds,
     abortPendingAutoPrompt,
     triggerAutoPasskey,

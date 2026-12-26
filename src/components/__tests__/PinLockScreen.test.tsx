@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PinLockScreen } from '../PinLockScreen';
-import { FinanceProvider } from '../../store/financeStore';
+import { FinanceProvider, useFinance } from '../../store/financeStore';
 import { enablePinLock, setPasskeyOnPinMeta } from '../../security/pinLock';
 import { __setPbkdf2IterationsForTest, encryptJson } from '../../security/crypto';
 
@@ -199,5 +199,55 @@ describe('PinLockScreen passkey auto-prompt', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(getMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not auto-prompt passkey on visibilitychange after a manual lock', async () => {
+    const getMock = vi.fn().mockRejectedValue(new DOMException('Not allowed', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { create: vi.fn(), get: getMock },
+    });
+
+    function ManualLockHarness() {
+      const { lockNow } = useFinance();
+      return (
+        <>
+          <button type="button" onClick={lockNow}>
+            Manual Lock
+          </button>
+          <PinLockScreen />
+        </>
+      );
+    }
+
+    render(
+      <FinanceProvider>
+        <ManualLockHarness />
+      </FinanceProvider>,
+    );
+
+    // Unlock with PIN first so we can trigger a genuine manual lock.
+    fireEvent.change(screen.getByLabelText('Enter vault PIN'), {
+      target: { value: '123456' },
+    });
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Enter vault PIN')).not.toBeInTheDocument(),
+    );
+
+    getMock.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Manual Lock' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Enter vault PIN')).toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      setVisibilityState('hidden');
+    });
+    await act(async () => {
+      setVisibilityState('visible');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(getMock).not.toHaveBeenCalled();
   });
 });
