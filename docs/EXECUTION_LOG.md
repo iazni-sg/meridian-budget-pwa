@@ -808,3 +808,14 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - PII grep audit (`U[0-9]{7}`, 16-digit card pattern, spreadsheet URLs): only pre-existing synthetic fixtures matched (`U0000000`, `0000-0000-0000-1234`, placeholder/sample Sheet URLs); zero matches in new F9a files.
 - **Gates not run:** Playwright `e2e/run_qa.py` and `390×844` Dark/Light screenshot inspection — not applicable because this slice changed only pure `src/services/` modules and docs (no UI, routing, store, PWA config, or security screen). Remote GitHub Actions CI/Security Sentinel are triggered by the PR; status reported on the PR rather than awaited in-session.
 - **Next Action:** Open/merge the F9a PR after independent review; then schedule a UI-wiring slice for the F9a engines and the remaining Track F9 polish items (F8 calculator cards, Light screenshot audit + `#btn-toggle-bank-guide` clipping fix, swipe actions, verified native SG bank layouts once fixtures are available).
+
+---
+
+## T1 Rebase Addendum — Fix/Track F9a (`2026-12-26`, rebased onto `main` `1bb681e`)
+- **Rebased head:** `feat/f9a-retirement-decumulation` rebased cleanly (0 conflicts) onto `1bb681e` (T1 `#30` + U2 `#31`).
+- **Tiered classification:** all 4 new service test files classify into Vitest `unit` (node) project — `cpfLifePayout.test.ts`, `propertyEquity.test.ts`, `srsDecumulation.test.ts`, `retirementDecumulation.test.ts` (`4 files / 44 tests` in `unit`).
+- **Gates run:**
+  - `npm run test:fast`: **38 files / 349 tests passed** (`5.45s`).
+  - `npm run verify:quiet`: `PASS typecheck (1.3s)` · `PASS lint (1.7s)` · `PASS test (22.1s) — 52 files / 465 tests` · `PASS build (5.8s)` · `PASS check:pii (299ms)` · `PASS check:pii:test (4.1s)` · `PASS security:check (2.7s)` · `PASS fixtures:check (1.1s)` · `ALL PASS (39.0s)`.
+  - Bundle audit: `NO_TEST_HOOK_LEAK`; `6e5` retained (`2` hits in `dist/assets/index-*.js`), `600000` literal `0` hits.
+- **Not run:** Playwright local E2E not required for pure services per `docs/TESTING_GUIDELINES.md` path-gated matrix (CI `e2e-smoke` runs in GitHub Actions); historical pre-T1 entry above untouched.
