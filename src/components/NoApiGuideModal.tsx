@@ -64,7 +64,7 @@ export function NoApiGuideModal() {
         <div className="form-stack">
           <p className="field-hint" style={{ margin: 0 }}>
             Google Cloud OAuth in free <strong>Testing</strong> mode blocks any
-            Gmail address not manually added as a test user (capped at 100
+            Google account not manually added as a test user (capped at 100
             accounts, 7-day expiry). You can still use every Meridian feature at{' '}
             <strong>$0/month</strong> using any of these 3 paths:
           </p>
@@ -78,7 +78,7 @@ export function NoApiGuideModal() {
               <span className="pill pill-pos">Instant</span>
             </div>
             <p className="field-hint" style={{ margin: '0 0 10px' }}>
-              Keep everything privately in this browser with 6-digit PIN + 24-character Recovery Key encryption (PBKDF2-SHA256 600k + AES-256-GCM). Import bank/IBKR statements locally and back up via <strong>Export JSON / CSV</strong> in Sheets → Backup.
+              Keep everything privately in this browser — set a 6-digit PIN + 24-character Recovery Key to encrypt local data and snapshots (PBKDF2-SHA256 600k + AES-256-GCM). Before a PIN is set, local data is unencrypted in this browser. Import bank/IBKR statements locally and back up via <strong>Export JSON / CSV</strong> in Vault → Backup.
             </p>
             <button
               id="btn-start-local-only"
@@ -94,12 +94,12 @@ export function NoApiGuideModal() {
             <div className="vault-card-header" style={{ marginBottom: 6 }}>
               <span className="section-heading" style={{ marginBottom: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <FileSpreadsheet size={15} className="text-sky" aria-hidden="true" />
-                2. 2-Min Private Apps Script Bridge (Any Gmail)
+                2. 2-Min Private Apps Script Bridge (Any Google Account)
               </span>
               <span className="pill pill-sky">Recommended for Sync</span>
             </div>
             <p className="field-hint" style={{ margin: '0 0 10px' }}>
-              Open a blank <code className="mono-num">sheets.new</code> spreadsheet on <strong>any</strong> Gmail account, paste Meridian’s bound Apps Script, add your generated 256-bit secret, and deploy as a Web App. Zero Google Cloud Console, zero 100-user cap, zero 7-day expiry.
+              Open a blank <code className="mono-num">sheets.new</code> spreadsheet on <strong>any</strong> Google account, paste Meridian’s bound Apps Script, add your generated 256-bit secret, and deploy as a Web App. Zero Google Cloud Console, zero 100-user cap, zero 7-day expiry.
             </p>
             <button
               id="btn-guide-open-bridge"
@@ -111,7 +111,7 @@ export function NoApiGuideModal() {
                 setActiveVaultSubtab('sync');
               }}
             >
-              Open Sheets → Sync Bridge Setup
+              Open Vault → Sync Bridge Setup
             </button>
           </section>
 
@@ -124,7 +124,7 @@ export function NoApiGuideModal() {
               <span className="pill pill-neutral">Advanced</span>
             </div>
             <p className="field-hint" style={{ margin: 0 }}>
-              Fork the repo on GitHub Pages or Vercel, create your own free Google Cloud project with the Google Sheets API enabled, add the exact origin shown in <strong>Sheets → Sync</strong>, and add your own Gmail as a Test User. Full steps live in <code className="mono-num">SETUP.md</code>.
+              Fork the repo on GitHub Pages or Vercel, create your own free Google Cloud project with the Google Sheets API enabled, add the exact origin shown in <strong>Vault → Sync</strong>, and add your own Google account as a Test User. Full steps live in <code className="mono-num">SETUP.md</code>.
             </p>
           </section>
         </div>
