@@ -773,3 +773,49 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `python3 -u e2e/run_qa.py`: **12/12** scenarios passed, `0` console/page errors; preview stopped/port released.
   - Built-preview passkey instrumentation: `{"initial_auto_calls":1,"passkey_buttons_in_dom":1,"calls_after_visibility_cycle":1,"calls_after_manual_tap":2,"dark_overflow":0,"light_overflow":0,"console_errors":0,"page_errors":0}`; fresh Dark/Light lock-screen screenshots inspected (single passkey button/prompt state, clean).
 - **Not run:** no merge/deploy; final visual E2E remains with Antigravity/I. M. per protected security-lock-screen rule; historical pre-T1 entry above untouched.
+
+## Track F9a — Pure Retirement Decumulation Engines (`2026-12-26`)
+- **Timestamp:** 2026-12-26T14:00:00Z
+- **Status:** IN PROGRESS (feature branch `feat/f9a-retirement-decumulation`, PR pending against `main`; not merged)
+- **Base:** `origin/main` `8dfa1f6` (PR `#25` docs sync; branch started from `8e31137` and rebased cleanly onto `8dfa1f6` before final commits)
+- **Scope decision:** First independently testable Track F9 slice — pure decumulation engines only. F9 UI cards (F8b/F8c/F8d and F9a), automated `390×844` Light-mode screenshot audit, `#btn-toggle-bank-guide` narrow-width clipping fix, touch swipe actions, and verified native DBS/POSB/OCBC/Citibank SG/HSBC SG layouts are explicitly deferred (bank layouts blocked on verified fixtures; existing beta warnings remain).
+- **Design & plan docs:** `docs/superpowers/specs/2026-12-26-track-f9a-retirement-decumulation-design.md`, `docs/superpowers/plans/2026-12-26-track-f9a-implementation.md`.
+- **Primary-source verification (2026-12-26, public government pages only):**
+  - CPF Board — "How much CPF payouts can I get every month?" (`https://www.cpf.gov.sg/service/article/how-much-cpf-payouts-can-i-get-every-month`): pinned official 2026 Standard Plan table rows for S$50,000 / S$110,200 / S$150,000 / S$220,400 / S$300,000 / S$440,800 RA at 55, male member, payouts from 65 and 70.
+  - CPF Board — CPF LIFE pages: payouts start ages 65–70, up to 7% higher per deferred year, Escalating starts ~20% lower and grows 2%/year, Basic uses ~10%–20% RA premium and pays from RA until 90 with payouts falling when combined balances drop below S$60,000, auto-inclusion needs at least S$60,000 RA. CPF publishes no Basic/Escalating payout table → labelled `official_rule_estimate` / `illustrative_model` with editable assumptions and warnings.
+  - IRAS — "Tax on SRS withdrawals": 50% taxable + no 5% penalty on/after prescribed retirement age over a 10-year window; 100% taxable + 5% penalty on early withdrawals; remaining balance after the window deemed withdrawn (50% taxable); prescribed retirement age 64 from 1 Jul 2026.
+- **Implemented files (created):**
+  - `src/services/cpfLifePayout.ts` — verified Standard table + lookup/interpolation, all three plan projections, confidence labels, disclaimers/sources/warnings.
+  - `src/services/propertyEquity.ts` — non-liquid net equity bucket, explicit `includeInRetirementPlan` toggle, lease remaining years / short-lease warnings, CPF-monies informational note.
+  - `src/services/srsDecumulation.ts` — IRAS withdrawal tax helper reusing resident tax brackets, level/fixed annual withdrawal projection, early rows, 10-year window deemed withdrawal, growth support.
+  - `src/services/retirementDecumulation.ts` — income-floor drawdown simulation, baseline/early-bear/late-bear/sustained-low scenarios, min/median/max stress bands, explicit property-equity integration toggle.
+  - `src/services/__tests__/cpfLifePayout.test.ts` (`11` tests), `propertyEquity.test.ts` (`6`), `srsDecumulation.test.ts` (`13`), `retirementDecumulation.test.ts` (`14`) — synthetic-only Red-Green TDD (`+44` tests).
+  - `docs/superpowers/specs/2026-12-26-track-f9a-retirement-decumulation-design.md`, `docs/superpowers/plans/2026-12-26-track-f9a-implementation.md`.
+- **Per-edit gate evidence (after each task):**
+  - Task 1 (`cpfLifePayout`): `npm run typecheck` exit 0 · `npm run lint` exit 0 · `npm test` 48 files / 428 tests passed.
+  - Task 2 (`propertyEquity`): `npm run typecheck` exit 0 · `npm run lint` exit 0 · `npm test` 49 files / 434 tests passed.
+  - Task 3 (`srsDecumulation`): `npm run typecheck` exit 0 · `npm run lint` exit 0 · `npm test` 50 files / 447 tests passed.
+  - Task 4 (`retirementDecumulation`): `npm run typecheck` exit 0 · `npm run lint` exit 0 · `npm test` 51 files / 461 tests passed.
+- **Checkpoint verification (exact outputs):**
+  - `npm run typecheck` (`tsc -b --noEmit`): exit `0` (no diagnostics).
+  - `npm run lint` (`oxlint --deny-warnings`): exit `0` (no diagnostics; `0` warnings, `0` errors).
+  - `npm test` (`vitest run`): `Test Files  51 passed (51)` · `Tests  461 passed (461)` · exit `0`.
+  - `npm run build` (`tsc -b && vite build`): exit `0`; `✓ built in 1.37s`; `PWA v2.0.0` `precache  18 entries (3078.73 KiB)`; `files generated: dist/sw.js, dist/workbox-abeb32eb.js` (non-fatal Vite chunk-size warning only).
+  - `npm run security:check -- --strict`: exit `0`; `Status: PASS — 0 Unmitigated Security Findings Detected`; `Packages Audited: 503 via OSV.dev`; `Unmitigated Active KEV Matches: 0`; local runtime `v24.15.0`, CI workflow Node major `v24`.
+  - `npm run check:pii`: exit `0` — `PII_CLEAN (220 text files scanned)`.
+  - `npm run check:pii:test`: exit `0` — `12/12 cases passed`.
+  - `npm run fixtures:check`: exit `0` — `FIXTURES_CLEAN (fixtures/starter-workbook/ matches generator output)`.
+  - PII grep audit (`U[0-9]{7}`, 16-digit card pattern, spreadsheet URLs): only pre-existing synthetic fixtures matched (`U0000000`, `0000-0000-0000-1234`, placeholder/sample Sheet URLs); zero matches in new F9a files.
+- **Gates not run:** Playwright `e2e/run_qa.py` and `390×844` Dark/Light screenshot inspection — not applicable because this slice changed only pure `src/services/` modules and docs (no UI, routing, store, PWA config, or security screen). Remote GitHub Actions CI/Security Sentinel are triggered by the PR; status reported on the PR rather than awaited in-session.
+- **Next Action:** Open/merge the F9a PR after independent review; then schedule a UI-wiring slice for the F9a engines and the remaining Track F9 polish items (F8 calculator cards, Light screenshot audit + `#btn-toggle-bank-guide` clipping fix, swipe actions, verified native SG bank layouts once fixtures are available).
+
+---
+
+## T1 Rebase Addendum — Fix/Track F9a (`2026-12-26`, rebased onto `main` `1bb681e`)
+- **Rebased head:** `feat/f9a-retirement-decumulation` rebased cleanly (0 conflicts) onto `1bb681e` (T1 `#30` + U2 `#31`).
+- **Tiered classification:** all 4 new service test files classify into Vitest `unit` (node) project — `cpfLifePayout.test.ts`, `propertyEquity.test.ts`, `srsDecumulation.test.ts`, `retirementDecumulation.test.ts` (`4 files / 44 tests` in `unit`).
+- **Gates run:**
+  - `npm run test:fast`: **38 files / 349 tests passed** (`5.45s`).
+  - `npm run verify:quiet`: `PASS typecheck (1.3s)` · `PASS lint (1.7s)` · `PASS test (22.1s) — 52 files / 465 tests` · `PASS build (5.8s)` · `PASS check:pii (299ms)` · `PASS check:pii:test (4.1s)` · `PASS security:check (2.7s)` · `PASS fixtures:check (1.1s)` · `ALL PASS (39.0s)`.
+  - Bundle audit: `NO_TEST_HOOK_LEAK`; `6e5` retained (`2` hits in `dist/assets/index-*.js`), `600000` literal `0` hits.
+- **Not run:** Playwright local E2E not required for pure services per `docs/TESTING_GUIDELINES.md` path-gated matrix (CI `e2e-smoke` runs in GitHub Actions); historical pre-T1 entry above untouched.

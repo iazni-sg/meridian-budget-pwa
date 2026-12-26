@@ -153,3 +153,13 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - `npm run typecheck` exit `0` · `npm run lint` exit `0` · `npm test`: `48` files, `421/421` tests passed (adds `PinLockScreen.test.tsx` `4/4`).
 - `npm run build`: PASS (`18` precache entries, `3078.75 KiB`) · `security:check -- --strict`: PASS (`0` unmitigated, `503` pkgs, `0` KEV) · `PII_CLEAN` (`211` files) · `check:pii:test` `12/12` · `FIXTURES_CLEAN`.
 - Playwright `e2e/run_qa.py` on built preview (`:4173`): `12/12` passed (`0` console/page errors); browser instrumentation confirmed `credentials.get` auto-call count `1 → 1` across hidden→visible and `2` after a deliberate manual tap; Dark/Light `390×844` lock-screen screenshots inspected clean.
+
+## Track F9a QA — Pure Retirement Decumulation Engines (`feat/f9a-retirement-decumulation`, base `8dfa1f6`)
+- `npm run typecheck` (`tsc -b --noEmit`): exit `0` (`0` errors).
+- `npm run lint` (`oxlint --deny-warnings`): exit `0` (`0` warnings, `0` errors).
+- `npm test` (`vitest run`): `51/51` test files, `461/461` tests passed (adds `44` Red-Green TDD tests: `cpfLifePayout.test.ts` `11`, `propertyEquity.test.ts` `6`, `srsDecumulation.test.ts` `13`, `retirementDecumulation.test.ts` `14`).
+- `npm run build` (`tsc -b && vite build`): PASS (`dist/` + Workbox SW, `18` precache entries, `3078.73 KiB`).
+- `npm run security:check -- --strict`: PASS (exit `0`, `503` packages audited via OSV.dev, `0` unmitigated findings, `0` active CISA KEV matches; CI workflow Node major `v24`).
+- `npm run check:pii`: `PII_CLEAN (220 text files scanned)` · `npm run check:pii:test`: `12/12` cases passed · `npm run fixtures:check`: `FIXTURES_CLEAN`.
+- PII grep audit (`U[0-9]{7}`, 16-digit card pattern, spreadsheet URLs): only pre-existing synthetic fixtures (`U0000000`, `0000-0000-0000-1234`, placeholder Sheet URLs); zero matches in new F9a files.
+- **Not run (not applicable):** Playwright `e2e/run_qa.py` and `390×844` Dark/Light screenshots — pure `src/services/` slice with zero UI, routing, store, PWA config, or security-screen changes.
