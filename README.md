@@ -18,8 +18,8 @@ All screenshots use Meridian's built-in **synthetic Demo Mode** data — never r
 <table>
   <tr>
     <td align="center" width="33%"><img src="docs/screenshots/1-login.png" alt="Meridian Vault Lock screen with a 6-digit PIN keypad and Forgot PIN recovery" width="240"><br><b>Vault Lock</b> — PIN keypad, Face ID and recovery</td>
-    <td align="center" width="33%"><img src="docs/screenshots/2-overview.png" alt="Meridian Overview tab showing Expenses donut, Cash Flow, Safe-to-Spend and Pace" width="240"><br><b>Overview</b> — spending, Safe-to-Spend and net worth</td>
-    <td align="center" width="33%"><img src="docs/screenshots/3-activity.png" alt="Meridian Home feed with six-month cashflow bars, upcoming bills and grouped transactions" width="240"><br><b>Home</b> — cashflow, bills and transaction feed</td>
+    <td align="center" width="33%"><img src="docs/screenshots/2-overview.png" alt="Meridian Home tab showing Safe-to-Spend, paired Expenses donut and Cash Flow, Net Worth Split, Smart Insights, and Recent Activity" width="240"><br><b>Home</b> — Safe-to-Spend, spending, net worth &amp; recent activity</td>
+    <td align="center" width="33%"><img src="docs/screenshots/3-activity.png" alt="Meridian Activity feed with Today pill, slim month totals strip, collapsed scheduled bills and grouped transactions" width="240"><br><b>Activity</b> — Today pill, month strip and daily feed</td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/4-recurring.png" alt="Meridian Budgets Recurring view showing committed bills, recurring income and suggested schedules" width="240"><br><b>Budgets → Recurring</b> — bills and income</td>
@@ -30,8 +30,8 @@ All screenshots use Meridian's built-in **synthetic Demo Mode** data — never r
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/screenshots/7-overview-light.png" alt="Meridian Overview in Light mode showing the same spending and Safe-to-Spend cards" width="240"><br><b>Light mode — Overview</b></td>
-    <td align="center" width="50%"><img src="docs/screenshots/8-home-light.png" alt="Meridian Home in Light mode showing the cashflow chart and transaction feed" width="240"><br><b>Light mode — Home</b></td>
+    <td align="center" width="50%"><img src="docs/screenshots/7-overview-light.png" alt="Meridian Home dashboard in Light mode showing Safe-to-Spend, Expenses donut, Cash Flow, and Net Worth Split" width="240"><br><b>Light mode — Home</b></td>
+    <td align="center" width="50%"><img src="docs/screenshots/8-home-light.png" alt="Meridian Activity feed in Light mode showing Today pill, slim month totals strip, and daily transaction groups" width="240"><br><b>Light mode — Activity</b></td>
   </tr>
 </table>
 
@@ -65,25 +65,27 @@ npm ci
 npm run dev              # local dev server (http://localhost:5173)
 npm run build            # tsc -b + Vite production build into dist/ with Workbox SW
 npm run preview          # serve the production build
-npm run verify           # typecheck, lint, unit tests, build, PII checks, security:check --strict
+npm run verify:quiet     # low-token 1-line-per-step full gate (recommended for agents)
+npm run test:fast        # pure node-only unit/parser tests (~3.9s, no jsdom)
+npm run verify           # verbose full gate (typecheck, lint, test, build, PII, security:check --strict)
 npm run fixtures:check   # verify the synthetic starter workbook matches its generator
-npm run e2e              # after npm run build; preview on :4173 + Playwright E2E (needs Python 3 + Playwright/Chromium)
+npm run e2e:smoke        # fast 390×844 Dark/Light smoke check against :4173 (runs in CI)
+npm run e2e              # after npm run build; preview on :4173 + full Playwright E2E
 ```
 
-`npm run verify` runs the static verification gates: `typecheck`, `lint` (`oxlint --deny-warnings`), `test` (Vitest), `build`, `check:pii`, `check:pii:test` and `security:check -- --strict` (OSV.dev, npm audit, CISA KEV, PQC CBOM). CI runs those in the `CI` workflow plus `fixtures:check`; the weekly/push `Security Sentinel` workflow runs the strict security scan separately. Playwright E2E is a separate checkpoint step (build first, then install Playwright's Chromium once).
+`npm run verify:quiet` / `npm run verify` run the static verification gates: `typecheck`, `lint` (`oxlint --deny-warnings`), `test` (Vitest split into `node` `unit` and `jsdom` `dom` projects), `build`, `check:pii`, `check:pii:test` and `security:check -- --strict` (OSV.dev, npm audit, CISA KEV, PQC CBOM). GitHub Actions runs `verify` + `fixtures:check` + `e2e-smoke` in the `CI` workflow, and runs the strict security scan in `Security Sentinel`. See **[docs/TESTING_GUIDELINES.md](./docs/TESTING_GUIDELINES.md)** for the full T0–T4 pyramid.
 
 ---
 
 ## What Meridian Does
 
-Meridian is a five-tab mobile-first PWA: **Home · Accounts · Overview · Budgets · Vault**.
+Meridian is a five-tab mobile-first PWA: **Home · Accounts · Activity · Budgets · Vault**.
 
 ### Budget, spend and cashflow
-- **Current-month Home with Today + Incoming:** Home opens on the current local calendar month with a one-tap **Today** button, and future-dated entries in the viewed month stay collapsed under an **Incoming** roll-up until expanded.
-- **Monthly Safe-to-Spend** with a daily allowance and expandable unpaid-bill breakdown.
-- **50/30/20 and Flex budgets**, per-category rollover envelopes, and a **Quick UI Switcher** (Auto/Dark/Light theme, Standard/Compact density, Full/Simple preset, card reordering).
-- **Cashflow Sankey**, **spending-pace chart**, **Age of Money**, income trend, category donut and searchable transaction feed.
-- **Quick Add** with a safe built-in calculator (for example `12+8`), split transactions, duplicates, edits and subcategories.
+- **Compact 5-card Home dashboard:** opens on the current local calendar month with a one-tap **Today** button — **Safe-to-Spend & Pace** (daily allowance + unpaid bills), paired **Expenses donut & Cash Flow** (tap for interactive **Cashflow Sankey** + **6-month Income Trend**), **Net Worth Split**, auto-compact **Smart Insights**, and **Recent Activity** (`See all` jumps to Activity).
+- **Slim Activity feed:** one-line month totals strip, **Today** button, **collapsible Upcoming Scheduled Bills**, **collapsible Incoming future-date roll-up** (blurred in Stealth Mode), search/bank import/CSV export toolbar, and daily grouped transactions right above the fold.
+- **50/30/20 and Flex budgets**, per-category rollover envelopes, live **Layout Editor** reordering/visibility on Home & Activity, and a **Quick UI Switcher** (Auto/Dark/Light theme, Standard/Compact density, Full/Simple preset).
+- **Spending-pace chart**, **Age of Money**, **Quick Add** with a safe built-in calculator (for example `12+8`), split transactions, duplicates, edits and subcategories.
 - **Goals, sinking funds, emergency-fund runway, and debt Snowball vs Avalanche simulator**.
 
 ### Bills and recurring money
@@ -138,7 +140,7 @@ Meridian is not a Google Cloud app at all in Demo/Local or Apps Script Bridge mo
 - **Offline conflicts are manual:** Offline edits on two devices are detected and shown in a banner; you choose Smart Merge, Keep Local or Use Sheet. Local snapshots are capped (15), so export backups for long-term retention.
 - **Demo screenshots and fixtures:** All repo screenshots and fixtures use synthetic Demo Mode data. Demo Mode is an illustration, not your data.
 - **PWA quirks:** Install from Safari on iPhone; OAuth popups may be blocked by Safari if popups are disabled for the site (the Apps Script Bridge does not use popups). There is no native App Store app; clearing browser storage wipes unbacked local data. Local Vault/snapshots are unencrypted until you set a 6-digit PIN, and the client-side PIN lockout cannot stop offline guessing of a copied vault file — use a strong device passcode and keep backups safe.
-- **Estimates, not advice:** CPF/SRS/tax/retirement numbers are dated educational estimates with assumptions shown in-app, not official statements or financial advice. Verify with CPF Board, IRAS and your Sheet. The FIRE, CPF age-55 projector and ILP/insurance needs-gap pure engines currently live in `src/services/` **without UI cards**; remaining Track F9 items include UI cards for those engines, automated Light-mode visual audit, touch swipe actions and verified native bank layouts (see [`docs/ROADMAP.md`](./docs/ROADMAP.md)).
+- **Estimates, not advice:** CPF/SRS/tax/retirement numbers are dated educational estimates with assumptions shown in-app, not official statements or financial advice. Verify with CPF Board, IRAS and your Sheet. Both the **F8** (FIRE, CPF age-55 projector, ILP/insurance needs-gap) and **F9a** (CPF LIFE payout tables, SRS decumulation tax projection, retirement drawdown stress bands, optional non-liquid property equity bucket) pure engines live in `src/services/` **without UI cards yet** — compact `SG Planning & FIRE` UI wiring inside **Accounts & CPF** is queued under **Track F10** (see [`docs/ROADMAP.md`](./docs/ROADMAP.md)).
 - **Security scope:** The local vault protects data on your device while Meridian is locked; it does not protect a compromised Google account or a malicious browser extension. Security testing is automated and disclosed, not a third-party certification or audit.
 
 ---
@@ -152,7 +154,7 @@ Meridian is not a Google Cloud app at all in Demo/Local or Apps Script Bridge mo
 | Local vault | Web Crypto: PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM; WebAuthn PRF passkeys |
 | Data sync | User-owned Google Sheet via Sheets API v4 or private Apps Script Bridge |
 | Local parsing | `pdfjs-dist` web worker; no server upload |
-| Quality | Vitest 5 unit/component tests, oxlint with zero-warning gate, Playwright E2E, custom security + PII checkers |
+| Quality | Vitest 5 (`node` `unit` / `jsdom` `dom` projects), oxlint zero-warning gate, Playwright E2E + CI smoke, custom security + PII checkers |
 
 ---
 
@@ -161,7 +163,8 @@ Meridian is not a Google Cloud app at all in Demo/Local or Apps Script Bridge mo
 - **[SETUP.md](./SETUP.md)** — detailed install, 3 ways to start, iPhone Add to Home Screen, starter workbook, optional OAuth and troubleshooting
 - **[SECURITY.md](./SECURITY.md)** — canonical security architecture, CSP/headers, vault cryptography, OWASP-aligned controls, PQC CBOM and KEV triage
 - **[fixtures/starter-workbook/README.md](./fixtures/starter-workbook/README.md)** — synthetic 12-tab starter workbook (`.xlsx`, `.json`, 12 CSVs) for testing
-- **[docs/ROADMAP.md](./docs/ROADMAP.md)** — contributor engineering backlog and next slices (includes internal Track F9 labels; app release version is 1.0.0)
+- **[docs/TESTING_GUIDELINES.md](./docs/TESTING_GUIDELINES.md)** — T0–T4 testing pyramid, `verify:quiet`, `node` vs `jsdom` rules, and path-gated E2E matrix
+- **[docs/ROADMAP.md](./docs/ROADMAP.md)** — contributor engineering backlog and next slices (includes Track F9b & F10; app release version is 1.0.0)
 - **[docs/EXECUTION_LOG.md](./docs/EXECUTION_LOG.md)** — dated implementation and verification ledger
 - **[docs/QA_REPORT.md](./docs/QA_REPORT.md)** — test matrix, E2E coverage and resolved defects
 - **[docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md)** — Google Sheets tabs, columns and `GOOGLEFINANCE` / `SUMIFS` formulas

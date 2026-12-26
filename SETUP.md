@@ -106,7 +106,7 @@ Use this option if you want to host your own copy of Meridian (GitHub Pages or V
 
 ### Import Singapore Bank & Credit Card PDFs / CSVs
 1. Save bank eStatement PDF(s) or CSV(s) (**UOB Bank/Card PDF**, **Check-MCC CSV**, **DBS/OCBC CSV**, **DBS/OCBC Beta PDF**) to Files.
-2. Open **Home** and tap the **Import Bank** icon (or **Vault → Backup → Import Bank PDF / CSV**), select one or more files, optionally tap **Download Clean CSV**, review the **4-Bucket Human Confirmation Diff** (internal card repayments auto-tagged `Transfer`, overlapping manual recurring entries merged cleanly in-place), and tap **Confirm Import**.
+2. Open **Activity** and tap the **Import Bank** icon (or **Vault → Backup → Import Bank PDF / CSV**), select one or more files, optionally tap **Download Clean CSV**, review the **4-Bucket Human Confirmation Diff** (internal card repayments auto-tagged `Transfer`, overlapping manual recurring entries merged cleanly in-place), and tap **Confirm Import**.
 3. See [`docs/BANK_IMPORT_GUIDE.md`](./docs/BANK_IMPORT_GUIDE.md).
 
 ### Link a Google Drive Statement Folder
@@ -114,7 +114,7 @@ Use this option if you want to host your own copy of Meridian (GitHub Pages or V
 - **With Way 3 (OAuth):** Enable **Google Drive API** in Google Cloud Console, add `https://www.googleapis.com/auth/drive.readonly` to the consent screen, paste the folder URL in Meridian, and tap **Grant Drive Read-Only**.
 
 ### Export Upcoming Bills to Apple / Google Calendar (`.ics`)
-- Open **Recurring → Bill Calendar**, choose `30d`, `60d`, or `90d`, and tap **Export .ics**. Meridian generates a standard RFC-5545 `.ics` file you can import directly into Apple Calendar or Google Calendar.
+- Open **Budgets → Recurring → Bill Calendar**, choose `30d`, `60d`, or `90d`, and tap **Export .ics**. Meridian generates a standard RFC-5545 `.ics` file you can import directly into Apple Calendar or Google Calendar.
 
 ---
 
