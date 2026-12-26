@@ -89,6 +89,19 @@ Pure `src/services/` modules with synthetic unit tests first (zero new mandatory
 - [ ] **Retirement Decumulation & Property (needs primary-source CPF/IRAS verification pass):** CPF LIFE payout tables (`Basic`/`Standard`/`Escalating`), retirement drawdown downside/sequence-of-returns stress bands, SRS decumulation tax view, and optional non-liquid Property Equity bucket behind an explicit toggle.
 - [ ] **UX & Parser Polish:** Optional UI cards for the F8b/F8c/F8d calculators, automated `390×844` Light-mode visual screenshot audit, Bank Import `#btn-toggle-bank-guide` narrow-width label clipping fix, optional touch swipe actions on Home/Activity rows, and verified native DBS/POSB, OCBC, Citibank SG & HSBC SG layouts.
 
+### Track T1 — Tiered Testing Pyramid, Quiet Verification & CI E2E Smoke `[COMPLETE — PR #30, 2d0d387]`
+- [x] **Vitest `node` vs `jsdom` split (`vitest.config.ts`):** Pure `src/services/` and `src/utils/` tests run in `unit` (`environment: 'node'`, `~3.9s`), while component, security, and `sheets.test.ts` run in `dom` (`environment: 'jsdom'`).
+- [x] **PBKDF2 test-flake fix (`src/security/crypto.ts`):** Behavioral `pinLock`/`vaultSecrets` suites use a `MODE === 'test'`-guarded override (dead-code eliminated from `dist/`), while `describe('crypto')` continues proving real `600,000`-iteration PBKDF2.
+- [x] **Low-token verification & CI smoke (`scripts/verify-quiet.mjs`, `e2e/run_smoke.py`, `.github/workflows/ci.yml`):** Adds `verify:quiet` (1 line per passing step, full logs only on failure), `test:fast`, `test:unit`, `test:dom`, `e2e:smoke`, and a GitHub Actions `e2e-smoke` job.
+- [x] **Agent Guidelines (`docs/TESTING_GUIDELINES.md`, `AGENTS.md`):** Documents the T0–T4 pyramid, path-gated E2E matrix, and concurrent multi-agent code-only PR hygiene.
+
+### Track U2 — Home Dashboard & Activity Feed Rethink + Live Layout Editor `[COMPLETE — PR #31, 1bb681e]`
+- [x] **Tab role swap (backward-compatible `NavTab` keys):** Tab 1 (`#nav-home`, **Home**) becomes a compact 5-card daily-action dashboard (`Safe-to-Spend & Pace`, paired `Expenses & Cash Flow` opening Sankey + 6-month Income Trend, `Net Worth Split`, auto-compact `Smart Insights`, `Recent Activity` + `See all`). Tab 3 (`#nav-overview`, **Activity**) becomes a slim transaction feed (1-line `#activity-month-strip`, collapsible `#activity-scheduled-card`, 4 daily groups above the fold).
+- [x] **Live Layout Editor wiring:** Both Home and Activity dynamically follow `getOrderedVisibleCards(userLayoutConfig, ...)`, upgrading legacy pre-U2 card IDs safely.
+
+### Track F10 — Singapore Planning & FIRE UI Wiring (`Accounts & CPF` Compact Section) `[QUEUED]`
+- [ ] **Compact `SG Planning & FIRE` tap-to-open section inside `Accounts & CPF`:** Mount below `SingaporeWealthCard` and `InsuranceProtectionCard` (zero new top-level tabs) to wire F8b `firePlanner.ts`, F8c beta `cpfProjector.ts` (labelled beta), F8d educational `ilpAnalyser.ts` (with educational disclaimer), and F9a retirement decumulation engines once merged.
+
 ---
 
 ## Completed Release History
