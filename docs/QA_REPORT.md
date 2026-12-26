@@ -173,3 +173,8 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - Playwright `e2e/run_qa.py` on built preview (`:4173`): `12/12` passed (`0` console/page errors, port released).
 - Relative links/screenshots: `62` relative links checked, `0` missing; all `8` screenshots present (`780×1688`, 390×844 @2x Demo Mode); Dark + Light screenshots visually inspected with zero overflow/console/page errors.
 - Fresh no-context reader test passed 8 public-visitor questions; found gaps (encryption-before-PIN, stale routes/way numbering, PQC/token wording, Recovery Key, Fonts disclosure, ROADMAP stale F6 labels, dev footnotes) were fixed and re-verified.
+
+## Track F10 QA — SG Planning & FIRE Card (`feat/f10-sg-planning-fire`, base `2c77211`)
+- `verify:quiet` ALL PASS: typecheck/lint 0 errors; `54` files / `475` tests; build PASS; PII clean; `check:pii:test` 12/12; security PASS; fixtures clean; bundle audit `NO_TEST_HOOK_LEAK` + `6e5` retained.
+- `e2e:smoke` PASS; `e2e/run_qa.py` `12/12` (`0` console/page errors).
+- `SgPlanningFireCard.test.tsx` 5/5 Red-Green tests; FIRE/CPF/ILP/Later `390×844` Dark + Later Light screenshots inspected, zero overflow/clipping; card follows InsuranceProtectionCard in Accounts & CPF.
