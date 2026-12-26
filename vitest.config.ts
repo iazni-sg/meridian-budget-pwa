@@ -5,9 +5,30 @@ export default defineConfig({
   plugins: [react()],
   assetsInclude: ['**/*.xlsx'],
   test: {
-    environment: 'jsdom',
     globals: true,
-    setupFiles: './src/test/setup.ts',
-    include: ['src/**/*.test.{ts,tsx}'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          environment: 'node',
+          include: ['src/services/**/*.test.ts', 'src/utils/**/*.test.ts'],
+          exclude: ['src/services/__tests__/sheets.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          environment: 'jsdom',
+          setupFiles: './src/test/setup.ts',
+          include: [
+            'src/components/**/*.test.{ts,tsx}',
+            'src/security/**/*.test.ts',
+            'src/services/__tests__/sheets.test.ts',
+          ],
+        },
+      },
+    ],
   },
 });
