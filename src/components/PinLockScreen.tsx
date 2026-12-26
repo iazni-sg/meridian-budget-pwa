@@ -81,6 +81,7 @@ function PinLockContent() {
       !autoPromptEnabled ||
       cooldownSeconds > 0 ||
       autoAttemptedRef.current ||
+      abortCtrlRef.current !== null ||
       (typeof document !== 'undefined' && document.visibilityState === 'hidden')
     ) {
       return;
@@ -143,7 +144,8 @@ function PinLockContent() {
           clearTimeout(resumeTimer);
           resumeTimer = null;
         }
-        autoAttemptedRef.current = false;
+        // One auto-prompt per lock episode: do not reset autoAttemptedRef here,
+        // otherwise returning from background re-arms a second biometric prompt.
         abortPendingAutoPrompt();
         return;
       }
@@ -202,6 +204,9 @@ function PinLockContent() {
 
   const handlePasskeyUnlock = async () => {
     if (submitting || cooldownSeconds > 0) return;
+    // A deliberate manual passkey attempt also consumes this lock episode's
+    // single passkey prompt so a later visibility change cannot auto-prompt.
+    autoAttemptedRef.current = true;
     abortPendingAutoPrompt();
     setBiometricHint(null);
     setSubmitting(true);
