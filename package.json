@@ -8,6 +8,9 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:dom": "vitest run --project dom",
+    "test:fast": "vitest run --project unit --reporter=dot",
     "lint": "oxlint --deny-warnings",
     "preview": "vite preview",
     "security:check": "node scripts/security-check.mjs",
@@ -16,8 +19,10 @@
     "check:pii": "node scripts/check-pii.mjs",
     "check:pii:test": "node scripts/check-pii.test.mjs",
     "e2e": "node scripts/run-e2e.mjs",
+    "e2e:smoke": "python3 -u e2e/run_smoke.py",
     "hooks:install": "git config core.hooksPath .githooks",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run check:pii && npm run check:pii:test && npm run security:check -- --strict"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run check:pii && npm run check:pii:test && npm run security:check -- --strict",
+    "verify:quiet": "node scripts/verify-quiet.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.94.0",

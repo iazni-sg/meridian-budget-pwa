@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  __setPbkdf2IterationsForTest,
   decryptJson,
   deriveKey,
   encryptJson,
@@ -321,13 +322,17 @@ describe('validation', () => {
 });
 
 describe('crypto', () => {
+  beforeEach(() => {
+    __setPbkdf2IterationsForTest(null);
+  });
+
   it('derives an AES-GCM 256-bit key using PBKDF2-SHA256', async () => {
     const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const key = await deriveKey('1234', salt);
     expect(key.algorithm.name).toBe('AES-GCM');
     expect((key.algorithm as AesKeyAlgorithm).length).toBe(256);
     expect(key.extractable).toBe(false);
-  });
+  }, 15_000);
 
   it('encrypts and decrypts JSON payloads round-trip with fresh salt and IV', async () => {
     const payload = {
@@ -348,7 +353,7 @@ describe('crypto', () => {
 
     const decrypted = await decryptJson<typeof payload>(env1, '246810');
     expect(decrypted).toEqual(payload);
-  });
+  }, 15_000);
 
   it('decrypts legacy 210,000-iteration v1 envelopes cleanly for backward compatibility', async () => {
     const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
@@ -374,14 +379,14 @@ describe('crypto', () => {
       '246810',
     );
     expect(decoded).toEqual({ legacy: true, total: 99 });
-  });
+  }, 15_000);
 
   it('rejects wrong PIN with a descriptive error', async () => {
     const envelope = await encryptJson({ secret: 'meridian' }, '1357');
     await expect(decryptJson(envelope, '9999')).rejects.toThrow(
       /incorrect PIN|tampered/i,
     );
-  });
+  }, 15_000);
 
   it('rejects tampered ciphertext, IV, or malformed envelopes', async () => {
     const envelope = await encryptJson({ secret: 'meridian' }, '1357');
@@ -405,15 +410,17 @@ describe('crypto', () => {
     expect(isEncryptedEnvelope({ ...envelope, v: 2 })).toBe(false);
     expect(isEncryptedEnvelope({ ...envelope, alg: 'AES-CBC' })).toBe(false);
     expect(isEncryptedEnvelope({ ...envelope, ct: '' })).toBe(false);
-  });
+  }, 15_000);
 });
 
 describe('pinLock', () => {
   beforeEach(() => {
     localStorage.clear();
+    __setPbkdf2IterationsForTest(1000);
   });
 
   afterEach(() => {
+    __setPbkdf2IterationsForTest(null);
     vi.useRealTimers();
   });
 
@@ -687,6 +694,11 @@ describe('pinLock', () => {
 describe('vaultSecrets & bridge validation', () => {
   beforeEach(() => {
     localStorage.clear();
+    __setPbkdf2IterationsForTest(1000);
+  });
+
+  afterEach(() => {
+    __setPbkdf2IterationsForTest(null);
   });
 
   it('validates Apps Script Web App URLs and 256-bit bridge secrets strictly', () => {

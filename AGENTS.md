@@ -60,12 +60,21 @@ Use the `superpowers` methodology calibrated for Meridian's PWA architecture and
 
 ## 3. Mandatory Verification Gates
 
-Every code change must pass these checks before merging or pushing (see `meridian-qa-verify`):
+Every code change must pass these checks before merging or pushing (see `meridian-qa-verify` and [`docs/TESTING_GUIDELINES.md`](./docs/TESTING_GUIDELINES.md)):
+
+```bash
+npm run verify:quiet               # quiet 1-line-per-step full gate (preferred for agents)
+npm run test:fast                  # node-only pure unit tests (dot reporter, ~2-4s)
+npm run test:dom                   # jsdom component & security tests
+npm run e2e:smoke                  # fast 390x844 Dark/Light smoke check against :4173
+```
+
+Individual steps (when debugging a failure):
 
 ```bash
 npm run typecheck                  # tsc -b --noEmit (0 errors)
 npm run lint                       # oxlint (0 warnings, 0 errors)
-npm test                           # vitest run (all unit & parser tests)
+npm test                           # vitest run (unit + dom projects)
 npm run build                      # tsc -b && vite build (dist/ + Workbox SW)
 npm run security:check -- --strict # OSV.dev + npm audit + CISA KEV + PQC + CSP/secrets
 ```

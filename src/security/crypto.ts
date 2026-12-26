@@ -1,9 +1,30 @@
 import type { EncryptedEnvelope } from '../types/finance';
 
-const PBKDF2_ITERATIONS = 600_000;
+export const PBKDF2_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const MAX_PBKDF2_ITERATIONS = 5_000_000;
+
+let testPbkdf2IterationsOverride: number | null = null;
+
+/**
+ * Test-only override to speed up behavioral storage/PIN-lock tests under
+ * parallel Vitest workers. Guarded by MODE === 'test' so production builds
+ * always use the full 600,000 PBKDF2 iterations.
+ */
+export function __setPbkdf2IterationsForTest(iterations: number | null): void {
+  if (import.meta.env.MODE !== 'test') {
+    throw new Error('__setPbkdf2IterationsForTest is only allowed in test mode.');
+  }
+  testPbkdf2IterationsOverride = iterations;
+}
+
+function getEffectivePbkdf2Iterations(): number {
+  if (import.meta.env.MODE === 'test' && testPbkdf2IterationsOverride !== null) {
+    return testPbkdf2IterationsOverride;
+  }
+  return PBKDF2_ITERATIONS;
+}
 
 function getCrypto(): Crypto {
   if (typeof globalThis.crypto === 'undefined' || !globalThis.crypto.subtle) {
@@ -75,7 +96,7 @@ export function isEncryptedEnvelope(val: unknown): val is EncryptedEnvelope {
 export async function deriveKey(
   pin: string,
   salt: Uint8Array,
-  iterations: number = PBKDF2_ITERATIONS,
+  iterations: number = getEffectivePbkdf2Iterations(),
 ): Promise<CryptoKey> {
   const cryptoApi = getCrypto();
   const pinBytes = new TextEncoder().encode(pin);
@@ -121,7 +142,8 @@ export async function encryptJson(
 
   const salt = cryptoApi.getRandomValues(new Uint8Array(SALT_BYTES));
   const iv = cryptoApi.getRandomValues(new Uint8Array(IV_BYTES));
-  const key = await deriveKey(pin, salt, PBKDF2_ITERATIONS);
+  const effectiveIterations = getEffectivePbkdf2Iterations();
+  const key = await deriveKey(pin, salt, effectiveIterations);
   const plaintextBytes = new TextEncoder().encode(serialized);
 
   const cipherBuffer = await cryptoApi.subtle.encrypt(
@@ -136,7 +158,7 @@ export async function encryptJson(
   return {
     v: 1,
     alg: 'AES-GCM',
-    iter: PBKDF2_ITERATIONS,
+    iter: effectiveIterations,
     salt: bytesToBase64(salt),
     iv: bytesToBase64(iv),
     ct: bytesToBase64(new Uint8Array(cipherBuffer)),
