@@ -35,6 +35,7 @@ import { DividendCalendarCard } from './DividendCalendarCard';
 import { InvestmentsTab } from './InvestmentsTab';
 import { InsuranceProtectionCard } from './InsuranceProtectionCard';
 import { PerformanceChart } from './PerformanceChart';
+import { SgPlanningFireCard } from './SgPlanningFireCard';
 import { SingaporeWealthCard } from './SingaporeWealthCard';
 import { TickerDetailModal } from './TickerDetailModal';
 import '../styles/revamp.css';
@@ -52,6 +53,7 @@ export function AccountsInvestTab() {
     activeSheet,
     resolvedTheme,
     portfolio,
+    monthlySummary,
     netWorth,
     stealthMode,
     toggleStealthMode,
@@ -512,6 +514,13 @@ export function AccountsInvestTab() {
           <InsuranceProtectionCard
             policies={insurancePolicies}
             onSavePolicies={setInsurancePolicies}
+          />
+
+          <SgPlanningFireCard
+            accounts={data.accounts}
+            policies={insurancePolicies}
+            monthlySummary={monthlySummary}
+            netWorth={netWorth}
           />
 
           <button

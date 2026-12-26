@@ -101,8 +101,8 @@ Pure `src/services/` modules with synthetic unit tests first (zero new mandatory
 - [x] **Tab role swap (backward-compatible `NavTab` keys):** Tab 1 (`#nav-home`, **Home**) becomes a compact 5-card daily-action dashboard (`Safe-to-Spend & Pace`, paired `Expenses & Cash Flow` opening Sankey + 6-month Income Trend, `Net Worth Split`, auto-compact `Smart Insights`, `Recent Activity` + `See all`). Tab 3 (`#nav-overview`, **Activity**) becomes a slim transaction feed (1-line `#activity-month-strip`, collapsible `#activity-scheduled-card`, 4 daily groups above the fold).
 - [x] **Live Layout Editor wiring:** Both Home and Activity dynamically follow `getOrderedVisibleCards(userLayoutConfig, ...)`, upgrading legacy pre-U2 card IDs safely.
 
-### Track F10 — Singapore Planning & FIRE UI Wiring (`Accounts & CPF` Compact Section) `[QUEUED]`
-- [ ] **Compact `SG Planning & FIRE` tap-to-open section inside `Accounts & CPF`:** Mount below `SingaporeWealthCard` and `InsuranceProtectionCard` (zero new top-level tabs) to wire F8b `firePlanner.ts`, F8c beta `cpfProjector.ts` (labelled beta), F8d educational `ilpAnalyser.ts` (with educational disclaimer), and F9a retirement decumulation engines once merged.
+### Track F10 — Singapore Planning & FIRE UI Wiring (`Accounts & CPF` Compact Section) `[COMPLETE — PR #33]`
+- [x] **Compact `SG Planning & FIRE` segmented card inside `Accounts & CPF` (delivered):** `SgPlanningFireCard.tsx` mounted below `InsuranceProtectionCard` (zero new top-level tabs) with local-only controls and empty states. Four segments: **FIRE** (`firePlanner.ts` aggregates + household toggle), **CPF** (Beta; `cpfProjector.ts`), **ILP** (Educational; `ilpAnalyser.ts` fee drag + needs gap), **Later** (`cpfLifePayout.ts` with Standard=official 2026 table / Escalating estimate / Basic illustrative labels, `retirementDecumulation.ts` stress bands, `srsDecumulation.ts` tax view, `propertyEquity.ts` non-liquid bucket behind default-off explicit toggle). Read-only derived inputs; no Sheet schema, persistence or store changes.
 
 ---
 

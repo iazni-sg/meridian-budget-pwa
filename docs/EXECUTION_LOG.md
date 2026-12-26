@@ -875,3 +875,23 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - Relative link/screenshot existence check (README/SETUP/SECURITY): `62` links checked, `0` missing; `8/8` screenshots present at `780×1688`.
   - Playwright `e2e/run_qa.py` on built preview port `4173`: `12/12` scenarios passed, `0` console/page errors; preview stopped and port released.
 - **Not run:** remote GitHub Actions CI/Security Sentinel triggered by the PR; no merge/tag/release/deploy; no Notion/Supermemory/Sheet writes.
+
+---
+
+## Track F10 — SG Planning & FIRE Card Wiring (`2026-12-26`)
+- **Timestamp:** 2026-12-26T15:18:00+08:00
+- **Status:** IN REVIEW (feature branch `feat/f10-sg-planning-fire` from `main` `2c77211`; PR pending; not merged)
+- **Implemented:** New `src/components/SgPlanningFireCard.tsx` mounted in `AccountsInvestTab.tsx` Accounts & CPF sub-tab after `InsuranceProtectionCard` (`#card-sg-planning-fire`), zero new tabs, zero Sheet/store/persistence changes. Segmented tabs `#btn-f10-tab-fire/cpf/ilp/later` (role tab/tablist, aria-selected, `FIRE` default):
+  - **FIRE:** `buildFireInputFromAggregates` + `computeFirePlan`; household Individual/Couple toggle, editable current/target age; empty state for insufficient inputs.
+  - **CPF (Beta):** `buildCpfProjectionInputFromAccounts` + `projectCpfToAge55`; projected OA+SA at 55 and BRS/FRS/ERS gap/surplus; empty state without CPF balances.
+  - **ILP (Educational):** `analyseIlpFeeDrag` on recorded ILP policy + `computeInsuranceNeedsGap` on recorded policies with Low/Mid/High scenario select and engine educational disclaimers; empty state without policies.
+  - **Later (Beta):** `computeCpfLifePayouts` surfacing confidence labels (Standard = `Official 2026 table`; Escalating = `Estimate (CPF rule)`; Basic = `Illustrative model`), `computeRetirementDrawdown` baseline + early-bear ending balances, `projectSrsDecumulation` level withdrawal/tax (empty without SRS), `computePropertyEquityBucket` non-liquid bucket with explicit `#chk-f10-include-property` default OFF and property value/mortgage inputs; property never added to liquid totals.
+  - **Defaults chosen:** age 35, target retirement 55, CPF contributions disabled (wage not derivable), ILP 24 months paid / 15-yr projection / 1.5% policy fee / 1.2% fund OCF on first ILP policy, drawdown 30-yr horizon from current monthly expenses ×12, SRS start age 65 / 10-yr window / other chargeable income 0, property value/mortgage 0. All synthetic/derived read-only inputs; controls are local component state.
+- **Tests (Red-Green first):** `src/components/__tests__/SgPlanningFireCard.test.tsx` — 5 tests (default FIRE + 4 tabs; tab switching + Beta/Educational/confidence labels; property toggle default off + non-liquid label; empty states for no CPF/no policies/no SRS; insufficient FIRE inputs). Initial test run failed missing module before implementation.
+- **Gates run:**
+  - `npm run verify:quiet`: `PASS typecheck (916ms)` · `PASS lint (1.1s)` · `PASS test (22.6s) — 54 files / 475 tests` · `PASS build (5.3s)` · `PASS check:pii (307ms)` · `PASS check:pii:test (4.1s)` · `PASS security:check (3.3s)` · `PASS fixtures:check (1.2s)` · `ALL PASS (38.9s)`.
+  - Bundle audit: `NO_TEST_HOOK_LEAK`; `6e5` retained (`2` hits).
+  - `npm run e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `python3 -u e2e/run_qa.py`: **12/12** scenarios passed, `0` console/page errors; preview stopped/port released.
+  - Built-preview `390×844` Dark (FIRE/CPF/ILP/Later) + Light (Later) screenshots inspected; all tabs `overflow 0` and card `scrollWidth-clientWidth 0`; card mounted after Insurance (`after_insurance: true`); `0` console/page errors; labels, confidence tags and property toggle render cleanly without clipping.
+- **Not run:** no merge/deploy; UI/CSS protected PR flagged for Antigravity/I. M. final visual E2E; remote CI/Security Sentinel status on PR.
