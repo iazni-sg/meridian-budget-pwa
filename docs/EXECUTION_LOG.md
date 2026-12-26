@@ -819,3 +819,26 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `npm run verify:quiet`: `PASS typecheck (1.3s)` · `PASS lint (1.7s)` · `PASS test (22.1s) — 52 files / 465 tests` · `PASS build (5.8s)` · `PASS check:pii (299ms)` · `PASS check:pii:test (4.1s)` · `PASS security:check (2.7s)` · `PASS fixtures:check (1.1s)` · `ALL PASS (39.0s)`.
   - Bundle audit: `NO_TEST_HOOK_LEAK`; `6e5` retained (`2` hits in `dist/assets/index-*.js`), `600000` literal `0` hits.
 - **Not run:** Playwright local E2E not required for pure services per `docs/TESTING_GUIDELINES.md` path-gated matrix (CI `e2e-smoke` runs in GitHub Actions); historical pre-T1 entry above untouched.
+## Fix B — Home Current-Month Default & Incoming Roll-up (`2026-12-26`)
+- **Timestamp:** 2026-12-26T14:32:00Z
+- **Status:** IN PROGRESS (feature branch `fix/home-current-month-incoming`, PR pending against `main`; not merged)
+- **Base:** `origin/main` `8dfa1f6`
+- **Bug 2 — Home opened on latest-input month instead of current month**
+  - **Root cause (proven):** `src/utils/calculations.ts` `deriveInitialActiveMonth` returned the latest rich/real/valid transaction month (e.g., future April 2027), and `financeStore.tsx` initialised `activeMonth` from persisted `prefs.activeMonth` before deriving. Both paths let future/past input steer the opening month.
+  - **Failing-first tests:** `calculations.test.ts` — future/past latest-input month ignored, empty list returns current month, local-date boundary (`2026-12-31 23:30` → `2026-12`, `2027-01-01 00:30` → `2027-01`); `HomeTab.test.tsx` — opens current month with persisted `activeMonth: '2027-04'` and future input; Today button returns from a manually viewed month.
+  - **Fix:** `getCurrentYearMonth(now)` uses local `getFullYear`/`getMonth`; new `getLocalIsoDate`; `deriveInitialActiveMonth` always returns current local month; FinanceProvider startup ignores persisted `activeMonth`. Home `#btn-home-today` ("Today") returns to current month; Home-only per report — Overview shares `activeMonth` so startup-overview is also current, with no separate Overview Today button added.
+- **Bug 3 — Future-dated Home cards rolled up as "Incoming"**
+  - **Root cause (proven):** `HomeTab.tsx` rendered every `groupedByDate` date group directly; dates after local today were indistinguishable from posted days.
+  - **Failing-first tests:** `HomeTab.test.tsx` — future groups collapsed under Incoming, expand shows rows, all-future month shows no false empty state, filters partition Incoming, today/yesterday remain visible.
+  - **Fix:** date groups partition after owner/search/type/category filtering using local today (`group.date > todayIso`); one collapsible roll-up labelled exactly `Incoming` with count/net summary, `aria-expanded`/`aria-controls`, collapsed by default per viewed month; expanded keeps per-date subheads/rows; empty state only when both posted and incoming are empty; existing `Scheduled Upcoming` strip untouched.
+- **Screenshot-review catch & fix:** first Dark capture showed Today button pushing active December pill off-screen; narrowed Home pill range to `-2..+1` and corrected `.home-today-pill` specificity; re-captured and re-inspected clean.
+- **Gates run:**
+  - `npm run typecheck`: exit `0` · `npm run lint`: exit `0` (0 warnings/errors)
+  - `npm test`: `48` files / `424` tests passed (`+7` tests: 3 updated calculations + 5 new HomeTab)
+  - `npm run build`: PASS (`18` Workbox precache entries, `3080.42 KiB`)
+  - `npm run security:check -- --strict`: PASS — `0` Unmitigated Security Findings (`503` packages via OSV.dev, `0` active KEV)
+  - `npm run check:pii`: `PII_CLEAN (211 text files scanned)` · `check:pii:test`: `12/12` · `fixtures:check`: `FIXTURES_CLEAN`
+  - Playwright `e2e/run_qa.py` on built preview port `4173`: `12/12` scenarios passed, `0` console/page errors; preview stopped and port released.
+  - Built-preview browser checks (`390×844`): `{"home_overflow_initial":0,"today_button_visible":true,"jan_header_after_pill":"Net Cash Flow · January 2027","header_after_today_button":"Net Cash Flow · December 2026","incoming_visible_after_future_add":true,"incoming_aria_expanded_before":"false","incoming_aria_expanded_after":"true","incoming_summary":"Incoming | 1 entry · -S$50.00","light_overflow":0,"dark_overflow_end":0,"console_errors":0,"page_errors":0}`.
+  - Dark and Light `390×844` Home screenshots inspected (Today button, current month pill visible, Incoming collapsed and expanded) — zero overflow/overlap, `0` console/page errors.
+- **Not run:** remote GitHub Actions CI/Security Sentinel triggered by PR; no merge/deploy; no Sheet schema change.
