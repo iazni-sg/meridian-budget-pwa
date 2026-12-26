@@ -1,6 +1,6 @@
 # Meridian — Private Personal Finance PWA for Singapore
 
-Meridian is a free, browser-based personal-finance app for budgeting, bills, CPF/SRS tracking and investing. It runs entirely in your browser, keeps your data in a Google Sheet you own (or only on your device), and costs **$0/month** to run — no backend, no subscription, no ads.
+Meridian is a free, installable Progressive Web App (PWA) for budgeting, bills, CPF/SRS tracking and investing. It runs entirely in your browser, keeps your data in a Google Sheet you own (or only on your device), and costs **$0/month** to run — no backend, no subscription, no ads.
 
 - **Live app:** <https://iazni-sg.github.io/meridian-budget-pwa/>
 - **Version:** `1.0.0`
@@ -41,11 +41,11 @@ All screenshots use Meridian's built-in **synthetic Demo Mode** data — never r
 
 | Path | Best for | Setup | What you need |
 | --- | --- | --- | --- |
-| **1. Demo Mode / Local-Only Private Mode** | Trying the app or budgeting with zero cloud connection | **0 sec** | Nothing. Demo Mode is preloaded with synthetic data; switch to **Local Vault** for a browser-only ledger encrypted with a 6-digit PIN and recoverable with a 24-character Recovery Key. |
+| **1. Demo Mode / Local-Only Private Mode** | Trying the app or budgeting with zero cloud connection | **0 sec** | Nothing. Demo Mode is preloaded with synthetic data; switch to **Local Vault** for a browser-only ledger. Until you set a 6-digit PIN in **Vault → Security**, local vault data and snapshots are stored unencrypted in this browser; setting the PIN enables AES-256-GCM encryption and generates a 24-character Recovery Key. |
 | **2. Private Apps Script Bridge** *(recommended for live sync)* | **Any personal Google account** that wants automatic iPhone ↔ Google Sheets sync | **~2 min** | A blank `sheets.new` sheet and a copy-pasted Apps Script web app with a generated 256-bit secret. **No Google Cloud project, no OAuth consent screen, no 100-user testing cap.** |
 | **3. Self-hosted fork + BYO OAuth** | Developers who want direct browser OAuth or custom hosting | **~10 min** | Your own GitHub Pages/Vercel fork and a free Google Cloud OAuth Web Client ID. External **Testing** apps are capped at **100 test users** and authorizations expire after **7 days** — fine for personal use, not for a public audience. |
 
-Full step-by-step instructions (including iPhone installation, starter workbook import and troubleshooting) are in **[SETUP.md](./SETUP.md)**. Prefer no Google account at all? Start in **Demo Mode**, tap **No Google Sheets API? View Guide → Start Local-Only Mode**, and back up with **Sheets → Backup → Export JSON / Export All CSVs**. The synthetic 12-tab fixture in [`fixtures/starter-workbook/`](./fixtures/starter-workbook/) loads into either Demo Mode or a real Sheet.
+Full step-by-step instructions (including iPhone installation, starter workbook import and troubleshooting) are in **[SETUP.md](./SETUP.md)**. Prefer no Google account at all? Start in **Demo Mode**, tap **No Google Sheets API? View Guide → Start Local-Only Private Mode** (then set a 6-digit PIN in **Vault → Security** to encrypt local data), and back up with **Vault → Backup → Export JSON / Export All CSVs**. The synthetic 12-tab fixture in [`fixtures/starter-workbook/`](./fixtures/starter-workbook/) loads into either Demo Mode or a real Sheet.
 
 ### Install on iPhone (Safari)
 
@@ -55,7 +55,7 @@ Full step-by-step instructions (including iPhone installation, starter workbook 
 
 ### For developers (local setup)
 
-Requirements: **Git with SHA-256 object-format support** (Git ≥ 2.40; plain `git clone` can fail on Git older than 2.42 — use the `git init --object-format=sha256` bootstrap described in [AGENTS.md](./AGENTS.md) if needed), **Node.js 24 LTS** (the version pinned in GitHub Actions) and npm.
+Requirements: **Git with SHA-256 object-format support** (Git ≥ 2.40; if a plain `git clone` fails on older Git, use the `git init --object-format=sha256` bootstrap described in [AGENTS.md](./AGENTS.md)), **Node.js 24 LTS** (the version pinned in GitHub Actions) and npm.
 
 ```bash
 git clone https://github.com/iazni-sg/meridian-budget-pwa.git
@@ -67,10 +67,10 @@ npm run build            # tsc -b + Vite production build into dist/ with Workbo
 npm run preview          # serve the production build
 npm run verify           # typecheck, lint, unit tests, build, PII checks, security:check --strict
 npm run fixtures:check   # verify the synthetic starter workbook matches its generator
-npm run e2e              # start preview on :4173 and run Playwright E2E (needs Python 3 + Playwright)
+npm run e2e              # after npm run build; preview on :4173 + Playwright E2E (needs Python 3 + Playwright/Chromium)
 ```
 
-`npm run verify` maps to the same static gates used in CI: `typecheck`, `lint` (`oxlint --deny-warnings`), `test` (Vitest), `build`, `check:pii`, `check:pii:test` and `security:check -- --strict` (OSV.dev, npm audit, CISA KEV, PQC CBOM). `fixtures:check` and the Playwright E2E suite are separate CI / checkpoint steps.
+`npm run verify` runs the static verification gates: `typecheck`, `lint` (`oxlint --deny-warnings`), `test` (Vitest), `build`, `check:pii`, `check:pii:test` and `security:check -- --strict` (OSV.dev, npm audit, CISA KEV, PQC CBOM). CI runs those in the `CI` workflow plus `fixtures:check`; the weekly/push `Security Sentinel` workflow runs the strict security scan separately. Playwright E2E is a separate checkpoint step (build first, then install Playwright's Chromium once).
 
 ---
 
@@ -79,6 +79,7 @@ npm run e2e              # start preview on :4173 and run Playwright E2E (needs 
 Meridian is a five-tab mobile-first PWA: **Home · Accounts · Overview · Budgets · Vault**.
 
 ### Budget, spend and cashflow
+- **Current-month Home with Today + Incoming:** Home opens on the current local calendar month with a one-tap **Today** button, and future-dated entries in the viewed month stay collapsed under an **Incoming** roll-up until expanded.
 - **Monthly Safe-to-Spend** with a daily allowance and expandable unpaid-bill breakdown.
 - **50/30/20 and Flex budgets**, per-category rollover envelopes, and a **Quick UI Switcher** (Auto/Dark/Light theme, Standard/Compact density, Full/Simple preset, card reordering).
 - **Cashflow Sankey**, **spending-pace chart**, **Age of Money**, income trend, category donut and searchable transaction feed.
@@ -103,10 +104,10 @@ Meridian is a five-tab mobile-first PWA: **Home · Accounts · Overview · Budge
 - Clean CSV export with spreadsheet-formula-injection protection.
 
 ### Privacy and offline-first design
-- **No Meridian backend.** Computation, PDF parsing and encryption happen in your browser; optional sync talks directly to your own Google Sheet or your own Apps Script web app.
-- **Local vault encryption:** PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM, fixed 6-digit PIN with instant unlock, optional Face ID/Passkey (WebAuthn PRF), 24-character Recovery Key, inactivity auto-lock, exponential lockout and emergency wipe.
+- **No Meridian backend.** Computation and PDF parsing happen in your browser; optional sync talks directly to your own Google Sheet or your own Apps Script web app. OAuth access tokens stay in memory by default; when PIN lock is enabled a PIN-encrypted localStorage cache (`meridian_oauth_cache_v1`) can restore the live token session until it expires. Bridge URL/secret use the PIN-encrypted `meridian_bridge_vault_v1` envelope.
+- **Local vault encryption:** setting a 6-digit PIN in **Vault → Security** encrypts local vault data and snapshots in this browser with PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM, with instant unlock, optional Face ID/Passkey (WebAuthn PRF), a generated 24-character Recovery Key, inactivity auto-lock, exponential lockout and emergency wipe. **Until a PIN is set, Local Vault data and snapshots are stored unencrypted in browser storage** (Demo Mode uses synthetic data only).
 - **Offline PWA:** service worker precaches the app; Google API hosts are excluded from the cache (`NetworkOnly`); conflicting offline edits raise a merge banner instead of silently overwriting.
-- **OWASP-aligned controls** (not a certification or third-party audit): strict Content-Security-Policy and HTTP security headers, formula-injection sanitizers for every Sheet/CSV output, strict URL/ticker/date allowlists, PII redaction, secret-free exports and memory-only OAuth tokens by default. See **[SECURITY.md](./SECURITY.md)** for the canonical detail and the PQC/KEV posture.
+- **OWASP-aligned controls** (not a certification or third-party audit): strict meta Content-Security-Policy everywhere, full HTTP security headers when self-hosting on Vercel/header-compatible hosts via `vercel.json`, formula-injection sanitizers for every Sheet/CSV output, strict URL/ticker/date allowlists, PII redaction, secret-free exports and memory-only OAuth tokens by default. See **[SECURITY.md](./SECURITY.md)** for the canonical detail, caveats and PQC/KEV posture.
 
 ---
 
@@ -116,10 +117,11 @@ Meridian is not a Google Cloud app at all in Demo/Local or Apps Script Bridge mo
 
 | API / scope | What it is used for | When it is required | Least-privilege notes |
 | --- | --- | --- | --- |
-| **Google Sheets API v4** — `https://www.googleapis.com/auth/spreadsheets` | Read/write your chosen Google Sheet workbook and create/repair tabs and formulas | **Only** for the direct browser OAuth path (Option 3 / BYO OAuth). Not used in Demo/Local or Apps Script Bridge mode | Single scope; no Drive write, Gmail, Contacts, Calendar or profile scopes. Tokens have ~1-hour expiry and stay in memory by default (encrypted session cache only if you enable PIN lock). |
+| **Google Sheets API v4** — `https://www.googleapis.com/auth/spreadsheets` | Read/write your chosen Google Sheet workbook and create/repair tabs and formulas | **Only** for the direct browser OAuth path (Way 3 / BYO OAuth). Not used in Demo/Local or Apps Script Bridge mode | Single scope; no Drive write, Gmail, Contacts, Calendar or profile scopes. Tokens have ~1-hour expiry and stay in memory by default (PIN-encrypted localStorage token cache only if you enable PIN lock). |
 | **Google Drive API v3** — `https://www.googleapis.com/auth/drive.readonly` | Optional statement-folder scanner: list PDF/CSV files and download them in memory for local parsing | **Optional** for OAuth users only, after you tap **Grant Drive Read-Only**. The Bridge path uses its own folder allowlist instead | Read-only incremental consent (`include_granted_scopes`); no write/delete; skips Google Docs/Sheets; 25 MB file cap; files never persisted outside memory. |
-| **Google Identity Services (OAuth 2.0)** — `accounts.google.com/gsi/client` | Browser sign-in popups for the BYO OAuth path | **Only** for the BYO OAuth path; you supply your own free Google Cloud project client ID. Meridian has no auth server or client secret | Testing-mode External projects allow at most **100 listed test users** and test-user authorizations expire after **7 days** (Google docs: [OAuth app state](https://support.google.com/cloud/answer/15549945), [refresh-token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)). Use the Apps Script Bridge for unlimited personal use without these limits. |
+| **Google Identity Services (OAuth 2.0)** — `accounts.google.com/gsi/client` | Browser sign-in popups for the BYO OAuth path | **Only** for the BYO OAuth path; you supply your own free Google Cloud project client ID. Meridian has no auth server or client secret | Testing-mode External projects allow at most **100 listed test users** and test-user authorizations expire after **7 days** (Google docs: [OAuth app state](https://support.google.com/cloud/answer/15549945), [refresh-token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)). Use the Apps Script Bridge for personal sync without these OAuth limits (normal Google Sheets/Apps Script quotas still apply). |
 | **`=GOOGLEFINANCE(...)`** — evaluated inside **your own Sheet** | Live security prices, exchange rates and benchmarks (`CURRENCY:USDSGD`, `LON:CSPX`, etc.) | **Optional** for live market data; Demo Mode uses built-in sample prices | **No Google Finance API key or Google Cloud API exists/needed.** Google evaluates the formulas in your Sheet; Meridian reads computed values through the Sheets API (or your Apps Script Bridge). |
+| **Google Fonts** — `fonts.googleapis.com` / `fonts.gstatic.com` | Loads the Inter and JetBrains Mono web fonts used for page styling | Requested by `index.html` on first load (allowed by CSP); no account or financial data is sent | No Meridian server involved; the app is cached for offline use after first load. |
 | **Apps Script Bridge** — your own bound web app (`script.google.com`) | Two-way sync without a Google Cloud project or OAuth consent screen | **Recommended for personal live sync**; zero Cloud setup | Browser sends authenticated `POST` requests with a 256-bit secret; script runs as you in your Sheet with constant-time secret checks. Optional `MERIDIAN_ALLOWED_FOLDER_ID` limits Drive scanning. |
 | *Non-Google, optional:* **Twelve Data / EODHD** | Optional historical price backfill for the performance chart | Only if you paste your own API key into the backfill drawer | Key is held in memory for the request and never stored or synced; CSP allows `api.twelvedata.com` and `eodhd.com`. |
 
@@ -135,7 +137,7 @@ Meridian is not a Google Cloud app at all in Demo/Local or Apps Script Bridge mo
 - **No bank, broker or trading integrations:** Meridian imports CSV/PDF files only — it never logs into banks, places trades or moves money.
 - **Offline conflicts are manual:** Offline edits on two devices are detected and shown in a banner; you choose Smart Merge, Keep Local or Use Sheet. Local snapshots are capped (15), so export backups for long-term retention.
 - **Demo screenshots and fixtures:** All repo screenshots and fixtures use synthetic Demo Mode data. Demo Mode is an illustration, not your data.
-- **PWA quirks:** Install from Safari on iPhone; OAuth popups may be blocked by Safari if popups are disabled for the site (the Apps Script Bridge does not use popups). There is no native App Store app; clearing browser storage wipes unbacked local data.
+- **PWA quirks:** Install from Safari on iPhone; OAuth popups may be blocked by Safari if popups are disabled for the site (the Apps Script Bridge does not use popups). There is no native App Store app; clearing browser storage wipes unbacked local data. Local Vault/snapshots are unencrypted until you set a 6-digit PIN, and the client-side PIN lockout cannot stop offline guessing of a copied vault file — use a strong device passcode and keep backups safe.
 - **Estimates, not advice:** CPF/SRS/tax/retirement numbers are dated educational estimates with assumptions shown in-app, not official statements or financial advice. Verify with CPF Board, IRAS and your Sheet. The FIRE, CPF age-55 projector and ILP/insurance needs-gap pure engines currently live in `src/services/` **without UI cards**; remaining Track F9 items include UI cards for those engines, automated Light-mode visual audit, touch swipe actions and verified native bank layouts (see [`docs/ROADMAP.md`](./docs/ROADMAP.md)).
 - **Security scope:** The local vault protects data on your device while Meridian is locked; it does not protect a compromised Google account or a malicious browser extension. Security testing is automated and disclosed, not a third-party certification or audit.
 
@@ -150,7 +152,7 @@ Meridian is not a Google Cloud app at all in Demo/Local or Apps Script Bridge mo
 | Local vault | Web Crypto: PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM; WebAuthn PRF passkeys |
 | Data sync | User-owned Google Sheet via Sheets API v4 or private Apps Script Bridge |
 | Local parsing | `pdfjs-dist` web worker; no server upload |
-| Quality | Vitest 5 (47 test files / 417 tests on `main`), oxlint with zero-warning gate, Playwright E2E, custom security + PII checkers |
+| Quality | Vitest 5 unit/component tests, oxlint with zero-warning gate, Playwright E2E, custom security + PII checkers |
 
 ---
 
@@ -159,7 +161,7 @@ Meridian is not a Google Cloud app at all in Demo/Local or Apps Script Bridge mo
 - **[SETUP.md](./SETUP.md)** — detailed install, 3 ways to start, iPhone Add to Home Screen, starter workbook, optional OAuth and troubleshooting
 - **[SECURITY.md](./SECURITY.md)** — canonical security architecture, CSP/headers, vault cryptography, OWASP-aligned controls, PQC CBOM and KEV triage
 - **[fixtures/starter-workbook/README.md](./fixtures/starter-workbook/README.md)** — synthetic 12-tab starter workbook (`.xlsx`, `.json`, 12 CSVs) for testing
-- **[docs/ROADMAP.md](./docs/ROADMAP.md)** — current backlog and next slices (Tracks F9 and beyond)
+- **[docs/ROADMAP.md](./docs/ROADMAP.md)** — contributor engineering backlog and next slices (includes internal Track F9 labels; app release version is 1.0.0)
 - **[docs/EXECUTION_LOG.md](./docs/EXECUTION_LOG.md)** — dated implementation and verification ledger
 - **[docs/QA_REPORT.md](./docs/QA_REPORT.md)** — test matrix, E2E coverage and resolved defects
 - **[docs/SHEETS_SCHEMA.md](./docs/SHEETS_SCHEMA.md)** — Google Sheets tabs, columns and `GOOGLEFINANCE` / `SUMIFS` formulas

@@ -167,3 +167,9 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - `npm run typecheck` exit `0` · `npm run lint` exit `0` · `npm test`: `48` files, `424/424` tests passed (`HomeTab.test.tsx` `5/5`, updated calculations tests `3/3`).
 - `npm run build`: PASS (`18` precache entries, `3080.42 KiB`) · `security:check -- --strict`: PASS (`0` unmitigated, `503` pkgs, `0` KEV) · `PII_CLEAN` (`211` files) · `check:pii:test` `12/12` · `FIXTURES_CLEAN`.
 - Playwright `e2e/run_qa.py` on built preview (`:4173`): `12/12` passed (`0` console/page errors); browser instrumentation verified Today returns `January 2027 → December 2026`, Incoming starts collapsed (`aria-expanded=false`) and expands (`true`, `1 entry · -S$50.00`), zero horizontal overflow Dark/Light.
+
+## Public README, Version 1.0.0 & Screenshots QA (`docs/readme-public-refresh`, stacked on PR `#28`)
+- `npm run verify` exit `0`: `tsc -b --noEmit` `0` errors · `oxlint --deny-warnings` `0/0` · Vitest `48` files / `424/424` passed · Vite + Workbox build PASS (`18` precache, `3080.53 KiB`) · `PII_CLEAN` (`211` files) · `check:pii:test` `12/12` · `security:check -- --strict` PASS (`503` pkgs OSV.dev, `0` unmitigated, `0` KEV) · `fixtures:check` `FIXTURES_CLEAN`.
+- Playwright `e2e/run_qa.py` on built preview (`:4173`): `12/12` passed (`0` console/page errors, port released).
+- Relative links/screenshots: `62` relative links checked, `0` missing; all `8` screenshots present (`780×1688`, 390×844 @2x Demo Mode); Dark + Light screenshots visually inspected with zero overflow/console/page errors.
+- Fresh no-context reader test passed 8 public-visitor questions; found gaps (encryption-before-PIN, stale routes/way numbering, PQC/token wording, Recovery Key, Fonts disclosure, ROADMAP stale F6 labels, dev footnotes) were fixed and re-verified.

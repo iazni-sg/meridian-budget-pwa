@@ -1,5 +1,7 @@
 # Meridian PWA — Prioritized Future Roadmap & Prompt Backlog
 
+> Contributor/agent engineering backlog. The app release version is `1.0.0`; "v2"/"v3" and Tracks F0–F9 below are internal sheet-schema/feature-track labels, not app release versions.
+
 All v1 core upgrade stages (`Stages 0–6`), **Track B** (Google Drive Statement Folder Linking), and the **Seamless Apps Script Bridge / SG Bank Recurring Overlap Merge / Emerald Invest Chart** release are **COMPLETE** on `main` (`https://iazni-sg.github.io/meridian-budget-pwa/`).
 
 Use this backlog whenever picking up Meridian on a new session or coding harness. Read [`AGENTS.md`](../AGENTS.md) and `.agents/skills/` (`meridian-qa-verify`, `meridian-release-handoff`, `meridian-parser-tdd`, `security-sentinel`) first for verification gates, Pragmatic Superpowers calibration, and privacy invariants.
@@ -63,11 +65,11 @@ Make Meridian immediately testable by **anyone with any Gmail account** at `$0/m
 - [x] **Slice 4 — F5 UI Wiring (`5a28d73` + `fc7c2a5`):** Wired `#ov-card-insights` + `Smart Insights` `DetailSheetModal` (Price Hikes, Duplicates & Spikes, Linked Refunds & Net Spend), `#card-ai-snapshot` inside Vault Backup (`#chk-ai-include-amounts` unchecked by default; Markdown ratios-only, JSON opt-in), and iOS Shortcuts `?quickAdd=1` URL prefill in `App.tsx` + `QuickAddModal.tsx` (URL cleaned on consume/close) — verified with `Slice4Wiring.test.tsx` and Playwright E2E Scenario 11.
 - [ ] *Remaining optional polish (`390×844` automated Light screenshot audit & Activity/Home touch swipe actions) tracked under **Track F9**.*
 
-### Track F6 — Expanded SG Bank/Broker Parsers & Anonymized AI Export `[ENGINES COMPLETE — UI IN F7]` *(Includes Track A)*
+### Track F6 — Expanded SG Bank/Broker Parsers & Anonymized AI Export `[COMPLETE]` *(Includes Track A)*
 - [x] **Beta Citibank SG & HSBC SG CSV/PDF Routing (PR #5, `9621d96`):** Synthetic-first beta routing reusing the generic SG bank parser with explicit beta user warnings (no verified public layouts yet).
-- [x] **Beta Moomoo SG, Syfe & Endowus CSV Parsers (PR #4, `e58f906`):** Exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and deterministic dedup fingerprints (synthetic fixtures only; UI wiring queued in **F7a**).
+- [x] **Beta Moomoo SG, Syfe & Endowus CSV Parsers (PR #4, `e58f906`):** Exchange mapping (`NYSE:`, `NASDAQ:`, `SGX:`, `LON:`, `HKG:`) and deterministic dedup fingerprints (synthetic fixtures only; UI wiring shipped in **F7a**, PR `#23`).
 - [x] **Anonymized AI Snapshot Export Engine & Vault UI (PR #2 `e2a0550`, Slice 4a `5a28d73`):** Client-side Markdown/JSON exporter stripping merchant notes, account IDs, and exact balances by default (`#chk-ai-include-amounts` opt-in for JSON only).
-- [x] **Pure Importers, Policy Engine & Research (PR #6 `ad237fe`, PR #7 `74102cc`, PR #8 `f874219`, PR #9 `0e3265a`):** Merged `spendeeImporter.ts` (Spendee CSV migration w/ FX flags, category overrides & dedup), beta synthetic-first `stashawayParser.ts` (fractional shares, ETF mapping & dedup), `insurancePolicies.ts` (AIA+/SG protection & ILP metadata in `Settings.insurance_policies`, long/prefixed digit redaction, Paid-Up sum assured, CSV non-liquid separation & renewal reminders), and [`docs/SGFIREPLANNER-RESEARCH.md`](./SGFIREPLANNER-RESEARCH.md). UI wiring queued in **Track F7**.
+- [x] **Pure Importers, Policy Engine & Research (PR #6 `ad237fe`, PR #7 `74102cc`, PR #8 `f874219`, PR #9 `0e3265a`):** Merged `spendeeImporter.ts` (Spendee CSV migration w/ FX flags, category overrides & dedup), beta synthetic-first `stashawayParser.ts` (fractional shares, ETF mapping & dedup), `insurancePolicies.ts` (AIA+/SG protection & ILP metadata in `Settings.insurance_policies`, long/prefixed digit redaction, Paid-Up sum assured, CSV non-liquid separation & renewal reminders), and [`docs/SGFIREPLANNER-RESEARCH.md`](./SGFIREPLANNER-RESEARCH.md). UI wiring shipped in **Track F7** (PRs `#23–#24`).
 - [ ] *Verified native DBS/POSB, OCBC, Citi & HSBC layouts tracked under **Track F9**.*
 
 ### Track S5 — Repo Automation, Hygiene & Bundle Splitting `[COMPLETE]`
