@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PinLockScreen } from '../PinLockScreen';
 import { FinanceProvider } from '../../store/financeStore';
 import { enablePinLock, setPasskeyOnPinMeta } from '../../security/pinLock';
-import { encryptJson } from '../../security/crypto';
+import { __setPbkdf2IterationsForTest, encryptJson } from '../../security/crypto';
 
 async function seedLockedVaultWithPasskey() {
   await enablePinLock('123456');
@@ -34,6 +34,7 @@ describe('PinLockScreen passkey auto-prompt', () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    __setPbkdf2IterationsForTest(1000);
     setVisibilityState('visible');
     Object.defineProperty(window, 'isSecureContext', {
       configurable: true,
@@ -60,6 +61,7 @@ describe('PinLockScreen passkey auto-prompt', () => {
       value: origCredentials,
     });
     localStorage.clear();
+    __setPbkdf2IterationsForTest(null);
     vi.restoreAllMocks();
   });
 
