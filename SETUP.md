@@ -1,4 +1,4 @@
-# Meridian Setup Guide (\$0/month — Any Gmail Account + iPhone PWA)
+# Meridian Setup Guide ($0/month — Any Google Account + iPhone PWA)
 
 Meridian runs **100% in your browser** backed by your own Google Sheet — no backend server, no credit card, no Mac/Xcode, and no 7-day sideload expiry.
 
@@ -6,23 +6,24 @@ You can try **Demo Mode** or **Local-Only Private Mode** immediately at [`https:
 
 ---
 
-## Using Meridian Without Google Sheets API (During Testing or Permanently)
+## Three Ways to Get Started (All `$0/month`)
 
-If you do not have Google Sheets API access (for example while an OAuth app is in Google Cloud *Testing* mode, or if you prefer zero cloud connections), Meridian supports **3 free (`$0/month`) paths** — all accessible in-app via the **Quick UI Switcher** (palette icon in the TopBar) or **Sheets → Display**:
-
-1. **Local-Only Private Mode (Offline Vault — 0 sec):** Tap **No Google Sheets API? View Guide → Start Local-Only Mode**. The header pill switches to **`Local Vault`**. Your ledger, Goals & Debt, Rollovers, and preferences live strictly in your browser — set a **6-digit PIN** under **Sheets → Security** to encrypt everything with **AES-256-GCM** and save your **24-character Recovery Key** offline. Back up regularly via **Sheets → Backup → Export JSON / Export All CSVs**.
+1. **Demo Mode / Local-Only Private Mode (0 sec):** Open the live app and explore the built-in synthetic **Demo Mode**, or tap **No Google Sheets API? View Guide → Start Local-Only Mode**. The header pill switches to **`Local Vault`**. Your ledger, Goals & Debt, Rollovers, and preferences live strictly in your browser — set a **6-digit PIN** under **Sheets → Security** to encrypt everything with **AES-256-GCM** and save your **24-character Recovery Key** offline. Back up regularly via **Sheets → Backup → Export JSON / Export All CSVs**.
 2. **Private Apps Script Bridge (Recommended for Sync — ~2 min):** Connect a blank `sheets.new` Google Sheet using **Option 1** below. Requires **zero** Google Cloud Console APIs, zero OAuth *Testing* user caps, and zero 7-day consent expiry.
-3. **Import the Synthetic 12-Tab Starter Workbook (`fixtures/starter-workbook/`):**
-   - **No-API JSON Test:** Open **Sheets → Backup → Import JSON Backup** and choose [`fixtures/starter-workbook/meridian-starter-test-workbook.json`](./fixtures/starter-workbook/meridian-starter-test-workbook.json) to load complete synthetic Singapore transactions, rollover budgets, recurring bills, goals, accounts, and holdings.
-   - **Google Sheets Live Formula Test:** Upload [`fixtures/starter-workbook/meridian-starter-test-workbook.xlsx`](./fixtures/starter-workbook/meridian-starter-test-workbook.xlsx) to Google Drive, open with Google Sheets (**File → Save as Google Sheets**), and connect via Option 1 or Option 2.
+3. **Self-Hosted Fork + BYO OAuth (~10 min):** Follow **Option 2** below to host your own copy and use a free Google Cloud OAuth Web Client ID. External *Testing* apps allow up to 100 test users and expire test-user authorizations after 7 days.
+
+### Optional: Import the Synthetic 12-Tab Starter Workbook
+
+- **No-API JSON Test:** Open **Sheets → Backup → Import JSON Backup** and choose [`fixtures/starter-workbook/meridian-starter-test-workbook.json`](./fixtures/starter-workbook/meridian-starter-test-workbook.json) to load complete synthetic Singapore transactions, rollover budgets, recurring bills, goals, accounts, and holdings (works in Demo Mode or Local Vault).
+- **Google Sheets Live Formula Test:** Upload [`fixtures/starter-workbook/meridian-starter-test-workbook.xlsx`](./fixtures/starter-workbook/meridian-starter-test-workbook.xlsx) to Google Drive, open with Google Sheets (**File → Save as Google Sheets**), and connect via Option 1 or Option 2.
 
 ---
 
 ## Option 1 (Recommended for Any Gmail User): 2-Minute `sheets.new` Apps Script Bridge
 
 **Why this is the default path:**
-- Works with **any personal `@gmail.com` account** at **\$0/month**.
-- **Zero Google Cloud Console** setup, zero 100-user OAuth *Testing* cap, zero 1-hour token timeout, and zero 7-day consent expiry.
+- Works with **any personal Google account** (e.g., `@gmail.com`) at **\$0/month**.
+- **Zero Google Cloud Console** setup, zero 100-user OAuth *Testing* cap, zero OAuth token expiry, and zero 7-day consent expiry.
 - Meridian **automatically bootstraps all 8 core tabs + live `SUMIFS` / `GOOGLEFINANCE` formulas** (plus optional `Settings`, `NetWorth_Log`, hidden `Price_History`, and `Goals` tabs) on your very first Connect.
 - Your data stays strictly inside your own Google Sheet and your browser's **AES-256-GCM** encrypted vault.
 
@@ -73,7 +74,7 @@ If you do not have Google Sheets API access (for example while an OAuth app is i
 
 Use this option if you want to host your own copy of Meridian (GitHub Pages or Vercel) or prefer browser-native OAuth 2.0 popups instead of the Apps Script Bridge.
 
-> **Important Note on Google Cloud Free Tier:** Free Google Cloud OAuth apps in *Testing* mode cap at 100 manually listed Gmail test users and expire authorization every 7 days (access tokens last ~1 hour). For effortless personal iPhone sync, **Option 1** above is strongly recommended.
+> **Important Note on Google Cloud Free Tier:** External Google Cloud OAuth apps in *Testing* mode allow up to 100 manually listed test users and expire test-user authorizations every 7 days (access tokens last about 1 hour). For effortless personal iPhone sync, **Option 1** above is strongly recommended.
 
 ### 2.1 Fork & Deploy (\$0)
 - **GitHub Pages:** Fork the repository → **Settings → Pages → Build and deployment → Source: GitHub Actions**. Push to `main` and `.github/workflows/deploy.yml` publishes to `https://<your-github-username>.github.io/meridian-budget-pwa/`.

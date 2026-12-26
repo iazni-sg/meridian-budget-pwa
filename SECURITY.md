@@ -39,12 +39,12 @@ When hosted on Vercel (or any header-compatible static host using [`vercel.json`
 
 ---
 
-## 2. OAuth Least Privilege & Memory-Only Token Storage
+## 2. OAuth Least Privilege & Token Storage
 
-Implemented in [`src/services/googleAuth.ts`](./src/services/googleAuth.ts) and [`vite.config.ts`](./vite.config.ts):
+Implemented in [`src/services/googleAuth.ts`](./src/services/googleAuth.ts), [`src/security/vaultSecrets.ts`](./src/security/vaultSecrets.ts) and [`vite.config.ts`](./vite.config.ts):
 
-- **Minimal OAuth Scope:** Meridian requests only `https://www.googleapis.com/auth/spreadsheets` (`SHEETS_SCOPE`). It never requests broad Drive-wide scopes (`drive`), Gmail, contacts, or profile read permissions.
-- **Strictly In-Memory Tokens:** `accessToken` and `expiresAt` live only in module-scoped JavaScript variables in memory. They are **never** written to `localStorage`, `sessionStorage`, `IndexedDB`, or cookies.
+- **Minimal OAuth Scope:** Default sign-in requests only `https://www.googleapis.com/auth/spreadsheets` (`SHEETS_SCOPE`). Optional statement-folder scanning requests `https://www.googleapis.com/auth/drive.readonly` incrementally only after an explicit **Grant Drive Read-Only** action. Meridian never requests broad Drive write scopes, Gmail, contacts, or profile read permissions.
+- **In-Memory Tokens by Default:** `accessToken` and `expiresAt` live in module-scoped JavaScript variables in memory and are never written to `sessionStorage`, `IndexedDB`, cookies or Service Worker caches. When a PIN/Face ID vault is enabled, the token session may additionally be cached in the AES-256-GCM encrypted `meridian_oauth_cache_v1` envelope (PIN-bound, same expiry check, wiped on sign-out/wipe) so unlock can restore sync without a popup.
 - **Expiry Skew & Revocation:** `getValidToken()` invalidates tokens 30 seconds before expiration (`EXPIRY_SKEW_MS = 30_000`). Signing out or wiping the local vault clears memory immediately and calls Google Identity Services `oauth2.revoke(...)`.
 - **Service Worker `NetworkOnly` Exclusion:** [`vite.config.ts`](./vite.config.ts) explicitly configures Workbox runtime caching with `handler: 'NetworkOnly'` for:
   - `^https:\/\/sheets\.googleapis\.com\/.*`
@@ -93,7 +93,7 @@ Implemented in [`src/security/crypto.ts`](./src/security/crypto.ts), [`src/secur
   - Stored in a versioned envelope (`{ v: 1, alg: 'AES-GCM', iter, salt, iv, ct }`) across both `meridian_vault_data_v1` (all app data) and `meridian_snapshots_v1` (up to 15 local snapshots).
   - While locked, in-memory React state holds only an empty template (`createBlankTemplateData()`) so unauthenticated inspection reveals zero financial records.
 - **Zero Plaintext PIN Storage:**
-  - Enforces 4–8 numeric digits (`^\d{4,8}$`).
+  - New PINs are fixed 6 numeric digits (`^\d{6}$`, instant auto-unlock on the 6th digit); legacy 4–8 digit PINs remain accepted for unlock/backward compatibility.
   - `enablePinLock` persists only an encrypted verifier envelope (`VERIFIER_MAGIC = 'MERIDIAN_VAULT_OK'`) in `meridian_pin_meta_v1`; the PIN itself is never written to storage and is cleared from `activePinRef` on lock.
   - `setupPin` and `removePin` await full `localStorage` encryption/decryption persistence before flipping UI state (`QA-001` fix).
 - **Brute-Force Lockout, Auto-Lock & Emergency Wipe:**
@@ -111,7 +111,7 @@ Implemented in [`src/security/crypto.ts`](./src/security/crypto.ts), [`src/secur
 | --- | --- | --- |
 | **Vault Data at Rest** | `AES-256-GCM` + `PBKDF2-HMAC-SHA256` (`600,000` iter) | **Post-Quantum Ready (Grover >= 128-bit equivalent).** Zero RSA/ECDH key exchange in app-layer code. |
 | **TLS Transport** | Chrome / Edge / Firefox / iOS 26 + GitHub Pages / Vercel | Browser & CDN edge negotiate hybrid **X25519MLKEM768** (NIST FIPS 203 ML-KEM) automatically. Monitor W3C WebCrypto PQC (`ML-KEM`, `ML-DSA` FIPS 204) before adding future cloud key sharing. |
-| **Vite Dev Server RCE (`CVE-2026-140097`)** | CISA KEV added `2026-12-11` (`GHSA-p4f5-76q4-ffq7`) | **Patched / Mitigated:** Locked `vite@8.4.2` (`package.json` `^8.4.2`), past fixed `8.3.7` / `8.4.x` line; app deploys as a static bundle without exposing dev server (`--host`). |
+| **Vite Dev Server RCE (`CVE-2026-140097`)** | CISA KEV added `2026-12-11` (`GHSA-p4f5-76q4-ffq7`) | **Patched / Mitigated:** Locked `vite@8.4.4` (`package.json` `^8.4.4`), past fixed `8.3.7` / `8.4.x` line; app deploys as a static bundle without exposing dev server (`--host`). |
 | **CI Supply Chain (`CVE-2026-48027` / May 2026)** | GitHub Actions tag-redirect credential theft | **Mitigated:** Every Action in `.github/workflows/` (`setup-node`, `upload-pages-artifact`, `deploy-pages`, `github-script`) is pinned to its immutable 40-char commit SHA with minimal `permissions:`. |
 | **Node.js Runtime CVEs (`CVE-2026-111497` Brotli / Oct–Nov 2026)** | Node 20 EOL & runtime compression/parser patches | **Mitigated:** All CI workflows upgraded to **Node 24 LTS**. |
 | **PHP `php2shell` (`CVE-2026-109618`, `CVE-2026-109619`)** | CISA October 2026 critical PHP RCE | **Not Applicable:** Zero PHP runtime or code paths in Meridian (100% static browser PWA). |
@@ -122,7 +122,7 @@ Implemented in [`src/security/crypto.ts`](./src/security/crypto.ts), [`src/secur
 ## 7. Automated Security Watchdog & Dependency Audit Summary
 
 Meridian runs **continuous automated checks**:
-- **Local / CI CLI (`npm run security:check`):** Executes [`scripts/security-check.mjs`](./scripts/security-check.mjs), auditing **501 packages** live against OSV.dev, `npm audit`, live **CISA KEV** (last 90 days), **Node.js** LTS security lines, **PQC CBOM**, GitHub Actions SHA pins, HTTP headers, and secret exposure.
+- **Local / CI CLI (`npm run security:check`):** Executes [`scripts/security-check.mjs`](./scripts/security-check.mjs), auditing **503 packages** live against OSV.dev, `npm audit`, live **CISA KEV** (last 90 days), **Node.js** LTS security lines, **PQC CBOM**, GitHub Actions SHA pins, HTTP headers, and secret exposure.
 - **GitHub Actions Workflow ([`.github/workflows/security.yml`](./.github/workflows/security.yml)):** Runs on every push/PR and **every Monday at 10:00 SGT (`02:00 UTC`)**, automatically opening or commenting on a `[Security Sentinel]` GitHub Issue if any unmitigated `HIGH`/`CRITICAL` finding appears.
 - **Dependabot ([`.github/dependabot.yml`](./.github/dependabot.yml)) & Repo Alerts:** Weekly PRs for both `npm` packages and `github-actions` commit SHAs, plus GitHub Dependabot vulnerability alerts & secret-scanning push protection enabled.
 - **Portable Antigravity Skill ([`.agents/skills/security-sentinel`](./.agents/skills/security-sentinel/SKILL.md)):** Packaged so you and other GitHub users can apply this exact auditor + patcher across any stack (JS/TS, PHP, Python, Go, Rust, .NET).
@@ -130,7 +130,7 @@ Meridian runs **continuous automated checks**:
 | Check | Result | Scope & Details |
 | --- | --- | --- |
 | `npm audit` | **0 vulnerabilities** | Audited full dependency tree via `glob@^15.0.3` and `minimatch@^11.0.12` `overrides`: `0` info, `0` low, `0` moderate, `0` high, `0` critical. |
-| `npm run security:check -- --strict` | **PASS (0 critical, 0 high, 0 medium)** | Verified 501 lockfile packages against OSV.dev + CISA KEV `2026.12.11` + Actions SHA pins + PQC CBOM. |
+| `npm run security:check -- --strict` | **PASS — 0 unmitigated findings** | Verified 503 lockfile packages against OSV.dev + CISA KEV `2026.12.23` + Actions SHA pins + PQC CBOM. |
 
 ## Stage 5 additions (price history & benchmarks)
 - CSP `connect-src` additionally allows `https://api.twelvedata.com` and `https://eodhd.com`, used only when the user opts in to a historical price backfill. API keys are held in memory for the request and never persisted or synced.
