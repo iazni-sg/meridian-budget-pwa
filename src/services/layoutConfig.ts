@@ -24,7 +24,7 @@ export const DEFAULT_TAB_ORDER: NavTab[] = [
 export const TAB_DISPLAY_LABELS: Record<NavTab, string> = {
   home: 'Home',
   accounts: 'Accounts',
-  overview: 'Overview',
+  overview: 'Activity',
   budgets: 'Budgets',
   vault: 'Vault',
 };
@@ -34,9 +34,11 @@ export const TAB_CARD_DEFINITIONS: Record<
   ReadonlyArray<CardDefinition>
 > = {
   home: [
-    { id: 'home-hero', label: 'Cashflow Hero & 6-Month Bars' },
-    { id: 'home-scheduled', label: 'Upcoming Scheduled Bills' },
-    { id: 'home-feed', label: 'Grouped Transactions Feed' },
+    { id: 'home-safe-to-spend', label: 'Safe-to-Spend & Pace' },
+    { id: 'home-expenses-cashflow', label: 'Expenses & Cash Flow' },
+    { id: 'home-net-worth', label: 'Net Worth Split' },
+    { id: 'home-insights', label: 'Smart Insights' },
+    { id: 'home-recent-activity', label: 'Recent Activity' },
   ],
   accounts: [
     { id: 'accounts-hero', label: 'Total Portfolio Wealth & KPIs' },
@@ -47,11 +49,9 @@ export const TAB_CARD_DEFINITIONS: Record<
     { id: 'accounts-wallets', label: 'Wallets, CPF & SRS' },
   ],
   overview: [
-    { id: 'overview-summary', label: 'Expenses Donut & Cashflow' },
-    { id: 'overview-allocation', label: 'Safe-to-Spend & Pace' },
-    { id: 'overview-categories', label: 'Income Trend & Categories' },
-    { id: 'overview-sankey', label: 'Cashflow Sankey' },
-    { id: 'overview-pace', label: 'Spending Pace & Age of Money' },
+    { id: 'activity-summary', label: 'Month Totals Strip' },
+    { id: 'activity-scheduled', label: 'Upcoming Scheduled Bills' },
+    { id: 'activity-feed', label: 'Daily Grouped Transactions Feed' },
   ],
   budgets: [
     { id: 'budgets-allocation', label: '50/30/20 & Flex Envelopes' },

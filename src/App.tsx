@@ -72,11 +72,11 @@ export function App() {
 
         <main className="app-main" aria-hidden={locked}>
           {activeTab === 'home' && (
-            <HomeTab onOpenQuickAdd={openQuickAdd} onOpenSplit={openSplit} />
+            <OverviewTab onOpenQuickAdd={() => openQuickAdd(null)} />
           )}
           {activeTab === 'accounts' && <AccountsInvestTab />}
           {activeTab === 'overview' && (
-            <OverviewTab onOpenQuickAdd={() => openQuickAdd(null)} />
+            <HomeTab onOpenQuickAdd={openQuickAdd} onOpenSplit={openSplit} />
           )}
           {activeTab === 'budgets' && <BudgetsGoalsTab />}
           {activeTab === 'vault' && <SheetsVaultTab />}
