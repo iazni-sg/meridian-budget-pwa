@@ -148,3 +148,8 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - Playwright `e2e/run_qa.py` (refactored for 5-tab UI): `10/10` passed across `390×844` (OLED `#000000` + Light parity), `820×1180`, and `1440×900` (`0` console/page errors, `0` horizontal overflow, FAB/dock clearance verified, Bank Import compact row expand + non-overflowing sticky footer verified, Quick-Add `12+8→20`, mandatory `.ics` download).
 - Visual screenshot audit caught & fixed nested `RecurringTab` / `InvestmentsTab` card-order lookup inside `BudgetsGoalsTab` / `AccountsInvestTab`, darkened floating pill dock frost opacity (`0.96`), and refreshed `docs/screenshots/2-overview.png`, `3-activity.png`, `4-recurring.png`, `5-invest.png`, `6-sheets.png`. Port `4173` released cleanly.
 
+
+## Fix A QA — Single Passkey Auto-Prompt per Lock Episode (`fix/passkey-single-autoprompt`)
+- `npm run typecheck` exit `0` · `npm run lint` exit `0` · `npm test`: `48` files, `421/421` tests passed (adds `PinLockScreen.test.tsx` `4/4`).
+- `npm run build`: PASS (`18` precache entries, `3078.75 KiB`) · `security:check -- --strict`: PASS (`0` unmitigated, `503` pkgs, `0` KEV) · `PII_CLEAN` (`211` files) · `check:pii:test` `12/12` · `FIXTURES_CLEAN`.
+- Playwright `e2e/run_qa.py` on built preview (`:4173`): `12/12` passed (`0` console/page errors); browser instrumentation confirmed `credentials.get` auto-call count `1 → 1` across hidden→visible and `2` after a deliberate manual tap; Dark/Light `390×844` lock-screen screenshots inspected clean.
