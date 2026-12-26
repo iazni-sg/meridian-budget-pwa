@@ -102,6 +102,20 @@
   gap: 8px;
 }
 
+.home-month-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.home-today-pill {
+  border-color: var(--accent-emerald);
+  color: var(--accent-emerald);
+  font-weight: 700;
+}
+
 .month-pill-row {
   display: flex;
   align-items: center;
@@ -433,6 +447,64 @@
 .feed-day-rows {
   display: flex;
   flex-direction: column;
+}
+
+.feed-incoming-card {
+  gap: 8px;
+}
+
+.feed-incoming-toggle {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+
+.feed-incoming-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.feed-incoming-summary {
+  margin-left: auto;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.feed-incoming-chevron {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  transition: transform 0.15s ease;
+}
+
+.feed-incoming-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.feed-incoming-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.incoming-day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.incoming-day-group + .incoming-day-group {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .feed-txn-wrap + .feed-txn-wrap {

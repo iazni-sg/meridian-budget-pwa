@@ -685,16 +685,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return loadPlainVaultData() ?? createStarterSingaporeData();
   }, [initialPinMeta.enabled]);
 
-  const initialMonth = useMemo(() => {
-    if (
-      typeof initialPrefs.activeMonth === 'string' &&
-      /^\d{4}-\d{2}$/.test(initialPrefs.activeMonth)
-    ) {
-      return initialPrefs.activeMonth;
-    }
-    return deriveInitialActiveMonth(initialData);
-  }, [initialPrefs.activeMonth, initialData]);
-
   const [pinMeta, setPinMeta] = useState<PinLockMeta>(initialPinMeta);
   const [locked, setLocked] = useState<boolean>(initialPinMeta.enabled);
   const [lockReason, setLockReason] = useState<VaultLockReason>('startup');
@@ -702,7 +692,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<AppMode>(
     initialPrefs.mode === 'live' && checkGoogleSignedIn() ? 'live' : 'demo',
   );
-  const [activeMonth, setActiveMonthState] = useState<string>(initialMonth);
+  // "Always current month" on open: ignore any persisted last-viewed activeMonth.
+  const [activeMonth, setActiveMonthState] = useState<string>(() => getCurrentYearMonth());
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [stealthMode, setStealthMode] = useState<boolean>(
     Boolean(initialPrefs.stealthMode),
