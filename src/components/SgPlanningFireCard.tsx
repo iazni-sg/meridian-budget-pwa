@@ -43,7 +43,8 @@ const TABS: ReadonlyArray<{ id: PlanningTab; label: string }> = [
   { id: 'later', label: 'Later' },
 ];
 
-const CPF_KINDS = new Set(['CPF_OA', 'CPF_SA', 'CPF_MA', 'CPF_RA']);
+const CPF_PROJ_KINDS = new Set(['CPF_OA', 'CPF_SA', 'CPF_MA']);
+const CPF_OA_SA_KINDS = new Set(['CPF_OA', 'CPF_SA']);
 
 function toNumber(raw: string, fallback = 0): number {
   const parsed = Number(raw);
@@ -90,10 +91,24 @@ export function SgPlanningFireCard({
     netWorth.liquidNetWorthSgd ??
     netWorth.cashAndSavingsSgd + netWorth.investmentsSgd - netWorth.liabilitiesSgd;
 
-  const cpfAccountsTotal = useMemo(
+  const cpfRaBalance = useMemo(
     () =>
       accounts
-        .filter((a) => CPF_KINDS.has(a.kind))
+        .filter((a) => a.kind === 'CPF_RA')
+        .reduce((sum, a) => sum + (Number.isFinite(a.balanceSgd) ? a.balanceSgd : 0), 0),
+    [accounts],
+  );
+  const cpfOaSaTotal = useMemo(
+    () =>
+      accounts
+        .filter((a) => CPF_OA_SA_KINDS.has(a.kind))
+        .reduce((sum, a) => sum + (Number.isFinite(a.balanceSgd) ? a.balanceSgd : 0), 0),
+    [accounts],
+  );
+  const cpfOaSaMaTotal = useMemo(
+    () =>
+      accounts
+        .filter((a) => CPF_PROJ_KINDS.has(a.kind))
         .reduce((sum, a) => sum + (Number.isFinite(a.balanceSgd) ? a.balanceSgd : 0), 0),
     [accounts],
   );
@@ -118,7 +133,7 @@ export function SgPlanningFireCard({
   }, [summary, netWorth, household, currentAge, targetAge, liquidNetWorthSgd]);
 
   const cpfProjection = useMemo(() => {
-    if (cpfAccountsTotal <= 0) return null;
+    if (cpfOaSaMaTotal <= 0) return null;
     const input = buildCpfProjectionInputFromAccounts(accounts, {
       currentAge: cpfAge,
       currentYear: baseYear,
@@ -126,7 +141,7 @@ export function SgPlanningFireCard({
       includeContributions: false,
     });
     return projectCpfToAge55(input);
-  }, [accounts, cpfAccountsTotal, cpfAge, baseYear]);
+  }, [accounts, cpfOaSaMaTotal, cpfAge, baseYear]);
 
   const ilpPolicy = useMemo(
     () => policies.find((p) => p.isIlp || p.policyType === 'ILP'),
@@ -155,10 +170,27 @@ export function SgPlanningFireCard({
     });
   }, [policies, summary.totalIncomeSgd, netWorth.liabilitiesSgd, asOfDate]);
 
+  // Exclude MediSave (CPF_MA): CPF LIFE is funded only from RA (or OA+SA transferred at 55).
+  const cpfLifeBasis = useMemo(() => {
+    if (cpfRaBalance > 0) {
+      return { raSgd: cpfRaBalance, basisLabel: 'RA balance' };
+    }
+    if (cpfOaSaTotal <= 0) {
+      return null;
+    }
+    if (cpfProjection && cpfProjection.projectedAt55.combinedOaSaSgd > 0) {
+      return {
+        raSgd: cpfProjection.projectedAt55.combinedOaSaSgd,
+        basisLabel: 'projected OA+SA at 55',
+      };
+    }
+    return { raSgd: cpfOaSaTotal, basisLabel: 'current OA+SA' };
+  }, [cpfRaBalance, cpfProjection, cpfOaSaTotal]);
+
   const cpfLife = useMemo(() => {
-    if (cpfAccountsTotal <= 0) return null;
-    return computeCpfLifePayouts({ raAt55Sgd: cpfAccountsTotal, payoutStartAge: 65 });
-  }, [cpfAccountsTotal]);
+    if (!cpfLifeBasis) return null;
+    return computeCpfLifePayouts({ raAt55Sgd: cpfLifeBasis.raSgd, payoutStartAge: 65 });
+  }, [cpfLifeBasis]);
 
   const srsPlan = useMemo(() => {
     if (srsBalance <= 0) return null;
@@ -283,28 +315,37 @@ export function SgPlanningFireCard({
               <div className="f10-metrics">
                 <div className="f10-metric">
                   <span>FIRE number</span>
-                  <strong>{firePlan.fireNumberSgd !== null ? formatCurrency(firePlan.fireNumberSgd) : '—'}</strong>
+                  <strong className="tabular-num stealth-value">
+                    {firePlan.fireNumberSgd !== null ? formatCurrency(firePlan.fireNumberSgd) : '—'}
+                  </strong>
                 </div>
                 <div className="f10-metric">
                   <span>FI progress</span>
-                  <strong>{firePlan.fiProgressPct.toFixed(1)}%</strong>
+                  <strong className="tabular-num">{firePlan.fiProgressPct.toFixed(1)}%</strong>
                 </div>
                 <div className="f10-metric">
                   <span>Years to FI</span>
-                  <strong>{firePlan.yearsToFi !== null ? `${firePlan.yearsToFi.toFixed(1)} yrs` : '—'}</strong>
+                  <strong className="tabular-num">{firePlan.yearsToFi !== null ? `${firePlan.yearsToFi.toFixed(1)} yrs` : '—'}</strong>
                 </div>
                 <div className="f10-metric">
                   <span>Monthly savings</span>
-                  <strong>{formatCurrency(firePlan.monthlySavingsSgd)}</strong>
+                  <strong className="tabular-num stealth-value">{formatCurrency(firePlan.monthlySavingsSgd)}</strong>
                 </div>
               </div>
               <p className="f10-note">
                 {firePlan.mode === 'couple' ? 'Couple' : 'Individual'} · Real return{' '}
                 {firePlan.realReturnPct !== null ? pct(firePlan.realReturnPct) : '—'} · Withdrawal{' '}
                 {firePlan.assumptions.withdrawalRatePct}% · Target age {targetAge}
-                {firePlan.targetSolve
-                  ? ` · Required monthly savings ${firePlan.targetSolve.requiredMonthlySavingsSgd !== null ? formatCurrency(firePlan.targetSolve.requiredMonthlySavingsSgd) : '—'}`
-                  : ''}
+                {firePlan.targetSolve ? (
+                  <>
+                    {' '}· Required monthly savings{' '}
+                    <span className="tabular-num stealth-value">
+                      {firePlan.targetSolve.requiredMonthlySavingsSgd !== null
+                        ? formatCurrency(firePlan.targetSolve.requiredMonthlySavingsSgd)
+                        : '—'}
+                    </span>
+                  </>
+                ) : null}
               </p>
               {firePlan.warnings.length > 0 ? (
                 <p className="f10-warning">{firePlan.warnings[0]}</p>
@@ -341,11 +382,13 @@ export function SgPlanningFireCard({
               <div className="f10-metrics">
                 <div className="f10-metric">
                   <span>Projected OA+SA at 55 ({cpfProjection.turn55Year})</span>
-                  <strong>{formatCurrency(cpfProjection.projectedAt55.combinedOaSaSgd)}</strong>
+                  <strong className="tabular-num stealth-value">
+                    {formatCurrency(cpfProjection.projectedAt55.combinedOaSaSgd)}
+                  </strong>
                 </div>
                 <div className="f10-metric">
                   <span>FRS gap / surplus</span>
-                  <strong>
+                  <strong className="tabular-num stealth-value">
                     {cpfProjection.gapsAt55.frs.shortfallSgd > 0
                       ? `Gap ${formatCurrency(cpfProjection.gapsAt55.frs.shortfallSgd)}`
                       : `Surplus ${formatCurrency(cpfProjection.gapsAt55.frs.surplusSgd)}`}
@@ -356,8 +399,11 @@ export function SgPlanningFireCard({
                 {[cpfProjection.gapsAt55.brs, cpfProjection.gapsAt55.frs, cpfProjection.gapsAt55.ers].map(
                   (gap) => (
                     <div key={gap.tier} className="f10-row">
-                      <span>{gap.tier} target {formatCurrency(gap.targetSgd)}</span>
-                      <strong>
+                      <span>
+                        {gap.tier} target{' '}
+                        <span className="tabular-num stealth-value">{formatCurrency(gap.targetSgd)}</span>
+                      </span>
+                      <strong className="tabular-num stealth-value">
                         {gap.met
                           ? `Met (+${formatCurrency(gap.surplusSgd)})`
                           : `Short ${formatCurrency(gap.shortfallSgd)}`}
@@ -408,11 +454,15 @@ export function SgPlanningFireCard({
                   <div className="f10-metrics">
                     <div className="f10-metric">
                       <span>15-yr surrender ({ilpAnalysis.scenarios[ilpScenario].grossReturnPct}% gross)</span>
-                      <strong>{formatCurrency(ilpAnalysis.scenarios[ilpScenario].finalSurrenderValueSgd)}</strong>
+                      <strong className="tabular-num stealth-value">
+                        {formatCurrency(ilpAnalysis.scenarios[ilpScenario].finalSurrenderValueSgd)}
+                      </strong>
                     </div>
                     <div className="f10-metric">
                       <span>DIY advantage</span>
-                      <strong>{formatCurrency(ilpAnalysis.scenarios[ilpScenario].finalDiyAdvantageSgd)}</strong>
+                      <strong className="tabular-num stealth-value">
+                        {formatCurrency(ilpAnalysis.scenarios[ilpScenario].finalDiyAdvantageSgd)}
+                      </strong>
                     </div>
                   </div>
                 </>
@@ -421,7 +471,7 @@ export function SgPlanningFireCard({
                 <div className="f10-rows">
                   <div className="f10-row">
                     <span>Life cover gap (target {needsGap.targets.lifeIncomeMultiple}× income)</span>
-                    <strong>
+                    <strong className="tabular-num stealth-value">
                       {needsGap.life.gapSgd > 0
                         ? formatCurrency(needsGap.life.gapSgd)
                         : `Covered (${needsGap.life.coveragePct.toFixed(0)}%)`}
@@ -429,7 +479,7 @@ export function SgPlanningFireCard({
                   </div>
                   <div className="f10-row">
                     <span>Critical illness gap (target {needsGap.targets.ciIncomeMultiple}× income)</span>
-                    <strong>
+                    <strong className="tabular-num stealth-value">
                       {needsGap.criticalIllness.gapSgd > 0
                         ? formatCurrency(needsGap.criticalIllness.gapSgd)
                         : `Covered (${needsGap.criticalIllness.coveragePct.toFixed(0)}%)`}
@@ -437,7 +487,7 @@ export function SgPlanningFireCard({
                   </div>
                   <div className="f10-row">
                     <span>Annual premium / income</span>
-                    <strong>{needsGap.annualPremiumToIncomePct.toFixed(1)}%</strong>
+                    <strong className="tabular-num">{needsGap.annualPremiumToIncomePct.toFixed(1)}%</strong>
                   </div>
                 </div>
               ) : null}
@@ -458,42 +508,54 @@ export function SgPlanningFireCard({
           </div>
 
           <h3 className="f10-subhead">CPF LIFE monthly payout (from 65)</h3>
-          {!cpfLife ? (
-            <p className="f10-empty">No CPF balances for a CPF LIFE payout illustration.</p>
+          {!cpfLife || !cpfLifeBasis ? (
+            <p className="f10-empty">No CPF OA/SA/RA balances for a CPF LIFE payout illustration.</p>
           ) : (
-            <div className="f10-rows">
-              {(['standard', 'escalating', 'basic'] as const).map((plan) => {
-                const p = cpfLife.projections[plan];
-                const label =
-                  p.confidence === 'official_table'
-                    ? 'Official 2026 table'
-                    : p.confidence === 'official_rule_estimate'
-                      ? 'Estimate (CPF rule)'
-                      : 'Illustrative model';
-                return (
-                  <div key={plan} className="f10-row">
-                    <span>
-                      {p.label} <em className="f10-conf">{label}</em>
-                    </span>
-                    <strong>{formatCurrency(p.monthlyPayoutAtStartSgd)}/mo</strong>
-                  </div>
-                );
-              })}
-            </div>
+            <>
+              <p className="f10-note">
+                Basis: {cpfLifeBasis.basisLabel}{' '}
+                <span className="tabular-num stealth-value">{formatCurrency(cpfLifeBasis.raSgd)}</span>{' '}
+                (excludes MediSave).
+              </p>
+              <div className="f10-rows">
+                {(['standard', 'escalating', 'basic'] as const).map((plan) => {
+                  const p = cpfLife.projections[plan];
+                  const label =
+                    p.confidence === 'official_table'
+                      ? 'Official 2026 table'
+                      : p.confidence === 'official_rule_estimate'
+                        ? 'Estimate (CPF rule)'
+                        : 'Illustrative model';
+                  return (
+                    <div key={plan} className="f10-row">
+                      <span>
+                        {p.label} <em className="f10-conf">{label}</em>
+                      </span>
+                      <strong className="tabular-num stealth-value">
+                        {formatCurrency(p.monthlyPayoutAtStartSgd)}/mo
+                      </strong>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
 
           <h3 className="f10-subhead">Retirement drawdown stress bands</h3>
+          <p className="f10-note">Liquid portfolio only — excludes CPF LIFE &amp; SRS payouts.</p>
           {!baselineDrawdown || drawdown.status === 'invalid_inputs' ? (
             <p className="f10-empty">Insufficient drawdown inputs.</p>
           ) : (
             <div className="f10-rows">
               <div className="f10-row">
                 <span>Baseline 30-yr ending balance</span>
-                <strong>{formatCurrency(baselineDrawdown.finalBalanceSgd)}</strong>
+                <strong className="tabular-num stealth-value">
+                  {formatCurrency(baselineDrawdown.finalBalanceSgd)}
+                </strong>
               </div>
               <div className="f10-row">
                 <span>Early bear ending balance</span>
-                <strong>
+                <strong className="tabular-num stealth-value">
                   {earlyBearDrawdown ? formatCurrency(earlyBearDrawdown.finalBalanceSgd) : '—'}
                 </strong>
               </div>
@@ -507,7 +569,7 @@ export function SgPlanningFireCard({
             <div className="f10-rows">
               <div className="f10-row">
                 <span>Level annual withdrawal (10-yr window)</span>
-                <strong>
+                <strong className="tabular-num stealth-value">
                   {srsPlan.assumptions.plannedAnnualWithdrawalSgd !== null
                     ? formatCurrency(srsPlan.assumptions.plannedAnnualWithdrawalSgd)
                     : '—'}
@@ -515,7 +577,9 @@ export function SgPlanningFireCard({
               </div>
               <div className="f10-row">
                 <span>Estimated tax over window (50% taxable after age {SG_SRS_STATUTORY_RETIREMENT_AGE_FROM_JUL_2026})</span>
-                <strong>{formatCurrency(srsPlan.summary.totalEstimatedTaxSgd)}</strong>
+                <strong className="tabular-num stealth-value">
+                  {formatCurrency(srsPlan.summary.totalEstimatedTaxSgd)}
+                </strong>
               </div>
             </div>
           )}
@@ -555,11 +619,17 @@ export function SgPlanningFireCard({
             </label>
           </div>
           <p className="f10-note">
-            Non-liquid property equity: {formatCurrency(propertyBucket.netEquitySgd)} — excluded from liquid totals
+            Non-liquid property equity:{' '}
+            <span className="tabular-num stealth-value">{formatCurrency(propertyBucket.netEquitySgd)}</span>{' '}
+            — excluded from liquid totals
             {includeProperty ? ' (shown only in the drawdown illustration behind this toggle)' : ' (toggle off by default)'}.
           </p>
           {drawdown.propertyEquityIncluded ? (
-            <p className="f10-note">Drawdown starting portfolio includes {formatCurrency(drawdown.propertyEquitySgd)} non-liquid equity; this is optimistic.</p>
+            <p className="f10-note">
+              Drawdown starting portfolio includes{' '}
+              <span className="tabular-num stealth-value">{formatCurrency(drawdown.propertyEquitySgd)}</span>{' '}
+              non-liquid equity; this is optimistic.
+            </p>
           ) : null}
           {propertyBucket.warnings.length > 0 ? (
             <p className="f10-warning">{propertyBucket.warnings[0]}</p>

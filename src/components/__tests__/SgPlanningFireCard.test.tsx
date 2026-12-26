@@ -139,4 +139,58 @@ describe('SgPlanningFireCard', () => {
     });
     expect(screen.getByText(/Insufficient FIRE inputs/i)).toBeInTheDocument();
   });
+
+  it('wraps SGD currency figures in .stealth-value across all four tabs', () => {
+    renderCard();
+    for (const tabId of ['btn-f10-tab-fire', 'btn-f10-tab-cpf', 'btn-f10-tab-ilp', 'btn-f10-tab-later']) {
+      fireEvent.click(document.getElementById(tabId)!);
+      const panel = document.querySelector('.f10-panel');
+      expect(panel).toBeTruthy();
+      const stealthNodes = Array.from(panel!.querySelectorAll('.stealth-value'));
+      expect(stealthNodes.length).toBeGreaterThan(0);
+      expect(stealthNodes.some((n) => /S\$/.test(n.textContent ?? ''))).toBe(true);
+    }
+    expect(screen.getByText(/Liquid portfolio only — excludes CPF LIFE & SRS payouts/i)).toBeInTheDocument();
+  });
+
+  it('excludes MediSave (CPF_MA) from CPF LIFE payouts and uses CPF_RA when present', () => {
+    // 1. MediSave-only accounts show empty CPF LIFE state
+    const { unmount } = renderCard({
+      accounts: [{ id: 'ma', name: 'CPF MA', kind: 'CPF_MA', balanceSgd: 50000, institution: 'CPF', updatedAt: '2026-12-11' }],
+    });
+    fireEvent.click(document.getElementById('btn-f10-tab-later')!);
+    expect(screen.getByText(/No CPF OA\/SA\/RA balances for a CPF LIFE payout/i)).toBeInTheDocument();
+    unmount();
+
+    // 2. Changing CPF_MA does not alter CPF LIFE payouts when min(OA, 20k)+SA >= S$60k (extra-interest cap saturated)
+    const oaSaCapped: AccountItem[] = [
+      { id: 'oa', name: 'CPF OA', kind: 'CPF_OA', balanceSgd: 20000, institution: 'CPF', updatedAt: '2026-12-11' },
+      { id: 'sa', name: 'CPF SA', kind: 'CPF_SA', balanceSgd: 40000, institution: 'CPF', updatedAt: '2026-12-11' },
+    ];
+    const withoutMa = renderCard({ accounts: oaSaCapped });
+    fireEvent.click(document.getElementById('btn-f10-tab-later')!);
+    const panelWithoutMa = document.getElementById('f10-panel-later')!.textContent;
+    withoutMa.unmount();
+
+    const withLargeMa = renderCard({
+      accounts: [
+        ...oaSaCapped,
+        { id: 'ma-big', name: 'CPF MA', kind: 'CPF_MA', balanceSgd: 80000, institution: 'CPF', updatedAt: '2026-12-11' },
+      ],
+    });
+    fireEvent.click(document.getElementById('btn-f10-tab-later')!);
+    const panelWithMa = document.getElementById('f10-panel-later')!.textContent;
+    expect(panelWithMa).toBe(panelWithoutMa);
+    withLargeMa.unmount();
+
+    // 3. Explicit CPF_RA takes precedence over projected OA+SA
+    renderCard({
+      accounts: [
+        ...oaSaCapped,
+        { id: 'ra', name: 'CPF RA', kind: 'CPF_RA', balanceSgd: 220400, institution: 'CPF', updatedAt: '2026-12-11' },
+      ],
+    });
+    fireEvent.click(document.getElementById('btn-f10-tab-later')!);
+    expect(screen.getByText(/Basis: RA balance/i)).toBeInTheDocument();
+  });
 });
