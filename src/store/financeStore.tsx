@@ -94,6 +94,12 @@ import {
 } from '../services/googleAuth';
 import { buildIbkrImportPlan } from '../services/ibkrParser';
 import {
+  INSURANCE_POLICIES_SETTINGS_KEY,
+  parsePoliciesFromSettings,
+  serializePoliciesForSettings,
+  type InsurancePolicy,
+} from '../services/insurancePolicies';
+import {
   cloneCleanToNewSheet,
   diagnoseWorkbook,
   repairSpreadsheetInPlace,
@@ -226,6 +232,7 @@ interface StoredAppPrefs {
   uiPreset?: UiPreset;
   customBenchmarks?: string[];
   categoryStyles?: Record<string, CategoryStyle>;
+  insurancePolicies?: InsurancePolicy[];
   layoutConfig?: UserLayoutConfig;
   clientId: string;
   activeSheet: SheetRecord | null;
@@ -267,6 +274,8 @@ export interface FinanceContextValue {
   customBenchmarks: string[];
   categoryStyles: Record<string, CategoryStyle>;
   setCategoryStyle: (category: string, style: CategoryStyle | null) => void;
+  insurancePolicies: InsurancePolicy[];
+  setInsurancePolicies: (next: InsurancePolicy[]) => void;
   ownerFilter: string;
   setOwnerFilter: (owner: string) => void;
   availableOwners: string[];
@@ -762,6 +771,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+  const [insurancePolicies, setInsurancePoliciesState] = useState<InsurancePolicy[]>(
+    () => parsePoliciesFromSettings(initialPrefs.insurancePolicies),
+  );
+  const setInsurancePolicies = useCallback((next: InsurancePolicy[]) => {
+    setInsurancePoliciesState(
+      parsePoliciesFromSettings(serializePoliciesForSettings(next)),
+    );
+  }, []);
   const [ownerFilter, setOwnerFilter] = useState<string>('ALL');
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
@@ -996,6 +1013,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       uiPreset,
       customBenchmarks,
       categoryStyles,
+      insurancePolicies,
       layoutConfig: userLayoutConfig,
       clientId,
       activeSheet,
@@ -1016,6 +1034,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     uiPreset,
     customBenchmarks,
     categoryStyles,
+    insurancePolicies,
     userLayoutConfig,
     clientId,
     activeSheet,
@@ -2027,6 +2046,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                   ui_preset: uiPreset,
                   custom_benchmarks: customBenchmarks.join(','),
                   category_styles: serializeCategoryStyles(categoryStyles),
+                  [INSURANCE_POLICIES_SETTINGS_KEY]:
+                    serializePoliciesForSettings(insurancePolicies),
                   drive_statement_folder: serializeDriveFolderConfig(driveFolder),
                 },
                 includePriceHistory: true,
@@ -2119,6 +2140,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       uiPreset,
       customBenchmarks,
       categoryStyles,
+      insurancePolicies,
       driveFolder,
       persistSnapshotList,
       withDailyCheckpoint,
@@ -2968,6 +2990,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (typeof settings.category_styles === 'string') {
         setCategoryStylesState(parseCategoryStyles(settings.category_styles));
       }
+      if (typeof settings[INSURANCE_POLICIES_SETTINGS_KEY] === 'string') {
+        setInsurancePoliciesState(
+          parsePoliciesFromSettings(settings[INSURANCE_POLICIES_SETTINGS_KEY]),
+        );
+      }
       if (typeof settings.drive_statement_folder === 'string') {
         const remoteDrive = parseDriveFolderConfigJson(
           settings.drive_statement_folder,
@@ -3092,6 +3119,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       ui_preset: uiPreset,
       custom_benchmarks: customBenchmarks.join(','),
       category_styles: serializeCategoryStyles(categoryStyles),
+      [INSURANCE_POLICIES_SETTINGS_KEY]:
+        serializePoliciesForSettings(insurancePolicies),
       drive_statement_folder: serializeDriveFolderConfig(driveFolder),
     };
   }, [
@@ -3102,6 +3131,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     uiPreset,
     customBenchmarks,
     categoryStyles,
+    insurancePolicies,
     driveFolder,
   ]);
 
@@ -5351,6 +5381,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       customBenchmarks,
       categoryStyles,
       setCategoryStyle,
+      insurancePolicies,
+      setInsurancePolicies,
       ownerFilter,
       setOwnerFilter,
       availableOwners,
@@ -5512,6 +5544,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       customBenchmarks,
       categoryStyles,
       setCategoryStyle,
+      insurancePolicies,
+      setInsurancePolicies,
       ownerFilter,
       availableOwners,
       isOffline,
