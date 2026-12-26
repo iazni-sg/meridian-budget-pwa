@@ -16,7 +16,13 @@ import { exportTabCsv } from '../services/csvExport';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { useFinance } from '../store/financeStore';
 import type { Transaction, TransactionType } from '../types/finance';
-import { formatCurrency, formatMonthLabel, shiftYearMonth } from '../utils/calculations';
+import {
+  formatCurrency,
+  formatMonthLabel,
+  getCurrentYearMonth,
+  getLocalIsoDate,
+  shiftYearMonth,
+} from '../utils/calculations';
 import { BrandMonogramBadge } from './BrandMonogramBadge';
 import { CategoryIconBadge } from './CategoryIconBadge';
 import type { SplitPrefillData } from './QuickAddModal';
@@ -32,9 +38,9 @@ export interface HomeTabProps {
 
 function formatDayHeading(isoDate: string): string {
   const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const y = new Date(now.getTime() - 86_400_000);
-  const yesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+  const today = getLocalIsoDate(now);
+  const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yesterday = getLocalIsoDate(y);
   if (isoDate === today) return 'Today';
   if (isoDate === yesterday) return 'Yesterday';
   const parts = isoDate.split('-');
@@ -90,6 +96,11 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
   const [bankImportOpen, setBankImportOpen] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [selectedTxnId, setSelectedTxnId] = useState<string | null>(null);
+  const [incomingOpenMonth, setIncomingOpenMonth] = useState<string | null>(null);
+
+  const currentMonth = getCurrentYearMonth();
+  const todayIso = getLocalIsoDate();
+  const incomingOpen = incomingOpenMonth === activeMonth;
 
   const visibleActivityCards = useMemo(
     () => getOrderedVisibleCards(userLayoutConfig, 'overview'),
@@ -98,7 +109,6 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
 
   const monthPills = useMemo(
     () => [
-      shiftYearMonth(activeMonth, -3),
       shiftYearMonth(activeMonth, -2),
       shiftYearMonth(activeMonth, -1),
       activeMonth,
@@ -193,6 +203,17 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
     return Array.from(map.values());
   }, [filteredTxns]);
 
+  const { postedGroups, incomingGroups, incomingCount, incomingNet } = useMemo(() => {
+    const posted = groupedByDate.filter((group) => group.date <= todayIso);
+    const incoming = groupedByDate.filter((group) => group.date > todayIso);
+    return {
+      postedGroups: posted,
+      incomingGroups: incoming,
+      incomingCount: incoming.reduce((count, group) => count + group.items.length, 0),
+      incomingNet: incoming.reduce((sum, group) => sum + group.net, 0),
+    };
+  }, [groupedByDate, todayIso]);
+
   const handleExportCsv = () => {
     const csv = exportTabCsv('Transactions', { ...data, transactions: filteredTxns });
     triggerCsvDownload(csv, `meridian-transactions-${activeMonth}.csv`);
@@ -201,6 +222,93 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
 
   const hasActiveFilter =
     searchQuery.trim() !== '' || typeFilter !== 'ALL' || categoryFilter !== 'ALL';
+
+  const renderTxnRows = (group: { date: string; items: Transaction[] }) =>
+    group.items.map((txn) => {
+      const isTransfer = txn.entryStatus === 'Transfer';
+      const isSelected = selectedTxnId === txn.id;
+      const title = unsanitizeDisplay(txn.note || txn.category);
+      const subParts = [unsanitizeDisplay(txn.category)];
+      if (txn.subcategory) subParts.push(unsanitizeDisplay(txn.subcategory));
+      if (txn.account) subParts.push(unsanitizeDisplay(txn.account));
+      return (
+        <div key={txn.id} className="feed-txn-wrap">
+          <button
+            type="button"
+            className="feed-txn-row"
+            onClick={() => setSelectedTxnId((cur) => (cur === txn.id ? null : txn.id))}
+          >
+            <CategoryIconBadge
+              category={txn.category}
+              customStyles={categoryStyles}
+              size={38}
+            />
+            <div className="feed-txn-main">
+              <div className="feed-txn-title">{title}</div>
+              <div className="feed-txn-sub">{subParts.join(' · ')}</div>
+            </div>
+            <div className="feed-txn-right">
+              <span
+                className={`feed-txn-amt tabular-num stealth-value ${
+                  isTransfer
+                    ? 'text-sky'
+                    : txn.type === 'Income'
+                      ? 'text-pos'
+                      : ''
+                }`}
+              >
+                {isTransfer ? '' : txn.type === 'Income' ? '+' : '-'}
+                {formatCurrency(txn.amountSgd, 'SGD')}
+              </span>
+              {isTransfer ? (
+                <span className="pill pill-sky pill-xs">Transfer</span>
+              ) : null}
+            </div>
+          </button>
+
+          {isSelected ? (
+            <div className="feed-txn-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => {
+                  setSelectedTxnId(null);
+                  onOpenQuickAdd(txn);
+                }}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => {
+                  setSelectedTxnId(null);
+                  onOpenSplit({
+                    date: txn.date,
+                    type: txn.type,
+                    totalAmount: txn.amountSgd,
+                    note: unsanitizeDisplay(txn.note),
+                  });
+                }}
+              >
+                <Split size={13} aria-hidden="true" /> Split
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-compact"
+                onClick={() => {
+                  setSelectedTxnId(null);
+                  deleteTransaction(txn.id);
+                  pushToast('info', 'Transaction deleted.');
+                }}
+              >
+                <Trash2 size={13} aria-hidden="true" /> Delete
+              </button>
+            </div>
+          ) : null}
+        </div>
+      );
+    });
 
   const cardById: Record<string, ReactNode> = {
     'activity-summary': (
@@ -294,7 +402,57 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
         className="home-feed-list"
         aria-label="Transactions grouped by date"
       >
-        {groupedByDate.length === 0 ? (
+        {incomingGroups.length > 0 ? (
+          <div className="card feed-day-card feed-incoming-card">
+            <button
+              id="btn-toggle-incoming"
+              type="button"
+              className="feed-incoming-toggle"
+              aria-expanded={incomingOpen}
+              aria-controls="incoming-feed"
+              onClick={() =>
+                setIncomingOpenMonth((current) => (current === activeMonth ? null : activeMonth))
+              }
+            >
+              <span className="feed-incoming-title">Incoming</span>
+              <span className="feed-incoming-summary tabular-num">
+                {incomingCount} {incomingCount === 1 ? 'entry' : 'entries'} ·{' '}
+                <span className="stealth-value">
+                  {incomingNet >= 0 ? '+' : ''}
+                  {formatCurrency(incomingNet, 'SGD')}
+                </span>
+              </span>
+              <ChevronRight
+                size={16}
+                aria-hidden="true"
+                className={`feed-incoming-chevron${incomingOpen ? ' is-open' : ''}`}
+              />
+            </button>
+
+            {incomingOpen ? (
+              <div id="incoming-feed" className="feed-incoming-groups">
+                {incomingGroups.map((group) => (
+                  <div key={group.date} className="incoming-day-group">
+                    <div className="feed-day-header">
+                      <span className="feed-day-title">{formatDayHeading(group.date)}</span>
+                      <span
+                        className={`feed-day-net tabular-num stealth-value ${
+                          group.net >= 0 ? 'text-pos' : 'text-muted'
+                        }`}
+                      >
+                        {group.net >= 0 ? '+' : ''}
+                        {formatCurrency(group.net, 'SGD')}
+                      </span>
+                    </div>
+                    <div className="feed-day-rows">{renderTxnRows(group)}</div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {postedGroups.length === 0 && incomingGroups.length === 0 ? (
           <div className="card empty-feed-card">
             <p className="text-muted" style={{ margin: 0 }}>
               No transactions for {formatMonthLabel(activeMonth)}
@@ -302,7 +460,7 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
             </p>
           </div>
         ) : (
-          groupedByDate.map((group) => (
+          postedGroups.map((group) => (
             <div key={group.date} className="card feed-day-card">
               <div className="feed-day-header">
                 <span className="feed-day-title">{formatDayHeading(group.date)}</span>
@@ -316,93 +474,7 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
                 </span>
               </div>
 
-              <div className="feed-day-rows">
-                {group.items.map((txn) => {
-                  const isTransfer = txn.entryStatus === 'Transfer';
-                  const isSelected = selectedTxnId === txn.id;
-                  const title = unsanitizeDisplay(txn.note || txn.category);
-                  const subParts = [unsanitizeDisplay(txn.category)];
-                  if (txn.subcategory) subParts.push(unsanitizeDisplay(txn.subcategory));
-                  if (txn.account) subParts.push(unsanitizeDisplay(txn.account));
-                  return (
-                    <div key={txn.id} className="feed-txn-wrap">
-                      <button
-                        type="button"
-                        className="feed-txn-row"
-                        onClick={() => setSelectedTxnId((cur) => (cur === txn.id ? null : txn.id))}
-                      >
-                        <CategoryIconBadge
-                          category={txn.category}
-                          customStyles={categoryStyles}
-                          size={38}
-                        />
-                        <div className="feed-txn-main">
-                          <div className="feed-txn-title">{title}</div>
-                          <div className="feed-txn-sub">{subParts.join(' · ')}</div>
-                        </div>
-                        <div className="feed-txn-right">
-                          <span
-                            className={`feed-txn-amt tabular-num stealth-value ${
-                              isTransfer
-                                ? 'text-sky'
-                                : txn.type === 'Income'
-                                  ? 'text-pos'
-                                  : ''
-                            }`}
-                          >
-                            {isTransfer ? '' : txn.type === 'Income' ? '+' : '-'}
-                            {formatCurrency(txn.amountSgd, 'SGD')}
-                          </span>
-                          {isTransfer ? (
-                            <span className="pill pill-sky pill-xs">Transfer</span>
-                          ) : null}
-                        </div>
-                      </button>
-
-                      {isSelected ? (
-                        <div className="feed-txn-actions">
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-compact"
-                            onClick={() => {
-                              setSelectedTxnId(null);
-                              onOpenQuickAdd(txn);
-                            }}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-compact"
-                            onClick={() => {
-                              setSelectedTxnId(null);
-                              onOpenSplit({
-                                date: txn.date,
-                                type: txn.type,
-                                totalAmount: txn.amountSgd,
-                                note: unsanitizeDisplay(txn.note),
-                              });
-                            }}
-                          >
-                            <Split size={13} aria-hidden="true" /> Split
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-compact"
-                            onClick={() => {
-                              setSelectedTxnId(null);
-                              deleteTransaction(txn.id);
-                              pushToast('info', 'Transaction deleted.');
-                            }}
-                          >
-                            <Trash2 size={13} aria-hidden="true" /> Delete
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
+              <div className="feed-day-rows">{renderTxnRows(group)}</div>
             </div>
           ))
         )}
@@ -416,19 +488,30 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
 
       {/* Month Pill Strip + Quick Actions */}
       <div className="home-top-strip">
-        <div className="month-pill-row" role="tablist" aria-label="Select month">
-          {monthPills.map((ym) => (
-            <button
-              key={ym}
-              type="button"
-              role="tab"
-              aria-selected={ym === activeMonth}
-              className={`month-pill-btn${ym === activeMonth ? ' is-active' : ''}`}
-              onClick={() => setActiveMonth(ym)}
-            >
-              {shortMonthLabel(ym)}
-            </button>
-          ))}
+        <div className="home-month-cluster">
+          <button
+            id="btn-home-today"
+            type="button"
+            className="month-pill-btn home-today-pill"
+            aria-label={`Jump to current month (${formatMonthLabel(currentMonth)})`}
+            onClick={() => setActiveMonth(currentMonth)}
+          >
+            Today
+          </button>
+          <div className="month-pill-row" role="tablist" aria-label="Select month">
+            {monthPills.map((ym) => (
+              <button
+                key={ym}
+                type="button"
+                role="tab"
+                aria-selected={ym === activeMonth}
+                className={`month-pill-btn${ym === activeMonth ? ' is-active' : ''}`}
+                onClick={() => setActiveMonth(ym)}
+              >
+                {shortMonthLabel(ym)}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="home-quick-actions">

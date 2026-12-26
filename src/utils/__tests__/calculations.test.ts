@@ -420,13 +420,25 @@ describe('Stage 3 integrity fixes, Net Worth deltas & initial month detection', 
     expect(wants.actualSgd).toBe(150);
   });
 
-  it('prefers real Income+Spend month over leftover starter demo transactions in deriveInitialActiveMonth', () => {
+  it('uses the current local calendar month even when the latest input is in a future or past month', () => {
     const mixed: Transaction[] = [
       { id: 'txn-dec-01', date: '2026-12-01', type: 'Income', category: 'Salary', amountSgd: 6500, note: 'Demo' },
       { id: 'real-1', date: '2026-11-04', type: 'Income', category: 'Salary', amountSgd: 5200, note: 'Real salary' },
-      { id: 'real-2', date: '2026-11-15', type: 'Expense', category: 'Groceries', amountSgd: 210, note: 'Real grocery' },
+      { id: 'future-1', date: '2027-04-12', type: 'Income', category: 'Salary', amountSgd: 7000, note: 'Future month' },
+      { id: 'future-2', date: '2027-04-15', type: 'Expense', category: 'Groceries', amountSgd: 210, note: 'Future spend' },
     ];
-    expect(deriveInitialActiveMonth(mixed)).toBe('2026-11');
+    expect(deriveInitialActiveMonth(mixed, new Date(2026, 11, 26, 9, 0, 0))).toBe('2026-12');
+  });
+
+  it('returns the current month with an empty transaction list', () => {
+    expect(deriveInitialActiveMonth([], new Date(2026, 11, 26, 9, 0, 0))).toBe('2026-12');
+    expect(getCurrentYearMonth(new Date(2027, 3, 2, 8, 0, 0))).toBe('2027-04');
+  });
+
+  it('formats current year-month with local date getters across a UTC/SGT month boundary', () => {
+    // Local Dec 31 2026 23:30 and local Jan 1 2027 00:30 must follow the local calendar month.
+    expect(getCurrentYearMonth(new Date(2026, 11, 31, 23, 30, 0))).toBe('2026-12');
+    expect(getCurrentYearMonth(new Date(2027, 0, 1, 0, 30, 0))).toBe('2027-01');
   });
 
   it('computes Net Worth MoM/YTD deltas, allocation segments, and deduplicates daily checkpoints', () => {

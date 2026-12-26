@@ -163,3 +163,7 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - `npm run check:pii`: `PII_CLEAN (220 text files scanned)` · `npm run check:pii:test`: `12/12` cases passed · `npm run fixtures:check`: `FIXTURES_CLEAN`.
 - PII grep audit (`U[0-9]{7}`, 16-digit card pattern, spreadsheet URLs): only pre-existing synthetic fixtures (`U0000000`, `0000-0000-0000-1234`, placeholder Sheet URLs); zero matches in new F9a files.
 - **Not run (not applicable):** Playwright `e2e/run_qa.py` and `390×844` Dark/Light screenshots — pure `src/services/` slice with zero UI, routing, store, PWA config, or security-screen changes.
+## Fix B QA — Home Current-Month Default & Incoming Roll-up (`fix/home-current-month-incoming`)
+- `npm run typecheck` exit `0` · `npm run lint` exit `0` · `npm test`: `48` files, `424/424` tests passed (`HomeTab.test.tsx` `5/5`, updated calculations tests `3/3`).
+- `npm run build`: PASS (`18` precache entries, `3080.42 KiB`) · `security:check -- --strict`: PASS (`0` unmitigated, `503` pkgs, `0` KEV) · `PII_CLEAN` (`211` files) · `check:pii:test` `12/12` · `FIXTURES_CLEAN`.
+- Playwright `e2e/run_qa.py` on built preview (`:4173`): `12/12` passed (`0` console/page errors); browser instrumentation verified Today returns `January 2027 → December 2026`, Incoming starts collapsed (`aria-expanded=false`) and expands (`true`, `1 entry · -S$50.00`), zero horizontal overflow Dark/Light.
