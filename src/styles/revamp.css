@@ -110,12 +110,6 @@
   min-width: 0;
 }
 
-.home-today-pill {
-  border-color: var(--accent-emerald);
-  color: var(--accent-emerald);
-  font-weight: 700;
-}
-
 .month-pill-row {
   display: flex;
   align-items: center;
@@ -146,6 +140,12 @@
   color: var(--text-inverse);
   background-color: var(--accent-emerald);
   border-color: var(--accent-emerald);
+}
+
+.month-pill-btn.home-today-pill {
+  border-color: var(--accent-emerald);
+  color: var(--accent-emerald);
+  font-weight: 700;
 }
 
 .home-quick-actions {

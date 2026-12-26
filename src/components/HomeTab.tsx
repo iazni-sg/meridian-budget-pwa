@@ -109,7 +109,6 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
 
   const monthPills = useMemo(
     () => [
-      shiftYearMonth(activeMonth, -3),
       shiftYearMonth(activeMonth, -2),
       shiftYearMonth(activeMonth, -1),
       activeMonth,
