@@ -257,6 +257,8 @@ export function guessQuickAddCategory(
     rules,
     budgets,
   );
-  if (classified.type !== txnType) return undefined;
+  if (classified.type !== txnType || classified.entryStatus === 'Transfer') {
+    return undefined;
+  }
   return classified.category;
 }

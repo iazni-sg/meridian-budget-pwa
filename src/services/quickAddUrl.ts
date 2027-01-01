@@ -39,7 +39,10 @@ function cleanString(value: string | null, maxLength: number): string | undefine
 
 function parseAmount(raw: string | null): number | null {
   if (raw === null) return null;
-  const normalized = raw.trim().replace(/^S\$/i, '').replace(/^\$/, '').replace(/,/g, '');
+  const normalized = raw
+    .trim()
+    .replace(/^(?:SGD|S\$|\$)\s*/i, '')
+    .replace(/,/g, '');
   if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
   const amount = Number(normalized);
   if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT_SGD) return null;

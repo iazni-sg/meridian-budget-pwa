@@ -365,8 +365,7 @@ function handleAppendQuickAdd_(ss, payload) {
   } else {
     var amountText = String(rawAmount === null || rawAmount === undefined ? '' : rawAmount)
       .trim()
-      .replace(/^S\\$/i, '')
-      .replace(/^\\$/, '')
+      .replace(/^(?:SGD|S\\$|\\$)\\s*/i, '')
       .replace(/,/g, '');
     if (!/^\\d+(\\.\\d+)?$/.test(amountText)) {
       throw new Error('Invalid quick-add amount.');
@@ -394,15 +393,15 @@ function handleAppendQuickAdd_(ss, payload) {
 
   var merchant = trimQuickAddText_(payload.merchant, 120) || trimQuickAddText_(payload.note, 120);
   if (!merchant) throw new Error('Quick-add merchant is required.');
-  var category = trimQuickAddText_(payload.category, 60) || 'General Expense';
+  var category = trimQuickAddText_(payload.category, 60) || 'Shopping';
   var note = trimQuickAddText_(payload.note, 120) || merchant;
   var card =
     trimQuickAddText_(payload.card, 60) || trimQuickAddText_(payload.account, 60);
   var source = trimQuickAddText_(payload.source, 60) || 'Apple Pay';
   var owner = trimQuickAddText_(payload.owner, 60);
   var subcategory = trimQuickAddText_(payload.subcategory, 60);
-  var externalRef = trimQuickAddText_(payload.externalRef, 120);
-  if (!externalRef) externalRef = 'shortcut-' + Utilities.getUuid();
+  var suppliedExternalRef = trimQuickAddText_(payload.externalRef, 120);
+  var externalRef = suppliedExternalRef || 'shortcut-' + Utilities.getUuid();
 
   var cache = null;
   try {
@@ -411,7 +410,16 @@ function handleAppendQuickAdd_(ss, payload) {
     cache = null;
   }
   var cacheKey = 'mqa:' + externalRef;
-  if (cache && cache.get(cacheKey)) {
+  var sigCacheKey = suppliedExternalRef
+    ? ''
+    : 'mqa:sig:' +
+      [
+        dateText,
+        amount.toFixed(2),
+        merchant.toLowerCase().replace(/\\s+/g, ' ').trim(),
+        card.toLowerCase().replace(/\\s+/g, ' ').trim(),
+      ].join('|');
+  if (cache && (cache.get(cacheKey) || (sigCacheKey && cache.get(sigCacheKey)))) {
     return {
       ok: true,
       appended: false,
@@ -446,8 +454,11 @@ function handleAppendQuickAdd_(ss, payload) {
   if (cache) {
     try {
       cache.put(cacheKey, '1', 21600);
+      if (sigCacheKey) {
+        cache.put(sigCacheKey, '1', 60);
+      }
     } catch (putErr) {
-      // Best-effort recent externalRef idempotency; append already succeeded.
+      // Best-effort recent idempotency; append already succeeded.
     }
   }
 

@@ -369,4 +369,38 @@ describe('appsScriptBridgeTemplate — appendQuickAdd security', () => {
       missingSheet.calls.some((call) => call.method === 'ss.insertSheet'),
     ).toBe(false);
   });
+
+  it('supports SGD whitespace amounts, defaults category to Shopping, and deduplicates rapid retries without externalRef', () => {
+    const harness = createAppsScriptHarness({
+      properties: { MERIDIAN_SHORTCUT_TOKEN: TEST_SHORTCUT_TOKEN },
+    });
+    const payload = {
+      action: 'appendQuickAdd',
+      shortcutToken: TEST_SHORTCUT_TOKEN,
+      amount: 'SGD 7.80',
+      merchant: 'Kopitiam Retry Test',
+      card: 'UOB Preferred Visa',
+      date: '2027-01-12',
+    };
+    const first = harness.post(payload);
+    expect(first.ok).toBe(true);
+    expect(first.appended).toBe(true);
+    expect(first.duplicate).toBe(false);
+    expect(harness.rows).toHaveLength(1);
+    expect(harness.rows[0][3]).toBe('Shopping');
+    expect(harness.rows[0][4]).toBe(7.8);
+
+    const retry = harness.post(payload);
+    expect(retry.ok).toBe(true);
+    expect(retry.appended).toBe(false);
+    expect(retry.duplicate).toBe(true);
+    expect(harness.rows).toHaveLength(1);
+
+    // Distinct purchase still gets appended with a fresh shortcut-* ref
+    const different = harness.post({ ...payload, amount: 'S$ 9.50' });
+    expect(different.ok).toBe(true);
+    expect(different.appended).toBe(true);
+    expect(harness.rows).toHaveLength(2);
+    expect(harness.rows[1][10]).not.toBe(harness.rows[0][10]);
+  });
 });

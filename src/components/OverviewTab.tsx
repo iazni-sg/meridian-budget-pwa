@@ -124,7 +124,26 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
     [refundReport],
   );
 
-  const alertCount = anomalyReport.priceHikes.length + anomalyReport.anomalies.length;
+  const conflictTxnIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const conflict of ledgerConflicts) {
+      ids.add(conflict.manualTransaction.id);
+      ids.add(conflict.bankTransaction.id);
+    }
+    return ids;
+  }, [ledgerConflicts]);
+
+  const visibleAnomalies = useMemo(
+    () =>
+      anomalyReport.anomalies.filter(
+        (item) =>
+          item.kind !== 'duplicate' ||
+          !item.transactionIds.some((id) => conflictTxnIds.has(id)),
+      ),
+    [anomalyReport.anomalies, conflictTxnIds],
+  );
+
+  const alertCount = anomalyReport.priceHikes.length + visibleAnomalies.length;
   const refundCount = refundReport.matches.length;
   const insightsCompact =
     alertCount === 0 && refundCount === 0 && ledgerConflicts.length === 0;
@@ -680,12 +699,12 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
 
         <section className="card wallet-group-card">
           <div className="ov-card-title">Duplicates &amp; Spend Spikes</div>
-          {anomalyReport.anomalies.length === 0 ? (
+          {visibleAnomalies.length === 0 ? (
             <p className="ov-card-sub" style={{ margin: 0 }}>
               No duplicate charges or unusual spikes detected.
             </p>
           ) : (
-            anomalyReport.anomalies.map((item) => (
+            visibleAnomalies.map((item) => (
               <div key={item.id} className="wallet-row">
                 <div className="wallet-row-main">
                   <div className="wallet-row-name">{unsanitizeDisplay(item.label)}</div>

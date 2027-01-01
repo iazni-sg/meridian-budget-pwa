@@ -193,8 +193,12 @@ export function SheetsVaultTab() {
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://iazni-sg.github.io';
+  const shortcutBaseUrl =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}${(window.location.pathname || '/').replace(/index\.html$/i, '').replace(/\/+$/, '')}`
+      : 'https://iazni-sg.github.io/meridian-budget-pwa';
   const shortcutUrlTemplate = buildApplePayShortcutUrlTemplate({
-    baseUrl: currentOrigin,
+    baseUrl: shortcutBaseUrl,
   });
   const shortcutJsonTemplate = buildQuickAddShortcutJsonTemplate();
 

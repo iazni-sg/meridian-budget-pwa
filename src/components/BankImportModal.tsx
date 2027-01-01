@@ -1684,11 +1684,18 @@ function BankImportContent({
                     disabled={isApplying}
                     onClick={() =>
                       setRows((prev) =>
-                        prev.map((r) =>
-                          !r.isDuplicate && r.entryStatus === 'Cleared'
+                        prev.map((r) => {
+                          const conflict = conflictByRowTempId.get(r.tempId);
+                          const decision = conflict
+                            ? conflictDecisions[conflict.pairKey]?.action
+                            : undefined;
+                          if (decision === 'merge' || decision === 'skip') {
+                            return r;
+                          }
+                          return !r.isDuplicate && r.entryStatus === 'Cleared'
                             ? { ...r, included: true }
-                            : r,
-                        ),
+                            : r;
+                        }),
                       )
                     }
                   >
@@ -1961,11 +1968,20 @@ function BankImportContent({
                             type="checkbox"
                             aria-label={`Include ${row.description}`}
                             checked={row.included}
-                            onChange={(e) =>
-                              updateRowPatch(row.tempId, {
-                                included: e.target.checked,
-                              })
-                            }
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              const conflict = conflictByRowTempId.get(row.tempId);
+                              if (conflict) {
+                                setConflictDecision(
+                                  conflict,
+                                  checked ? 'keep_both' : 'skip',
+                                );
+                              } else {
+                                updateRowPatch(row.tempId, {
+                                  included: checked,
+                                });
+                              }
+                            }}
                             disabled={isApplying}
                           />
                         </label>

@@ -509,4 +509,151 @@ describe('Track F11c — BankImportModal conflict review & hybrid merge', () => 
     expect(screen.getByTestId('live-txns').textContent).not.toContain('bank-synth-1');
     expect(screen.getByTestId('live-snapshots').textContent).toContain('Pre-Bank Import:1');
   });
+
+  it('keeps Select New and row checkbox synchronized with conflict decisions', async () => {
+    const data = createBlankTemplateData();
+    data.transactions = [
+      makeTxn({
+        id: 'tap-sync-1',
+        date: '2026-12-15',
+        amountSgd: 42.8,
+        note: 'Synthetic Tap Groceries',
+        account: 'PREFERRED VISA',
+      }),
+    ];
+    seedVault(data);
+
+    render(
+      <FinanceProvider>
+        <BankImportModal isOpen onClose={() => {}} />
+      </FinanceProvider>,
+    );
+
+    const csv = [
+      'Card,Card Number,Cardholder,Post Date,Trans Date,Description,Ref No.,Amount (SGD),Type',
+      'PREFERRED VISA,0000-0000-0000-1234,SYNTHETIC USER,17 DEC,15 DEC,NTUC FAIRPRICE TAP,SYNTHREF002,42.80,Debit',
+    ].join('\n');
+    const file = new File([csv], 'uob-december-2026.csv', { type: 'text/csv' });
+    fireEvent.change(document.getElementById('input-bank-files')!, {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => {
+      expect(document.getElementById('bank-conflict-panel')).toBeTruthy();
+    });
+
+    // Click bulk merge, then Select New — row must remain excluded from plain additions
+    fireEvent.click(document.getElementById('btn-bank-merge-high-confidence')!);
+    const rowCheckbox = document.querySelector(
+      '.bank-review-list input[type="checkbox"]',
+    ) as HTMLInputElement;
+    expect(rowCheckbox.checked).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select New' }));
+    expect(rowCheckbox.checked).toBe(false);
+    expect(
+      document.getElementById('btn-confirm-bank-import')?.textContent,
+    ).toMatch(/Import \(1 conflict merge\)/);
+
+    // Manually re-checking the row flips conflict decision back to Keep Both
+    fireEvent.click(rowCheckbox);
+    expect(rowCheckbox.checked).toBe(true);
+    expect(document.getElementById('bank-conflict-panel')?.textContent).toContain(
+      'Keep both',
+    );
+  });
+
+  it('supports post-date toggle, explicit delete-side buttons, focus restore, and bank_vs_bank labels in ConflictCleanupModal', async () => {
+    const data = createBlankTemplateData();
+    data.transactions = [
+      makeTxn({
+        id: 'tap-clean-1',
+        date: '2026-12-15',
+        amountSgd: 18.5,
+        note: 'Synthetic Coffee Tap',
+        account: 'UOB Preferred Visa',
+      }),
+      makeTxn({
+        id: 'bank-clean-1',
+        date: '2026-12-17',
+        amountSgd: 18.5,
+        note: 'SYNTHETIC COFFEE BANK',
+        account: 'UOB Preferred Visa',
+        externalRef: 'BANK-CLEAN-1',
+        entryStatus: 'Cleared',
+      }),
+      makeTxn({
+        id: 'bank-dup-a',
+        date: '2026-12-20',
+        amountSgd: 55.0,
+        note: 'SYNTHETIC GROCER',
+        account: 'DBS Visa',
+        externalRef: 'DBS-PDF-1',
+        entryStatus: 'Cleared',
+      }),
+      makeTxn({
+        id: 'bank-dup-b',
+        date: '2026-12-21',
+        amountSgd: 55.0,
+        note: 'SYNTHETIC GROCER',
+        account: 'DBS Visa',
+        externalRef: 'DBS-CSV-1',
+        entryStatus: 'Cleared',
+      }),
+    ];
+    seedVault(data);
+
+    function CleanupHarness() {
+      const [open, setOpen] = useState(false);
+      const { data: liveData } = useFinance();
+      return (
+        <div>
+          <button type="button" id="trigger-cleanup" onClick={() => setOpen(true)}>
+            Open Cleanup
+          </button>
+          <ConflictCleanupModal isOpen={open} onClose={() => setOpen(false)} />
+          <output data-testid="cleanup-txns">
+            {liveData.transactions.map((t) => `${t.id}:${t.date}`).join('|')}
+          </output>
+        </div>
+      );
+    }
+
+    render(
+      <FinanceProvider>
+        <CleanupHarness />
+      </FinanceProvider>,
+    );
+
+    const trigger = document.getElementById('trigger-cleanup') as HTMLButtonElement;
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    await waitFor(() => {
+      expect(document.getElementById('modal-conflict-cleanup')).toBeTruthy();
+    });
+    expect(document.activeElement?.id).toBe('btn-close-conflict-cleanup');
+    expect(screen.getByText('Overlapping Statements')).toBeTruthy();
+    expect(document.getElementById('btn-cleanup-delete-tap-tap-clean-1')).toBeTruthy();
+    expect(document.getElementById('btn-cleanup-delete-tap-clean-1')?.textContent).toContain(
+      'Delete Bank',
+    );
+
+    // Toggle post-date and merge tap_vs_bank
+    fireEvent.click(document.getElementById('chk-cleanup-postdate-tap-clean-1')!);
+    fireEvent.click(document.getElementById('btn-cleanup-merge-tap-clean-1')!);
+    await waitFor(() => {
+      expect(screen.getByTestId('cleanup-txns').textContent).toContain(
+        'tap-clean-1:2026-12-17',
+      );
+    });
+    expect(screen.getByTestId('cleanup-txns').textContent).not.toContain('bank-clean-1');
+
+    // Close modal and assert focus restored to trigger
+    fireEvent.click(document.getElementById('btn-close-conflict-cleanup')!);
+    await waitFor(() => {
+      expect(document.getElementById('modal-conflict-cleanup')).toBeNull();
+    });
+    expect(document.activeElement?.id).toBe('trigger-cleanup');
+  });
 });

@@ -105,4 +105,22 @@ describe('Track F11b — Apple Pay / iOS Shortcuts guide & auto-category', () =>
       );
     });
   });
+
+  it('preserves GitHub Pages subpath in the Apple Pay Shortcut URL template', async () => {
+    const origPath = window.location.pathname;
+    window.history.replaceState({}, '', '/meridian-budget-pwa/');
+    try {
+      render(
+        <FinanceProvider>
+          <SheetsVaultTab />
+        </FinanceProvider>,
+      );
+      const guide = document.querySelector('#apple-pay-shortcuts-guide') as HTMLDetailsElement;
+      fireEvent.click(guide.querySelector('summary') as HTMLElement);
+      const tpl = document.querySelector('#shortcut-url-template')?.textContent ?? '';
+      expect(tpl).toContain('/meridian-budget-pwa/?quickAdd=1&amount=[Amount]');
+    } finally {
+      window.history.replaceState({}, '', origPath);
+    }
+  });
 });

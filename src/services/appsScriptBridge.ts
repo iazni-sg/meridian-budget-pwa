@@ -896,8 +896,7 @@ export function validateAppendQuickAddInput(
   } else if (typeof rawAmount === 'string') {
     const normalized = rawAmount
       .trim()
-      .replace(/^S\$/i, '')
-      .replace(/^\$/, '')
+      .replace(/^(?:SGD|S\$|\$)\s*/i, '')
       .replace(/,/g, '');
     if (!/^\d+(\.\d+)?$/.test(normalized)) {
       return { valid: false, error: 'Quick-add amount is invalid.' };

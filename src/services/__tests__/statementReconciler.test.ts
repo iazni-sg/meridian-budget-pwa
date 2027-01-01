@@ -585,15 +585,65 @@ describe('statementReconciler — findLedgerConflicts', () => {
       findLedgerConflicts({ transactions: [shortcutTap, secondShortcut] }),
     ).toHaveLength(0);
 
-    const bankTwo = makeTxn({
+    const bankTwoUnrelated = makeTxn({
       id: 'bank-ledger-two',
-      date: '2027-01-11',
+      date: '2027-01-15',
       amountSgd: 22,
+      note: 'Completely Different Vendor',
+      account: 'Other Card',
       externalRef: 'BANK-SHORTCUT-2',
     });
     expect(
-      findLedgerConflicts({ transactions: [bank, bankTwo] }),
+      findLedgerConflicts({ transactions: [bank, bankTwoUnrelated] }),
     ).toHaveLength(0);
+
+    const bankTwoOverlap = makeTxn({
+      id: 'bank-ledger-overlap',
+      date: '2027-01-12',
+      amountSgd: 22,
+      note: 'Synthetic bank row',
+      account: bank.account,
+      externalRef: 'BANK-CSV-OVERLAP-1',
+    });
+    const overlapMatches = findLedgerConflicts({
+      transactions: [bank, bankTwoOverlap],
+    });
+    expect(overlapMatches).toHaveLength(1);
+    expect(overlapMatches[0].conflictKind).toBe('bank_vs_bank');
+    expect(overlapMatches[0].reasons).toContain('Merchant match');
+  });
+
+  it('uses merchant text similarity to break ties between same-day same-amount transactions', () => {
+    const starbucksTap = makeTxn({
+      id: 'tap-sbux',
+      date: '2027-01-10',
+      amountSgd: 7.8,
+      note: 'Starbucks ION Orchard',
+      account: 'UOB Preferred Visa',
+    });
+    const yakunTap = makeTxn({
+      id: 'tap-yakun',
+      date: '2027-01-10',
+      amountSgd: 7.8,
+      note: 'Ya Kun Kaya Toast',
+      account: 'UOB Preferred Visa',
+    });
+    const starbucksRow = makeRow({
+      tempId: 'row-sbux',
+      date: '2027-01-10',
+      amountSgd: 7.8,
+      description: 'STARBUCKS*SG 1234',
+      accountName: 'UOB Preferred Visa',
+      externalRef: 'REF-SBUX',
+    });
+
+    const matches = findStatementConflicts({
+      existingTransactions: [yakunTap, starbucksTap],
+      statementRows: [starbucksRow],
+    });
+    expect(matches).toHaveLength(1);
+    expect(matches[0].transaction.id).toBe('tap-sbux');
+    expect(matches[0].reasons).toContain('Merchant match');
   });
 });
 

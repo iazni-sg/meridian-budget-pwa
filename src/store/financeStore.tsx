@@ -1786,11 +1786,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             (t) => t.id === conflictResolution.existingTransactionId,
           );
           if (targetIdx >= 0) {
-            nextExistingTxns[targetIdx] = buildHybridMergedTransaction(
+            const reconciliation = reconciliationByRowId.get(row.tempId);
+            const merged = buildHybridMergedTransaction(
               nextExistingTxns[targetIdx],
               row,
               { useBankPostDate: Boolean(conflictResolution.useBankPostDate) },
             );
+            nextExistingTxns[targetIdx] =
+              reconciliation && !merged.recurringId
+                ? { ...merged, recurringId: reconciliation.recurringId }
+                : merged;
+            if (reconciliation) {
+              appliedReconciliations.push({ proposal: reconciliation, row });
+            }
             if (refKey) existingRefs.add(refKey);
             mergedConflictCount += 1;
             continue;

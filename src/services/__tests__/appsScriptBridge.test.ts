@@ -552,4 +552,16 @@ describe('appsScriptBridge', () => {
       expect(msg).toContain('[REDACTED]');
     }
   });
+
+  it('parses real iOS Apple Pay currency strings (SGD 7.80, S$ 7.80, $ 12.50)', () => {
+    expect(
+      validateAppendQuickAddInput({ amount: 'SGD 7.80', merchant: 'Test' }).normalized?.amount,
+    ).toBe(7.8);
+    expect(
+      validateAppendQuickAddInput({ amount: 'S$ 7.80', merchant: 'Test' }).normalized?.amount,
+    ).toBe(7.8);
+    expect(
+      validateAppendQuickAddInput({ amount: '$ 12.50', merchant: 'Test' }).normalized?.amount,
+    ).toBe(12.5);
+  });
 });

@@ -191,3 +191,9 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - Red→Green: `ConflictResolution.test.tsx` `4 failed | 5 passed` → `9/9` (count label, 200-cap copy, concurrent-edit latest-state cleanup, snapshot-failure abort/toast); `quickAddUrl.test.ts` `1 failed` → `14/14` (http(s) base URL validation); targeted node `43/43`.
 - `npm run verify:quiet` ALL PASS: `60` files / `536` tests; `typecheck`/`lint` 0; build PASS; `PII_CLEAN`; `check:pii:test` `12/12`; `security:check --strict` exit 0; `FIXTURES_CLEAN`.
 - `e2e:smoke` PASS; `e2e/run_qa.py` `13/13` PASS on port `4174` (port `4173` held by PR Reviewer preview); `390×844` Dark/Light screenshot audit refreshed after copy/label changes, `0` overflow/clipping.
+
+## Track F11 Post-Merge Audit & Hardening QA (`main` post-`bcbb12c`, `2027-01-01`)
+- `npm run verify:quiet`: `ALL PASS (41.3s)` — `typecheck (1.6s)`, `lint (931ms)` (`0/0`), `test (23.0s)` (`60/60` files, `544/544` tests; `+8` regression tests), `build (6.3s)`, `check:pii` `PII_CLEAN`, `check:pii:test` `12/12`, `security:check --strict` PASS, `fixtures:check` `FIXTURES_CLEAN`.
+- `npm run e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+- `python3 -u e2e/run_qa.py`: `13/13` scenarios passed (`0` console/page errors, port `4173` released).
+- `390×844` Dark/Light screenshot audit (`f11-audit-vault-guide-dark.png`, `f11-audit-cleanup-dark.png`, `f11-audit-cleanup-light.png`): `0px` horizontal overflow, `0` console/page errors, crisp Dark/Light contrast, `Merchant match` pill & explicit `Delete Bank` / `Not a Dup` controls verified.

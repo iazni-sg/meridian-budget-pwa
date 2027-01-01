@@ -45,4 +45,21 @@ describe('guessQuickAddCategory (Track F11b)', () => {
       guessQuickAddCategory('=HYPERLINK("x")', 'Expense', rules, budgets),
     ).toBe('Shopping & Lifestyle');
   });
+
+  it('returns undefined when matched merchant rule is a Transfer', () => {
+    const transferRules = [
+      {
+        id: 'rule-transfer-test',
+        pattern: 'INTERNAL TRF',
+        category: 'Transfer',
+        type: 'Expense' as const,
+        entryStatus: 'Transfer' as const,
+        active: true,
+      },
+      ...rules,
+    ];
+    expect(
+      guessQuickAddCategory('INTERNAL TRF TO SAVINGS', 'Expense', transferRules, budgets),
+    ).toBeUndefined();
+  });
 });

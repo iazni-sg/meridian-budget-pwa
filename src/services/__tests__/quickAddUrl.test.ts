@@ -113,6 +113,12 @@ describe('quickAddUrl — Apple Pay aliases & shortcut template (Track F11a)', (
     expect(parsed?.account).toBe('Card Label');
   });
 
+  it('parses real iOS Apple Pay currency strings (SGD 7.80, S$ 7.80, $ 7.80)', () => {
+    expect(parseQuickAddUrl('?quickAdd=1&amount=SGD%207.80')?.amountSgd).toBe(7.8);
+    expect(parseQuickAddUrl('?quickAdd=1&amount=S%24%207.80')?.amountSgd).toBe(7.8);
+    expect(parseQuickAddUrl('?quickAdd=1&amount=%24%2012.50')?.amountSgd).toBe(12.5);
+  });
+
   it('builds a zero-PII Apple Pay shortcut URL template with placeholders', () => {
     const template = buildApplePayShortcutUrlTemplate({
       baseUrl: 'https://example.invalid/app/',
