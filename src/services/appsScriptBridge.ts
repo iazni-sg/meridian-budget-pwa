@@ -998,7 +998,6 @@ export function buildQuickAddShortcutJsonTemplate(): string {
       card: '[Card]',
       source: 'Apple Pay',
       date: '[Date]',
-      externalRef: 'applepay-[UUID]',
     },
     null,
     2,

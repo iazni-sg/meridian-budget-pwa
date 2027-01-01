@@ -80,10 +80,12 @@ describe('Track F11b — Apple Pay / iOS Shortcuts guide & auto-category', () =>
     expect(parsed.shortcutToken).toBe('[MERIDIAN_SHORTCUT_TOKEN]');
     expect(parsed.amount).toBe('[Amount]');
     expect(parsed.merchant).toBe('[Merchant]');
-    expect(parsed.externalRef).toContain('[UUID]');
+    expect(parsed.externalRef).toBeUndefined();
+    expect(jsonTemplate).not.toContain('externalRef');
     expect(JSON.stringify(localStorage)).not.toContain('MERIDIAN_SHORTCUT_TOKEN');
     expect(screen.getAllByText(/append-only/i).length).toBeGreaterThan(0);
     expect(guide?.textContent).toMatch(/no\s+read\/fetch\/sync\/repair\/Drive access/i);
+    expect(guide?.textContent).toMatch(/never reuse a static idempotency key per purchase/i);
   });
 
   it('guesses category from merchantRules/budgets when ?quickAdd=1 prefill has no category', async () => {

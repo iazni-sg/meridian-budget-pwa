@@ -398,7 +398,7 @@ describe('appsScriptBridge', () => {
     }
   });
 
-  it('builds a zero-PII JSON template for iOS Shortcuts background append', () => {
+  it('builds a zero-PII JSON template for iOS Shortcuts background append without static externalRef', () => {
     const template = buildQuickAddShortcutJsonTemplate();
     const parsed = JSON.parse(template) as Record<string, string>;
     expect(parsed).toEqual({
@@ -409,8 +409,10 @@ describe('appsScriptBridge', () => {
       card: '[Card]',
       source: 'Apple Pay',
       date: '[Date]',
-      externalRef: 'applepay-[UUID]',
     });
+    expect(parsed.externalRef).toBeUndefined();
+    expect(template).not.toContain('externalRef');
+    expect(template).not.toContain('applepay-');
     expect(template).not.toMatch(/@|[0-9]{12,}/);
   });
 

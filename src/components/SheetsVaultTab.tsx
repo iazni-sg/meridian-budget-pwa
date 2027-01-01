@@ -968,10 +968,14 @@ export function SheetsVaultTab() {
                   <code className="mono-num">Transactions</code>, with no
                   read/fetch/sync/repair/Drive access. Recent{' '}
                   <code className="mono-num">externalRef</code> retries are
-                  ignored. Never commit tokens or store them in localStorage
-                  outside the encrypted vault. In Shortcuts, POST the JSON
-                  template below to your deployed Web App <code>/exec</code> URL
-                  as <code>text/plain</code>.
+                  ignored. Never reuse a static idempotency key per purchase —
+                  leave <code className="mono-num">externalRef</code> out and
+                  let the script generate a unique{' '}
+                  <code className="mono-num">shortcut-…</code> ref per row (or
+                  send a fresh UUID every time). Never commit tokens or store
+                  them in localStorage outside the encrypted vault. In
+                  Shortcuts, POST the JSON template below to your deployed Web
+                  App <code>/exec</code> URL as <code>text/plain</code>.
                 </div>
                 <pre
                   id="shortcut-json-template"

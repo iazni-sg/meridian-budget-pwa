@@ -964,3 +964,18 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `python3 -u e2e/run_qa.py` against built preview `:4173`: `12/12` scenarios passed, `0` console/page errors; guide expand/template assertions passed; preview stopped and port `4173` released.
 - **Visual audit:** Built-preview `390×844` Dark and Light screenshots of the expanded `#apple-pay-shortcuts-guide` inspected: both themes render the summary, foreground URL template, copy button, append-only explanation, and JSON template cleanly with `page_overflow=0` and `card_overflow=0`, `0` page errors; no clipping or overlap in the card itself.
 - **Not run / review flags:** No merge/deploy/main push. UI/CSS changes flagged for Antigravity/I. M. final visual E2E; Security Reviewer must inspect `appsScriptBridgeTemplate.ts` scoped token path before merge. Remote CI/Security Sentinel status reported on PR.
+
+---
+
+## Track F11b Rework — Remove Static `externalRef` from Shortcut JSON Template (`2027-01-01`)
+- **Timestamp:** 2027-01-01T06:57:00Z
+- **Status:** IN REVIEW (rework on `feat/f11b-shortcut-bridge-guide`, rebased onto F11a `5c4ffb9`; PR `#40`; not merged)
+- **PR Reviewer finding fixed (MEDIUM):** `buildQuickAddShortcutJsonTemplate` shipped a static `externalRef: 'applepay-[UUID]'`; used literally, every distinct purchase inside the 6h CacheService dedupe window would be dropped as a duplicate.
+- **Fix:** Removed `externalRef` entirely from the JSON template (server generates a unique `shortcut-<uuid>` per row); updated `SheetsVaultTab.tsx` guide copy to explicitly say **"Never reuse a static idempotency key per purchase"** — omit `externalRef` or send a fresh UUID each time; updated guide/JSON tests and E2E Scenario 8 to assert no `externalRef` in the template. No webhook/token surface changes (Security Reviewer re-clear not required beyond template removal).
+- **Red-first evidence:** Updated `appsScriptBridge.test.ts` + `QuickAddShortcutGuide.test.tsx` first; Red: node `1 failed | 9 passed`, DOM `1 failed | 1 passed`; Green after fix: node `10/10`, DOM `2/2`.
+- **App auto-category LOW noted (no code change):** `FinanceProvider` computes initial data synchronously before `App` mounts; while PIN-locked the prefill parses against blank data, and `QuickAddModal` re-guesses from loaded `merchantRules`/`budgets` via its own fallback when unlocked (covered by DOM test), so no extra guard is needed.
+- **Gates run:**
+  - `npm run verify:quiet`: `PASS typecheck (1.1s)` · `PASS lint (1.3s)` · `PASS test (24.3s) — Test Files 59 passed (59) | Tests 527 passed (527)` · `PASS build (5.3s)` · `PASS check:pii (446ms)` · `PASS check:pii:test (4.3s)` · `PASS security:check (4.1s)` · `PASS fixtures:check (1.3s)` · `ALL PASS (42.2s)`.
+  - `e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `e2e/run_qa.py`: `12/12` passed (`0` console/page errors), including Scenario 8 `externalRef` absence assertion; run against preview on port `4174` via temp script copy because port `4173` was occupied by an existing PR Reviewer preview process (`pr-review/wt41`); our preview stopped and port `4174` released.
+- **Not run:** No merge/deploy/main push by me; #41 will be rebased on this head and re-gated.

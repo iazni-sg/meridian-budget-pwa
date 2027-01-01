@@ -245,6 +245,7 @@ def run_qa():
         shortcut_json_tpl = page.locator("#shortcut-json-template").inner_text()
         assert '"action": "appendQuickAdd"' in shortcut_json_tpl
         assert "[MERIDIAN_SHORTCUT_TOKEN]" in shortcut_json_tpl
+        assert "externalRef" not in shortcut_json_tpl
         assert_no_horizontal_overflow(page, "Vault Apple Pay guide 390x844")
         page.locator("#btn-vault-tab-backup").click()
         page.locator("#btn-simulate-conflict").scroll_into_view_if_needed()
