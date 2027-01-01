@@ -611,7 +611,7 @@ def run_qa():
         page.locator("#home-card-recent").wait_for(state="visible", timeout=5000)
         assert_no_horizontal_overflow(page, "Light Home 390x844")
         assert_no_nan_svg(page, "#ov-card-expenses", "Light Home expense chart", require_visible_svg=True)
-        assert_no_nan_svg(page, "#nav-home", "Light Home dashboard")
+        assert_no_nan_svg(page, "main.app-main", "Light Home dashboard", require_visible_svg=True)
         page.screenshot(path=str(SCRATCH_DIR / "f9b-light-home.png"), full_page=False)
 
         # Activity feed (Light)
@@ -620,7 +620,7 @@ def run_qa():
         page.locator("#activity-month-strip").wait_for(state="visible", timeout=5000)
         page.locator(".feed-txn-row").first.wait_for(state="visible", timeout=5000)
         assert_no_horizontal_overflow(page, "Light Activity 390x844")
-        assert_no_nan_svg(page, "#nav-overview", "Light Activity feed")
+        assert_no_nan_svg(page, "main.app-main", "Light Activity feed")
         page.screenshot(path=str(SCRATCH_DIR / "f9b-light-activity.png"), full_page=False)
 
         # Accounts & CPF incl. SG Planning & FIRE card (Light)
@@ -631,7 +631,7 @@ def run_qa():
         fire_card_text = page.locator("#card-sg-planning-fire").inner_text()
         assert "FIRE" in fire_card_text and "CPF" in fire_card_text and "ILP" in fire_card_text and "Later" in fire_card_text
         assert_no_horizontal_overflow(page, "Light Accounts & CPF 390x844")
-        assert_no_nan_svg(page, "#nav-accounts", "Light Accounts & CPF")
+        assert_no_nan_svg(page, "main.app-main", "Light Accounts & CPF", require_visible_svg=True)
         page.locator("#card-sg-planning-fire").scroll_into_view_if_needed()
         page.wait_for_timeout(150)
         page.screenshot(path=str(SCRATCH_DIR / "f9b-light-accounts-cpf-fire.png"), full_page=False)
@@ -641,7 +641,7 @@ def run_qa():
         page.evaluate("() => window.scrollTo(0, 0)")
         page.locator("#btn-budgets-subtab-budgets").wait_for(state="visible", timeout=5000)
         assert_no_horizontal_overflow(page, "Light Budgets 390x844")
-        assert_no_nan_svg(page, "#nav-budgets", "Light Budgets")
+        assert_no_nan_svg(page, "main.app-main", "Light Budgets")
         page.screenshot(path=str(SCRATCH_DIR / "f9b-light-budgets.png"), full_page=False)
         page.locator("#btn-budgets-subtab-goals").click()
         page.evaluate("() => window.scrollTo(0, 0)")
@@ -657,7 +657,7 @@ def run_qa():
         page.locator("#btn-vault-tab-sync").click()
         page.locator("#bridge-sync-section").wait_for(state="visible", timeout=5000)
         assert_no_horizontal_overflow(page, "Light Vault 390x844")
-        assert_no_nan_svg(page, "#nav-vault", "Light Vault")
+        assert_no_nan_svg(page, "main.app-main", "Light Vault")
         page.screenshot(path=str(SCRATCH_DIR / "f9b-light-vault.png"), full_page=False)
 
         # BankImportModal with guide expanded at 390 and 375 (Light, clipping gate)

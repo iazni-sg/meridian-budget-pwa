@@ -106,33 +106,45 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [selectedTxnId, setSelectedTxnId] = useState<string | null>(null);
   const [incomingOpenMonth, setIncomingOpenMonth] = useState<string | null>(null);
-  const swipeStatesRef = useRef(new Map<string, SwipeGestureState>());
+  const swipeStatesRef = useRef(
+    new Map<string, { identifier: number | null; state: SwipeGestureState }>(),
+  );
   const suppressClickRef = useRef<{ txnId: string; until: number } | null>(null);
 
   const handleRowTouchStart = (
     txnId: string,
     e: ReactTouchEvent<HTMLButtonElement>,
   ) => {
+    swipeStatesRef.current.clear();
+    if (e.touches.length !== 1) return;
     const touch = e.touches[0];
     if (!touch) return;
     suppressClickRef.current = null;
-    swipeStatesRef.current.set(
-      txnId,
-      createSwipeGesture(touch.clientX, touch.clientY),
-    );
+    swipeStatesRef.current.set(txnId, {
+      identifier: typeof touch.identifier === 'number' ? touch.identifier : null,
+      state: createSwipeGesture(touch.clientX, touch.clientY),
+    });
   };
 
   const handleRowTouchMove = (
     txnId: string,
     e: ReactTouchEvent<HTMLButtonElement>,
   ) => {
-    const state = swipeStatesRef.current.get(txnId);
-    const touch = e.touches[0];
-    if (!state || !touch) return;
-    swipeStatesRef.current.set(
-      txnId,
-      updateSwipeGesture(state, touch.clientX, touch.clientY),
-    );
+    const entry = swipeStatesRef.current.get(txnId);
+    if (!entry) return;
+    if (e.touches.length !== 1) {
+      swipeStatesRef.current.delete(txnId);
+      return;
+    }
+    const touch =
+      entry.identifier === null
+        ? e.touches[0]
+        : Array.from(e.touches).find((t) => t.identifier === entry.identifier);
+    if (!touch) return;
+    swipeStatesRef.current.set(txnId, {
+      identifier: entry.identifier,
+      state: updateSwipeGesture(entry.state, touch.clientX, touch.clientY),
+    });
   };
 
   const handleRowTouchEnd = (
@@ -140,13 +152,17 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
     selected: boolean,
     e: ReactTouchEvent<HTMLButtonElement>,
   ) => {
-    const state = swipeStatesRef.current.get(txnId);
-    if (!state) return;
+    const entry = swipeStatesRef.current.get(txnId);
+    if (!entry) return;
     swipeStatesRef.current.delete(txnId);
-    const touch = e.changedTouches[0];
+    if (e.touches.length > 0) return;
+    const touch =
+      entry.identifier === null
+        ? e.changedTouches[0]
+        : Array.from(e.changedTouches).find((t) => t.identifier === entry.identifier);
     const finalState = touch
-      ? updateSwipeGesture(state, touch.clientX, touch.clientY)
-      : state;
+      ? updateSwipeGesture(entry.state, touch.clientX, touch.clientY)
+      : entry.state;
     const outcome = resolveSwipeOutcome(finalState, selected);
     if (!outcome) return;
     suppressClickRef.current = { txnId, until: Date.now() + 400 };
@@ -304,6 +320,7 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
           <button
             type="button"
             className="feed-txn-row"
+            aria-expanded={isSelected}
             onTouchStart={(e) => handleRowTouchStart(txn.id, e)}
             onTouchMove={(e) => handleRowTouchMove(txn.id, e)}
             onTouchEnd={(e) => handleRowTouchEnd(txn.id, isSelected, e)}

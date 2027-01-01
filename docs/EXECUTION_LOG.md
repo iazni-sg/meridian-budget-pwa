@@ -1092,3 +1092,12 @@ Audited MausBot's Track S6 & Track F11 PRs (`#37–#42`) against React 19 derive
   - Bundle audit on `dist/`: `NO_TEST_HOOK_LEAK` (`__setPbkdf2IterationsForTest` `0` hits), `6e5` retained (`2` hits), `600000` literal `0` hits.
   - Screenshots inspected: Light `f9b-swipe-actions-light.png` and Dark `f9b-swipe-actions-dark.png` (390×844) show revealed Edit/Split/Delete actions cleanly within viewport, no clipping/overflow; final tree re-run after docs: `verify:quiet` ALL PASS (`62` files / `546` tests, `40.6s`, `PII_CLEAN`), `check:pii` scanned `238` text files.
 - **Not run / notes:** No merges, no direct main pushes, no deploy. Stacked on PR-A `#43`; verify:quiet + E2E passed after final code/E2E edits, docs appended before final commit and PII recheck.
+
+---
+
+## Track F9b Post-Merge Audit & Hardening (`2027-01-01`, base `0139f71`)
+Audited MausBot's Track F9b PRs (`#43` `eb3950c`, `#44` `0139f71`). Fixed 3 confirmed issues:
+1. **Scenario 14 SVG audit scope (`e2e/run_qa.py`):** Replaced the 5 bottom-nav button selectors (`#nav-home`, `#nav-overview`, `#nav-accounts`, `#nav-budgets`, `#nav-vault`) in `assert_no_nan_svg` with `main.app-main` (`require_visible_svg=True` on Home and Accounts) so Light mode audits actual page/chart SVGs instead of nav icons.
+2. **Multi-touch safety, identifier tracking & `aria-expanded` (`HomeTab.tsx`, `ActivitySwipeActions.test.tsx`):** Cleared stale entries on `touchStart`, cancelled swipe gestures on multi-touch (`e.touches.length !== 1` / remaining fingers on `touchEnd`), matched `touch.identifier` across move/end, and added `aria-expanded={isSelected}` on `.feed-txn-row` buttons with regression tests.
+3. **Stale roadmap & testing docs (`docs/ROADMAP.md`, `docs/TESTING_GUIDELINES.md`):** Updated Track F9 badge to `[COMPLETE — F9b-C BLOCKED ON FIXTURES]`, refreshed `Ready-to-Paste Continuation Prompts` (removing already-complete S6/F11/F9b-A/B tasks), and updated `TESTING_GUIDELINES.md` T4 count from `13` to `15` scenarios.
+- **Verification:** `npm run verify:quiet` ALL PASS (`47.9s`, `62/62` files, `555/555` tests, `typecheck` `2.5s`, `lint` `1.1s`, `build` `8.7s`, `PII_CLEAN`, `check:pii:test`, `security:check --strict`, `FIXTURES_CLEAN`); `e2e:smoke` PASS; `e2e/run_qa.py` `15/15` PASS (`0` console/page errors, `main.app-main` Light SVG checks passing); `f9b-light-bank-import-guide-375.png`, `f9b-swipe-actions-light.png`, `f9b-swipe-actions-dark.png` inspected clean.

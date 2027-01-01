@@ -214,3 +214,9 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - `npm run e2e:smoke` PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
 - `e2e/run_qa.py` (temp copy, preview port `4174`): **15/15** PASS (`0` console/page errors, port released). Scenario 15 exercises vertical cancel, short-swipe ignore, left-swipe reveal, tap fallback, Edit action opening Quick-Add, Light + Dark capture, right-swipe collapse, and `0` horizontal overflow while actions are expanded.
 - Screenshot inspection (`390×844`): `f9b-swipe-actions-light.png` and `f9b-swipe-actions-dark.png` show revealed Edit/Split/Delete action buttons inside the card with no clipping/overflow; existing Scenario 14 Light audit still passes.
+
+## Track F9b Post-Merge Audit & Hardening QA (`main` post-`0139f71`, `2027-01-01`)
+- `npm run verify:quiet`: `ALL PASS (47.9s)` — `typecheck (2.5s)`, `lint (1.1s)` (`0/0`), `test (26.4s)` (`62/62` files, `555/555` tests; `+1` multi-touch + `aria-expanded` test), `build (8.7s)`, `check:pii` `PII_CLEAN`, `check:pii:test` `12/12`, `security:check --strict` PASS, `fixtures:check` `FIXTURES_CLEAN`.
+- `npm run e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+- `python3 -u e2e/run_qa.py`: `15/15` scenarios passed (`0` console/page errors, port `4173` released) with Scenario 14 auditing `main.app-main` SVGs across all 5 tabs in Light mode.
+- Screenshots inspected: `f9b-light-bank-import-guide-375.png` (unclipped wrapped label at `375px`), `f9b-swipe-actions-light.png`, and `f9b-swipe-actions-dark.png` (`Edit`/`Split`/`Delete` cleanly inside card, crisp Light/Dark parity, `0` overflow).

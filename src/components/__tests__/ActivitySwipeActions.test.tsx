@@ -172,4 +172,48 @@ describe('Track F9b — Activity feed touch swipe actions', () => {
     fireEvent.click(row);
     expect(document.querySelector('.feed-txn-actions')).toBeNull();
   });
+
+  it('cancels swipe on multi-touch and keeps aria-expanded synchronized', () => {
+    renderActivity();
+    const row = rowButton();
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+
+    // Multi-touch gesture (e.g. pinch-zoom) must not reveal actions.
+    fireEvent.touchStart(row, {
+      touches: [
+        { clientX: 300, clientY: 200, identifier: 1 },
+        { clientX: 200, clientY: 200, identifier: 2 },
+      ],
+      changedTouches: [{ clientX: 300, clientY: 200, identifier: 1 }],
+    });
+    fireEvent.touchMove(row, {
+      touches: [
+        { clientX: 220, clientY: 200, identifier: 1 },
+        { clientX: 260, clientY: 200, identifier: 2 },
+      ],
+      changedTouches: [{ clientX: 220, clientY: 200, identifier: 1 }],
+    });
+    fireEvent.touchEnd(row, {
+      touches: [],
+      changedTouches: [{ clientX: 220, clientY: 200, identifier: 1 }],
+    });
+    expect(document.querySelector('.feed-txn-actions')).toBeNull();
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+
+    // Adding a second finger mid-swipe also cancels.
+    touch(row, 'start', 300, 200);
+    fireEvent.touchMove(row, {
+      touches: [
+        { clientX: 220, clientY: 200, identifier: 1 },
+        { clientX: 250, clientY: 200, identifier: 2 },
+      ],
+      changedTouches: [{ clientX: 220, clientY: 200, identifier: 2 }],
+    });
+    touch(row, 'end', 220, 200);
+    expect(document.querySelector('.feed-txn-actions')).toBeNull();
+
+    // Valid swipe updates aria-expanded to true.
+    swipe(row, 300, 200, 220, 202);
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+  });
 });

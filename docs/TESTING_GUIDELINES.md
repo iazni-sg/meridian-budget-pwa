@@ -10,7 +10,7 @@ This guide defines the **tiered testing pyramid** used across Meridian PWA so bo
 | **T1** | Pure unit & parser tests | `npm run test:fast` (or `npm run test:unit`) | Vitest `unit` project (`node`, no jsdom) | `~2–4s` | Every TDD Red→Green cycle on `src/services/` or `src/utils/` |
 | **T2** | Component & security DOM tests | `npm run test:dom` | Vitest `dom` project (`jsdom` + Testing Library) | `~4–6s` | Changes to `src/components/`, `src/security/`, or `sheets.test.ts` |
 | **T3** | Fast E2E smoke | `npm run e2e:smoke` | Playwright (`390×844`, Dark + Light, 5 stable tabs) | `< 10s` | Shell/navigation/theme changes & CI `e2e-smoke` job |
-| **T4** | Full E2E & visual audit | `python3 -u e2e/run_qa.py` | Playwright (`390×844`, `820×1180`, `1440×900`, 13 scenarios) | `~35–60s` | UI revamps, tab/card changes, import flows, security screen, release checkpoints |
+| **T4** | Full E2E & visual audit | `python3 -u e2e/run_qa.py` | Playwright (`390×844`, `820×1180`, `1440×900`, 15 scenarios) | `~35–60s` | UI revamps, tab/card changes, import flows, security screen, release checkpoints |
 
 Full pre-PR verification for agents:
 
