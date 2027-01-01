@@ -154,6 +154,12 @@ import {
 } from '../services/recurringDetector';
 import { collectHouseholdOwners } from '../services/singaporeWealth';
 import {
+  buildHybridMergedTransaction,
+  ledgerConflictPairKey,
+  parseDismissedConflictPairs,
+  serializeDismissedConflictPairs,
+} from '../services/statementReconciler';
+import {
   computeWorkbookFingerprint,
   detectWorkbookDivergence,
   mergeWorkbooksPreferLocal,
@@ -172,6 +178,7 @@ import type {
   AppsScriptBridgeConfig,
   BankImportApplyInput,
   BankImportApplyResult,
+  BankImportConflictResolution,
   BudgetCategory,
   BudgetMode,
   DensityMode,
@@ -192,6 +199,7 @@ import type {
   PinLockMeta,
   PortfolioSummary,
   RecurringItem,
+  ResolveLedgerConflictInput,
   RecurringReconciliationProposal,
   SheetHealthReport,
   SheetRecord,
@@ -384,6 +392,7 @@ export interface FinanceContextValue {
   deleteInvestmentTxn: (id: string) => void;
   importIbkrStatement: (input: IbkrImportApplyInput) => Promise<IbkrImportSummary>;
   importBankStatements: (input: BankImportApplyInput) => Promise<BankImportApplyResult>;
+  resolveLedgerConflict: (input: ResolveLedgerConflictInput) => Promise<boolean>;
   syncPriceHistoryToSheet: () => Promise<boolean>;
   addCustomBenchmark: (rawTicker: string) => { ok: boolean; error?: string };
   removeCustomBenchmark: (ticker: string) => void;
@@ -1734,6 +1743,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (!prop.include) continue;
         reconciliationByRowId.set(prop.matchedRowTempId, prop);
       }
+      const conflictByRowId = new Map<string, BankImportConflictResolution>();
+      for (const resolution of input.conflictResolutions ?? []) {
+        if (!resolution || !resolution.rowTempId) continue;
+        conflictByRowId.set(resolution.rowTempId, resolution);
+      }
 
       const nextExistingTxns = data.transactions.slice();
       const existingRefs = new Set<string>();
@@ -1751,6 +1765,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const addedTxns: Transaction[] = [];
       let skippedInCommit = 0;
       let mergedOverlapCount = 0;
+      let mergedConflictCount = 0;
+      let skippedConflictCount = 0;
       const mergedTxnIds = new Set<string>();
       const appliedReconciliations: Array<{
         proposal: RecurringReconciliationProposal;
@@ -1758,8 +1774,29 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }> = [];
 
       for (const row of input.rowsToAdd) {
-        if (!row.included) continue;
         const refKey = row.externalRef.trim().toLowerCase();
+        const conflictResolution = conflictByRowId.get(row.tempId);
+        if (conflictResolution?.action === 'skip') {
+          skippedConflictCount += 1;
+          skippedInCommit += 1;
+          continue;
+        }
+        if (conflictResolution?.action === 'merge') {
+          const targetIdx = nextExistingTxns.findIndex(
+            (t) => t.id === conflictResolution.existingTransactionId,
+          );
+          if (targetIdx >= 0) {
+            nextExistingTxns[targetIdx] = buildHybridMergedTransaction(
+              nextExistingTxns[targetIdx],
+              row,
+              { useBankPostDate: Boolean(conflictResolution.useBankPostDate) },
+            );
+            if (refKey) existingRefs.add(refKey);
+            mergedConflictCount += 1;
+            continue;
+          }
+        }
+        if (!row.included) continue;
         const reconciliation = reconciliationByRowId.get(row.tempId);
 
         if (
@@ -1844,7 +1881,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       );
       const skippedCount = Math.max(
         skippedInCommit,
-        totalStatementRows - (addedTxns.length + mergedOverlapCount),
+        totalStatementRows -
+          (addedTxns.length + mergedOverlapCount + mergedConflictCount),
       );
 
       let nextRecurring = data.recurring.slice();
@@ -1991,7 +2029,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         statementPeriod: periods || new Date().toISOString().slice(0, 7),
         addedCount: addedTxns.length,
         editedCount:
-          editedAccountsCount + mergedOverlapCount + advancedRecurringCount,
+          editedAccountsCount +
+          mergedOverlapCount +
+          mergedConflictCount +
+          advancedRecurringCount,
         removedCount: 0,
         snapshotId: snapRecord.id,
       };
@@ -2040,6 +2081,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                   [INSURANCE_POLICIES_SETTINGS_KEY]:
                     serializePoliciesForSettings(insurancePolicies),
                   drive_statement_folder: serializeDriveFolderConfig(driveFolder),
+                  ...(typeof data.settings?.conflict_dismissed_pairs === 'string'
+                    ? {
+                        conflict_dismissed_pairs: serializeDismissedConflictPairs(
+                          parseDismissedConflictPairs(
+                            data.settings.conflict_dismissed_pairs,
+                          ),
+                        ),
+                      }
+                    : {}),
                 },
                 includePriceHistory: true,
                 customBenchmarks,
@@ -2089,6 +2139,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (mergedOverlapCount > 0) {
         msgParts.push(`${mergedOverlapCount} overlap(s) merged`);
       }
+      if (mergedConflictCount > 0) {
+        msgParts.push(`${mergedConflictCount} conflict(s) merged`);
+      }
+      if (skippedConflictCount > 0) {
+        msgParts.push(`${skippedConflictCount} conflict(s) skipped`);
+      }
       if (advancedRecurringCount > 0) {
         msgParts.push(`${advancedRecurringCount} recurring synced`);
       }
@@ -2112,6 +2168,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         skippedCount,
         transferCount,
         mergedOverlapCount,
+        mergedConflictCount,
+        skippedConflictCount,
         advancedRecurringCount,
         addedRecurringCount,
         snapshotId: snapRecord.id,
@@ -2136,6 +2194,101 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       persistSnapshotList,
       withDailyCheckpoint,
       maybePromptTemplateCleanup,
+      markLocalEdit,
+      pushToast,
+    ],
+  );
+
+  const resolveLedgerConflict = useCallback(
+    async (input: ResolveLedgerConflictInput): Promise<boolean> => {
+      const manual = data.transactions.find(
+        (t) => t.id === input.manualTransactionId,
+      );
+      const bank = data.transactions.find(
+        (t) => t.id === input.bankTransactionId,
+      );
+      if (!manual || !bank) {
+        pushToast('error', 'Conflict transaction not found. Refresh and try again.');
+        return false;
+      }
+
+      if (input.action === 'not_dup') {
+        const pairKey = ledgerConflictPairKey(manual, bank);
+        const existing = parseDismissedConflictPairs(
+          data.settings?.conflict_dismissed_pairs,
+        );
+        const serialized = serializeDismissedConflictPairs([
+          pairKey,
+          ...existing.filter((key) => key !== pairKey),
+        ]);
+        setData((prev) => ({
+          ...prev,
+          settings: {
+            ...(prev.settings ?? {}),
+            conflict_dismissed_pairs: serialized,
+          },
+        }));
+        markLocalEdit('Conflict marked Not a Dup');
+        pushToast('info', 'Marked as not a duplicate — hidden from conflict lists.');
+        return true;
+      }
+
+      if (input.action !== 'merge' && input.action !== 'delete') return false;
+
+      const sheetTitle =
+        activeSheet?.title ??
+        (mode === 'demo' ? 'Demo Workbook' : 'Meridian Workbook');
+      const snapRecord = createSnapshotRecord(
+        data,
+        'Pre-Conflict Cleanup',
+        'pre-repair',
+        sheetTitle,
+      );
+      const nextSnapshots = [snapRecord, ...snapshots].slice(0, MAX_SNAPSHOTS);
+      setSnapshots(nextSnapshots);
+      await persistSnapshotList(nextSnapshots);
+
+      let nextTxns = data.transactions.slice();
+      if (input.action === 'merge') {
+        const merged = buildHybridMergedTransaction(manual, bank, {
+          useBankPostDate: Boolean(input.useBankPostDate),
+        });
+        nextTxns = nextTxns
+          .map((t) => (t.id === manual.id ? merged : t))
+          .filter((t) => t.id !== bank.id);
+      } else {
+        const deleteTarget = input.deleteTarget ?? 'bank';
+        const targetId = deleteTarget === 'manual' ? manual.id : bank.id;
+        nextTxns = nextTxns.filter((t) => t.id !== targetId);
+      }
+
+      const nextData: AppDataState = withDailyCheckpoint({
+        ...data,
+        transactions: nextTxns,
+      });
+      setData(nextData);
+      setHealthReport(null);
+      doctorRawTabsRef.current = null;
+      markLocalEdit(
+        input.action === 'merge'
+          ? 'Conflict cleanup: merged duplicate transaction'
+          : 'Conflict cleanup: deleted duplicate transaction',
+      );
+      pushToast(
+        'success',
+        input.action === 'merge'
+          ? 'Merged duplicate into tap transaction (Pre-Conflict Cleanup snapshot saved).'
+          : 'Deleted duplicate transaction (Pre-Conflict Cleanup snapshot saved).',
+      );
+      return true;
+    },
+    [
+      data,
+      snapshots,
+      persistSnapshotList,
+      activeSheet?.title,
+      mode,
+      withDailyCheckpoint,
       markLocalEdit,
       pushToast,
     ],
@@ -3102,6 +3255,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [data]);
 
   const buildSettingsPayload = useCallback((): Record<string, string> => {
+    const dismissedConflictSetting = data.settings?.conflict_dismissed_pairs;
     return {
       layout_config: serializeLayoutConfig(userLayoutConfig),
       theme_mode: themeMode,
@@ -3113,6 +3267,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       [INSURANCE_POLICIES_SETTINGS_KEY]:
         serializePoliciesForSettings(insurancePolicies),
       drive_statement_folder: serializeDriveFolderConfig(driveFolder),
+      ...(typeof dismissedConflictSetting === 'string'
+        ? {
+            conflict_dismissed_pairs: serializeDismissedConflictPairs(
+              parseDismissedConflictPairs(dismissedConflictSetting),
+            ),
+          }
+        : {}),
     };
   }, [
     userLayoutConfig,
@@ -3124,6 +3285,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     categoryStyles,
     insurancePolicies,
     driveFolder,
+    data.settings?.conflict_dismissed_pairs,
   ]);
 
   const latestSettingsRef =
@@ -5458,6 +5620,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       deleteInvestmentTxn,
       importIbkrStatement,
       importBankStatements,
+      resolveLedgerConflict,
       addAccount,
       updateAccount,
       deleteAccount,
@@ -5619,6 +5782,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       deleteInvestmentTxn,
       importIbkrStatement,
       importBankStatements,
+      resolveLedgerConflict,
       addAccount,
       updateAccount,
       deleteAccount,

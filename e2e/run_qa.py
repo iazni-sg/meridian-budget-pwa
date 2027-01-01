@@ -5,6 +5,8 @@ tablet (820x1180), and desktop (1440x900) viewports against the built
 production preview on http://127.0.0.1:4173/.
 """
 
+import calendar
+import datetime
 import os
 import re
 import sys
@@ -376,11 +378,98 @@ def run_qa():
         page.wait_for_timeout(200)
         mark("Scenario 12: Category Remap Modal & Portfolio/Ticker XIRR (390x844)")
 
+        # Scenario 13: F11c Bank Import Conflicts & Post-Import Conflict Cleanup
+        today = datetime.date.today()
+        day_month = f"{today.day:02d} {today.strftime('%b').upper()}"
+        month_name = calendar.month_name[today.month].lower()
+        bank_csv_header = (
+            "Card,Card Number,Cardholder,Post Date,Trans Date,Description,"
+            "Ref No.,Amount (SGD),Type\n"
+        )
+        conflict_csv = SCRATCH_DIR / f"uob-{month_name}-{today.year}.csv"
+        conflict_csv.write_text(
+            bank_csv_header
+            + f"PREFERRED VISA,,SYNTHETIC USER,{day_month},{day_month},"
+            + "QA KOPITIAM BANK,QAREF100,20.00,Debit\n",
+            encoding="utf-8",
+        )
+
+        # Seed a second manual tap via Quick Add for Keep Both / ledger cleanup coverage
+        page.locator("#fab-quick-add").click()
+        page.locator("#quickadd-amount").wait_for(state="visible", timeout=5000)
+        page.locator("#quickadd-amount").fill("33.30")
+        page.locator("#quickadd-note").fill("QA Cleanup Tap")
+        page.locator("#btn-quickadd-submit").click()
+        page.wait_for_timeout(300)
+        if page.locator("#quickadd-amount").is_visible():
+            page.locator("#btn-quickadd-submit").click()
+            page.wait_for_timeout(300)
+
+        page.locator("#nav-overview").click()
+        page.locator("#btn-open-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="visible", timeout=5000)
+        page.locator("#input-bank-files").set_input_files(str(conflict_csv))
+        page.locator("#bank-conflict-panel").wait_for(state="visible", timeout=10000)
+        assert page.get_by_role("button", name=re.compile(r"^Conflicts \(1\)$")).is_visible()
+        assert page.get_by_role("button", name=re.compile(r"^Exact Dup \(0\)$")).is_visible()
+        bulk_merge = page.locator("#btn-bank-merge-high-confidence")
+        assert bulk_merge.is_visible()
+        assert "Merge 1 High-Confidence" in bulk_merge.inner_text()
+        bulk_merge.click()
+        page.locator("#btn-confirm-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="hidden", timeout=8000)
+        page.wait_for_timeout(300)
+        assert page.get_by_text("QA Kopitiam Lunch").first.is_visible()
+        assert page.locator(".feed-txn-row", has_text="QA KOPITIAM BANK").count() == 0
+
+        # Second import: Keep Both creates a post-import ledger conflict for cleanup
+        cleanup_csv = SCRATCH_DIR / f"uob-{month_name}-{today.year}-cleanup.csv"
+        cleanup_csv.write_text(
+            bank_csv_header
+            + f"PREFERRED VISA,,SYNTHETIC USER,{day_month},{day_month},"
+            + "QA CLEANUP BANK,QAREF101,33.30,Debit\n",
+            encoding="utf-8",
+        )
+        page.locator("#btn-open-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="visible", timeout=5000)
+        page.locator("#input-bank-files").set_input_files(str(cleanup_csv))
+        page.locator("#bank-conflict-panel").wait_for(state="visible", timeout=10000)
+        page.locator("#bank-conflict-panel button[aria-expanded]").first.click()
+        panel_text = page.locator("#bank-conflict-panel").inner_text()
+        assert "QA Cleanup Tap" in panel_text and "QA CLEANUP BANK" in panel_text
+        page.locator("#bank-conflict-panel button", has_text="Keep Both").first.click()
+        page.locator("#btn-confirm-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="hidden", timeout=8000)
+        page.wait_for_timeout(400)
+
+        # Reach cleanup from Activity
+        page.locator("#activity-conflict-banner").wait_for(state="visible", timeout=5000)
+        page.locator("#btn-open-conflict-cleanup-activity").click()
+        page.locator("#modal-conflict-cleanup").wait_for(state="visible", timeout=5000)
+        assert "Pre-Conflict Cleanup" in page.locator("#conflict-cleanup-rollback-badge").inner_text()
+        assert page.locator("#modal-conflict-cleanup .stealth-value").count() > 0
+        assert_no_horizontal_overflow(page, "Conflict Cleanup Modal 390x844")
+        page.locator("#btn-close-conflict-cleanup").click()
+        page.locator("#modal-conflict-cleanup").wait_for(state="hidden", timeout=5000)
+
+        # Reach cleanup from Home -> Smart Insights, then merge with rollback snapshot
+        page.locator("#nav-home").click()
+        page.locator("#ov-card-insights").wait_for(state="visible", timeout=5000)
+        page.locator("#ov-card-insights").click()
+        page.locator(".detail-sheet-panel").wait_for(state="visible", timeout=5000)
+        page.locator("#btn-open-conflict-cleanup-insights").click()
+        page.locator("#modal-conflict-cleanup").wait_for(state="visible", timeout=5000)
+        page.locator("#modal-conflict-cleanup button", has_text="Merge").first.click()
+        page.locator("#conflict-cleanup-empty").wait_for(state="visible", timeout=5000)
+        page.locator("#btn-close-conflict-cleanup").click()
+        page.wait_for_timeout(200)
+        mark("Scenario 13: F11c import Conflicts bulk merge, Keep Both, Conflict Cleanup Modal & rollback snapshot")
+
         browser.close()
 
     assert not console_errors, f"Console errors: {console_errors}"
     assert not page_errors, f"Page errors: {page_errors}"
-    print(f"\nALL {passed}/12 TRACK U1 + F5 + XIRR E2E SCENARIOS PASSED (0 console/page errors).")
+    print(f"\nALL {passed}/13 TRACK U1 + F5 + XIRR + F11c E2E SCENARIOS PASSED (0 console/page errors).")
 
 
 if __name__ == "__main__":

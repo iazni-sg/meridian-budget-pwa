@@ -122,7 +122,7 @@ Two prerequisite fixes to restore green `Security Sentinel` and `CI` before Trac
   - **Root cause:** `scripts/generate-starter-sheet.mjs` pins `FIXED_TIMESTAMP = '2026-12-19T00:00:00.000Z'`, but `csvMod.exportTabCsv('Budgets', starterWithSettings)` used wall-clock `new Date().toISOString().slice(0, 7)` (and Settings CSV used live `new Date().toISOString()`). Because synthetic starter transactions are dated `2026-12`, rolling into `2027-01` zeroed every `SpentThisMonth_SGD` row in `fixtures/starter-workbook/csv/Budgets.csv`, triggering a `git diff` failure.
   - **Fix (exact requested shape):** Added optional `options?: { currentMonth?: string; nowIso?: string }` to `exportTabCsv` in `src/services/csvExport.ts` (defaulting to live `new Date()` so in-app CSV exports stay unchanged); passed `{ currentMonth: FIXED_TIMESTAMP.slice(0, 7), nowIso: FIXED_TIMESTAMP }` from `scripts/generate-starter-sheet.mjs`; added a unit test verifying deterministic `Budgets` CSV output across arbitrary dates; `npm run fixtures:check` (`FIXTURES_CLEAN`) and `npm run verify:quiet` pass on `2027-01-01+` with fixture files unchanged.
 
-### Track F11 — Apple Pay / iOS Shortcuts Capture & Statement Conflict Reconciliation `[IN PROGRESS — F11a/F11b IN REVIEW]`
+### Track F11 — Apple Pay / iOS Shortcuts Capture & Statement Conflict Reconciliation `[IN REVIEW — F11a/F11b/F11c STACK]`
 Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandatory Sheet tabs/columns). Solves Spendee-style iPhone Wallet Tap automation, delayed statement posting dates (`-1` to `+5` days), and actionable duplicate/conflict removal with rollback safety.
 
 **Locked Product Decisions:**
@@ -140,7 +140,7 @@ Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandato
   - Add typed client/validator helpers & unit tests in `src/services/appsScriptBridge.ts`.
   - Add a compact collapsible **Apple Pay & iOS Shortcuts** guide card inside `SheetsVaultTab.tsx` (zero new top-level tabs) explaining both foreground `?quickAdd=1` and background `POST` setup (with copyable URL/JSON templates — never persisting secrets in git or `localStorage` outside the encrypted vault).
   - Wire auto-category guess from `merchantRules`/`budgets` into `App.tsx` + `QuickAddModal.tsx` when consuming `?quickAdd=1`.
-- [ ] **F11c — Import Conflict Resolver UI & Post-Import Duplicate Cleanup Sheet:**
+- [x] **F11c — Import Conflict Resolver UI & Post-Import Duplicate Cleanup Sheet — IN REVIEW (`feat/f11c-conflict-resolver-ui`, stacked on F11b):**
   - Extend `src/store/financeStore.tsx` to persist `dismissedConflictPairs` in optional `Settings.conflict_dismissed_pairs`, support hybrid merges inside `importBankStatements`, and add `resolveLedgerConflict` (creating a mandatory `Pre-Conflict Cleanup` vault rollback snapshot before any merge or delete).
   - Update `src/components/BankImportModal.tsx` to add a `Conflicts` filter chip separate from `Exact Dup`, a 1-tap `Merge N High-Confidence Matches` action, and expandable side-by-side comparison cards (`Merge & Keep Category`, `Keep Both`, `Skip`, plus optional `Use bank post date` toggle).
   - Add `src/components/ConflictCleanupModal.tsx` mounted from `OverviewTab.tsx` (`Smart Insights`) and `HomeTab.tsx` (`Activity`), displaying `.stealth-value` on all SGD figures, `Merge`, `Delete`, and `Not a Dup` actions, and the rollback safety badge.

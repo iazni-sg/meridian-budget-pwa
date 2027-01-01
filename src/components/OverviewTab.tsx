@@ -6,6 +6,7 @@ import { detectAnomalies } from '../services/anomalyDetector';
 import { computeSafeToSpend } from '../services/cashflowInsights';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
 import { linkRefunds } from '../services/refundLinker';
+import { findLedgerConflicts } from '../services/statementReconciler';
 import { getCategoryStyle } from '../services/visualRegistry';
 import { useFinance } from '../store/financeStore';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../utils/calculations';
 import { CashflowSankeyCard } from './CashflowSankeyCard';
 import { CategoryIconBadge } from './CategoryIconBadge';
+import { ConflictCleanupModal } from './ConflictCleanupModal';
 import { DetailSheetModal } from './DetailSheetModal';
 import { SpendingPaceCard } from './SpendingPaceCard';
 import { SyncConflictBanner } from './SyncConflictBanner';
@@ -51,7 +53,16 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
   } = useFinance();
 
   const [openSheet, setOpenSheet] = useState<OverviewSheet>(null);
+  const [conflictCleanupOpen, setConflictCleanupOpen] = useState(false);
   const currentMonth = getCurrentYearMonth();
+  const ledgerConflicts = useMemo(
+    () =>
+      findLedgerConflicts({
+        transactions: data.transactions,
+        dismissedPairs: data.settings?.conflict_dismissed_pairs,
+      }),
+    [data.transactions, data.settings?.conflict_dismissed_pairs],
+  );
 
   const visibleHomeCards = useMemo(
     () => getOrderedVisibleCards(userLayoutConfig, 'home'),
@@ -115,7 +126,23 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
 
   const alertCount = anomalyReport.priceHikes.length + anomalyReport.anomalies.length;
   const refundCount = refundReport.matches.length;
-  const insightsCompact = alertCount === 0 && refundCount === 0;
+  const insightsCompact =
+    alertCount === 0 && refundCount === 0 && ledgerConflicts.length === 0;
+  const insightsSubtitle = insightsCompact
+    ? 'All clear · No spikes, refunds, or conflicts'
+    : [
+        alertCount > 0
+          ? `${alertCount} alert${alertCount === 1 ? '' : 's'}`
+          : null,
+        refundCount > 0
+          ? `${refundCount} refund match${refundCount === 1 ? '' : 'es'}`
+          : null,
+        ledgerConflicts.length > 0
+          ? `${ledgerConflicts.length} conflict${ledgerConflicts.length === 1 ? '' : 's'}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
   const expenseCategories = useMemo(
     () =>
@@ -347,15 +374,19 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
         <div className="ov-card-head">
           <div>
             <div className="ov-card-title">Smart Insights</div>
-            <div className="ov-card-sub">
-              {insightsCompact
-                ? 'All clear · No spikes or refunds'
-                : `${alertCount} alert${alertCount === 1 ? '' : 's'} · ${refundCount} refund match${refundCount === 1 ? '' : 'es'}`}
-            </div>
+            <div className="ov-card-sub">{insightsSubtitle}</div>
           </div>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <span className={`pill ${alertCount > 0 ? 'pill-warn' : 'pill-pos'}`}>
-              {alertCount > 0 ? `${alertCount} flagged` : 'Clean'}
+            <span
+              className={`pill ${
+                alertCount > 0 || ledgerConflicts.length > 0
+                  ? 'pill-warn'
+                  : 'pill-pos'
+              }`}
+            >
+              {alertCount > 0 || ledgerConflicts.length > 0
+                ? `${alertCount + ledgerConflicts.length} flagged`
+                : 'Clean'}
             </span>
             <ChevronRight size={17} className="text-muted" aria-hidden="true" />
           </span>
@@ -585,6 +616,41 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
         title="Smart Insights"
         onClose={() => setOpenSheet(null)}
       >
+        <section id="ov-insights-conflicts" className="card wallet-group-card">
+          <div className="ov-card-head">
+            <div className="ov-card-title">Statement Conflicts</div>
+            {ledgerConflicts.length > 0 ? (
+              <span className="pill pill-warn">
+                {ledgerConflicts.length} conflict
+                {ledgerConflicts.length === 1 ? '' : 's'}
+              </span>
+            ) : null}
+          </div>
+          {ledgerConflicts.length === 0 ? (
+            <p className="ov-card-sub" style={{ margin: 0 }}>
+              No duplicate tap vs statement conflicts in your ledger.
+            </p>
+          ) : (
+            <>
+              <p className="ov-card-sub" style={{ marginTop: 0 }}>
+                Matching tap and bank rows were found. Review merge or delete options
+                with a mandatory Pre-Conflict Cleanup rollback snapshot.
+              </p>
+              <button
+                type="button"
+                id="btn-open-conflict-cleanup-insights"
+                className="btn btn-primary btn-compact"
+                onClick={() => {
+                  setOpenSheet(null);
+                  setConflictCleanupOpen(true);
+                }}
+              >
+                Review Conflicts ({ledgerConflicts.length})
+              </button>
+            </>
+          )}
+        </section>
+
         <section className="card wallet-group-card">
           <div className="ov-card-title">Price Hikes</div>
           {anomalyReport.priceHikes.length === 0 ? (
@@ -685,6 +751,11 @@ export function OverviewTab({ onOpenQuickAdd: _onOpenQuickAdd }: OverviewTabProp
           )}
         </section>
       </DetailSheetModal>
+
+      <ConflictCleanupModal
+        isOpen={conflictCleanupOpen}
+        onClose={() => setConflictCleanupOpen(false)}
+      />
     </div>
   );
 }
