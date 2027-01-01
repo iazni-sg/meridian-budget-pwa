@@ -927,3 +927,17 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `npm run verify:quiet` (final, rebased onto S6 `c464504`): `PASS typecheck (1.3s)` · `PASS lint (1.8s)` · `PASS test (31.1s) — Test Files 56 passed (56) | Tests 510 passed (510)` · `PASS build (6.4s)` · `PASS check:pii (658ms)` · `PASS check:pii:test (7.7s)` · `PASS security:check (5.0s)` · `PASS fixtures:check (1.8s)` · `ALL PASS (55.7s)`.
   - `security:check -- --strict`: exit `0` (`0` unmitigated findings); build emitted Workbox `dist/sw.js` precache intact.
 - **Not run:** Playwright local E2E not required for pure services per `docs/TESTING_GUIDELINES.md` path-gated matrix (CI `e2e-smoke` runs in GitHub Actions). Remote CI/Security Sentinel status reported on the stacked PR. No merge/deploy/main push.
+
+---
+
+## Track F11a Rework — Shortcut Capture Refs as Manual-Side Candidates (`2027-01-01`)
+- **Timestamp:** 2027-01-01T06:53:00Z
+- **Status:** IN REVIEW (rework on `feat/f11a-reconciler-engines`, PR `#39`; not merged)
+- **PR Reviewer finding fixed (HIGH):** Background `appendQuickAdd` webhook writes `externalRef: 'shortcut-<uuid>'`, but `statementReconciler.ts` skipped any txn with `externalRef` in `findStatementConflicts` and classified any ref'd txn as bank in `findLedgerConflicts` — hiding background captures from reconciliation (double-count on import).
+- **Red-first tests added in `statementReconciler.test.ts`:** shortcut-* tap vs bank row yields statement conflict (High) and ledger conflict; foreground `?quickAdd=1` tap without ref still matches; genuine bank-linked txns still skipped in statement matching; exact same bank ref still dedupes; two shortcut txns never pair as bank-vs-bank. Initial Red: `2 failed | 18 passed`; after fix: `20/20` passed.
+- **Fix:** Added `isShortcutCaptureRef` helper (`shortcut-` case-insensitive prefix). `findStatementConflicts` still skips exact same `externalRef` duplicate and genuine bank-linked txns, but allows shortcut-* captures to be evaluated as manual-side. `findLedgerConflicts` classifies shortcut-* and empty refs as manual candidates, genuine refs as bank. Hybrid merge continues replacing shortcut ref with bank `externalRef`.
+- **Gates run:**
+  - `npm run test:fast -- src/services/__tests__/statementReconciler.test.ts`: `20/20` passed.
+  - `npm run typecheck` exit 0 · `npm run lint` exit 0.
+  - `npm run verify:quiet`: `PASS typecheck (1.1s)` · `PASS lint (1.3s)` · `PASS test (25.9s) — Test Files 56 passed (56) | Tests 512 passed (512)` · `PASS build (6.6s)` · `PASS check:pii (448ms)` · `PASS check:pii:test (4.3s)` · `PASS security:check (4.9s)` · `PASS fixtures:check (1.3s)` · `ALL PASS (45.8s)`.
+- **Not run / follow-up:** Playwright not required for pure-engine diff (`docs/TESTING_GUIDELINES.md` path matrix); #40/#41 will be rebased on this head and re-gated (including E2E). Remote CI on PR `#39` (base `main`) to be reported after push.

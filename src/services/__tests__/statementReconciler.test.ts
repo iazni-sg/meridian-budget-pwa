@@ -290,6 +290,77 @@ describe('statementReconciler — findStatementConflicts', () => {
       }),
     ).toHaveLength(1);
   });
+
+  it('treats shortcut-* tap refs as manual candidates, skips genuine bank-linked txns, and keeps foreground/ref dedupe behavior', () => {
+    const shortcutTap = makeTxn({
+      id: 'shortcut-tap-1',
+      date: '2027-01-10',
+      amountSgd: 45,
+      note: 'Shortcut Kopi',
+      account: 'Synthetic Card A',
+      externalRef: 'shortcut-1a2b3c4d',
+    });
+    const bankRow = makeRow({
+      date: '2027-01-12',
+      amountSgd: 45,
+      accountName: 'Synthetic Card A',
+      externalRef: 'BANK-REF-SHORTCUT-1',
+    });
+    const shortcutMatches = findStatementConflicts({
+      existingTransactions: [shortcutTap],
+      statementRows: [bankRow],
+    });
+    expect(shortcutMatches).toHaveLength(1);
+    expect(shortcutMatches[0].transaction.id).toBe('shortcut-tap-1');
+    expect(shortcutMatches[0].confidence).toBe('high');
+
+    const bankLinked = makeTxn({
+      id: 'bank-linked-1',
+      date: '2027-01-10',
+      amountSgd: 46,
+      externalRef: 'BANK-REF-OTHER',
+    });
+    const differentRefRow = makeRow({
+      date: '2027-01-10',
+      amountSgd: 46,
+      externalRef: 'BANK-REF-DIFFERENT',
+    });
+    expect(
+      findStatementConflicts({
+        existingTransactions: [bankLinked],
+        statementRows: [differentRefRow],
+      }),
+    ).toHaveLength(0);
+
+    const exactRefRow = makeRow({
+      date: '2027-01-10',
+      amountSgd: 46,
+      externalRef: 'bank-ref-other',
+    });
+    expect(
+      findStatementConflicts({
+        existingTransactions: [bankLinked],
+        statementRows: [exactRefRow],
+      }),
+    ).toHaveLength(0);
+
+    const foregroundTap = makeTxn({
+      id: 'foreground-tap-1',
+      date: '2027-01-10',
+      amountSgd: 47,
+    });
+    const foregroundRow = makeRow({
+      date: '2027-01-10',
+      amountSgd: 47,
+      externalRef: 'BANK-REF-FOREGROUND',
+    });
+    const foregroundMatches = findStatementConflicts({
+      existingTransactions: [foregroundTap],
+      statementRows: [foregroundRow],
+    });
+    expect(foregroundMatches).toHaveLength(1);
+    expect(foregroundMatches[0].transaction.id).toBe('foreground-tap-1');
+  });
 });
 
 describe('statementReconciler — buildHybridMergedTransaction', () => {
@@ -479,6 +550,50 @@ describe('statementReconciler — findLedgerConflicts', () => {
     expect(matches[0].manualTransaction.id).toBe('manual-fx');
     expect(matches[0].bankTransaction.id).toBe('bank-fx-note');
     expect(matches[0].amountMatch).toBe('fx');
+  });
+
+  it('classifies shortcut-* refs as manual-side while genuine refs stay bank-side', () => {
+    const shortcutTap = makeTxn({
+      id: 'shortcut-ledger-tap',
+      date: '2027-01-10',
+      amountSgd: 22,
+      note: 'Synthetic shortcut tap',
+      externalRef: 'shortcut-9f8e7d6c',
+    });
+    const bank = makeTxn({
+      id: 'bank-ledger-shortcut',
+      date: '2027-01-11',
+      amountSgd: 22,
+      note: 'Synthetic bank row',
+      externalRef: 'BANK-SHORTCUT-1',
+      entryStatus: 'Cleared',
+    });
+    const conflicts = findLedgerConflicts({
+      transactions: [shortcutTap, bank],
+    });
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].manualTransaction.id).toBe('shortcut-ledger-tap');
+    expect(conflicts[0].bankTransaction.id).toBe('bank-ledger-shortcut');
+
+    const secondShortcut = makeTxn({
+      id: 'shortcut-ledger-tap-2',
+      date: '2027-01-10',
+      amountSgd: 22,
+      externalRef: 'shortcut-aaaa1111',
+    });
+    expect(
+      findLedgerConflicts({ transactions: [shortcutTap, secondShortcut] }),
+    ).toHaveLength(0);
+
+    const bankTwo = makeTxn({
+      id: 'bank-ledger-two',
+      date: '2027-01-11',
+      amountSgd: 22,
+      externalRef: 'BANK-SHORTCUT-2',
+    });
+    expect(
+      findLedgerConflicts({ transactions: [bank, bankTwo] }),
+    ).toHaveLength(0);
   });
 });
 

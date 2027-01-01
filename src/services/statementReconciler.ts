@@ -80,8 +80,18 @@ interface ConflictCandidate<TRow> {
 }
 
 const DAY_MS = 86_400_000;
+const SHORTCUT_EXTERNAL_REF_PREFIX = 'shortcut-';
 const FX_INDICATOR_RE =
   /\b(?:FX|foreign(?:\s+currency)?|USD|EUR|GBP|JPY|MYR|HKD|AUD|CAD|CHF|CNH|CNY|THB|KRW|TWD|IDR|VND|INR|NZD)\b/i;
+
+/**
+ * Background iOS Shortcut captures attach `shortcut-<uuid>` as a local
+ * idempotency reference, not as a bank statement reference. They remain
+ * manual-side candidates for reconciliation until merged with a real bank ref.
+ */
+function isShortcutCaptureRef(ref: string | undefined): boolean {
+  return (ref ?? '').trim().toLowerCase().startsWith(SHORTCUT_EXTERNAL_REF_PREFIX);
+}
 
 function parseDateUtc(value: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
@@ -349,7 +359,7 @@ export function findStatementConflicts(
       const txnRef = txn.externalRef?.trim().toLowerCase();
       const rowRef = row.externalRef?.trim().toLowerCase();
       if (txnRef && rowRef && txnRef === rowRef) continue;
-      if (txnRef) continue;
+      if (txnRef && !isShortcutCaptureRef(txnRef)) continue;
 
       const pairKey = statementConflictPairKey(row, txn.id);
       if (dismissed.has(pairKey)) continue;
@@ -407,7 +417,8 @@ export function findLedgerConflicts(
   for (let i = 0; i < input.transactions.length; i += 1) {
     const txn = input.transactions[i];
     if (txn.entryStatus === 'Excluded') continue;
-    if (txn.externalRef?.trim()) {
+    const txnRef = txn.externalRef?.trim();
+    if (txnRef && !isShortcutCaptureRef(txnRef)) {
       bankIndexes.push(i);
     } else {
       manualIndexes.push(i);
