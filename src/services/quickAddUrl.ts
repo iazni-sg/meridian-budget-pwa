@@ -7,7 +7,15 @@ export interface QuickAddPrefill {
   note?: string;
   type: TransactionType;
   account?: string;
+  source?: string;
   date?: string;
+}
+
+export interface ApplePayShortcutUrlTemplateOptions {
+  /** Base PWA URL; defaults to a placeholder origin (zero PII). */
+  baseUrl?: string;
+  /** Capture source label; defaults to "Apple Pay". */
+  source?: string;
 }
 
 const TRANSACTION_TYPES: TransactionType[] = ['Expense', 'Income', 'Savings'];
@@ -15,6 +23,8 @@ const MAX_AMOUNT_SGD = 1_000_000;
 const MAX_CATEGORY_LENGTH = 60;
 const MAX_ACCOUNT_LENGTH = 60;
 const MAX_NOTE_LENGTH = 120;
+const MAX_SOURCE_LENGTH = 60;
+const DEFAULT_TEMPLATE_BASE_URL = 'https://your-pwa.example';
 
 function round2(n: number): number {
   return Number(n.toFixed(2));
@@ -82,10 +92,16 @@ export function parseQuickAddUrl(input: string | URL | URLSearchParams): QuickAd
   };
   const category = cleanString(params.get('category'), MAX_CATEGORY_LENGTH);
   if (category) prefill.category = category;
-  const note = cleanString(params.get('note'), MAX_NOTE_LENGTH);
+  const note =
+    cleanString(params.get('note'), MAX_NOTE_LENGTH) ??
+    cleanString(params.get('merchant'), MAX_NOTE_LENGTH);
   if (note) prefill.note = note;
-  const account = cleanString(params.get('account'), MAX_ACCOUNT_LENGTH);
+  const account =
+    cleanString(params.get('account'), MAX_ACCOUNT_LENGTH) ??
+    cleanString(params.get('card'), MAX_ACCOUNT_LENGTH);
   if (account) prefill.account = account;
+  const source = cleanString(params.get('source'), MAX_SOURCE_LENGTH);
+  if (source) prefill.source = source;
   if (rawDate && isValidDate(rawDate.trim())) prefill.date = rawDate.trim();
   return prefill;
 }
@@ -105,6 +121,20 @@ export function buildQuickAddQuery(prefill: QuickAddPrefill): string {
   if (note) params.set('note', note);
   const account = prefill.account ? cleanString(prefill.account, MAX_ACCOUNT_LENGTH) : undefined;
   if (account) params.set('account', account);
+  const source = prefill.source ? cleanString(prefill.source, MAX_SOURCE_LENGTH) : undefined;
+  if (source) params.set('source', source);
   if (prefill.date && isValidDate(prefill.date.trim())) params.set('date', prefill.date.trim());
   return `?${params.toString()}`;
+}
+
+export function buildApplePayShortcutUrlTemplate(
+  options: ApplePayShortcutUrlTemplateOptions = {},
+): string {
+  const rawBase = (options.baseUrl ?? DEFAULT_TEMPLATE_BASE_URL).trim();
+  const trimmedBase = rawBase.replace(/\/+$/, '');
+  const safeBase = sanitizeForSheetCell(trimmedBase || DEFAULT_TEMPLATE_BASE_URL);
+  const rawSource = (options.source ?? 'Apple Pay').trim() || 'Apple Pay';
+  const safeSource = sanitizeForSheetCell(rawSource);
+  const encodedSource = encodeURIComponent(safeSource).replace(/'/g, '%27');
+  return `${safeBase}/?quickAdd=1&amount=[Amount]&merchant=[Merchant]&card=[Card]&source=${encodedSource}&date=[Date]`;
 }

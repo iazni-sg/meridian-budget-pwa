@@ -910,3 +910,20 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - Bundle audit: `NO_TEST_HOOK_LEAK` (`__setPbkdf2IterationsForTest` 0 hits in `dist/`), `6e5` retained (`2` hits in `dist/assets/index-*.js`), `600000` literal `0` hits.
   - `npm run e2e:smoke` (temporary `npx vite preview --host 127.0.0.1 --port 4173 --strictPort`): `PASS e2e:smoke (dark + light, 5 tabs, 390x844, 0 errors, 0 overflow)`; preview stopped and port `4173` confirmed released.
 - **Not run:** full `e2e/run_qa.py` (not required for dependency/docs-only slice per path-gated matrix); no merge/deploy/tag/main push. Remote GitHub Actions CI/Security Sentinel status is reported on the PR. Supersedes Dependabot PR `#36` (bumps only `minimatch`, leaving `glob@15.0.3` vulnerable); PRs `#34`/`#35` untouched.
+
+---
+
+## Track F11a — Pure Statement Reconciliation & Shortcut URL Engines (`2027-01-01`)
+- **Timestamp:** 2027-01-01T06:22:00Z
+- **Status:** IN REVIEW (feature branch `feat/f11a-reconciler-engines`, stacked on S6 `chore/s6-security-overrides` head `cda14d0` / PR `#37`; PR pending against the S6 branch; not merged)
+- **Scope:** Pure engines only — zero UI/store/schema changes.
+- **Red-first tests (T1 `node` project):** Added synthetic `src/services/__tests__/statementReconciler.test.ts` and extended `src/services/__tests__/quickAddUrl.test.ts` before implementation. Initial Red run failed on missing reconciler module and missing alias/template exports (`5 failed | 8 passed`), then Green after implementation.
+- **Implemented files:**
+  - `src/services/statementReconciler.ts` — `findStatementConflicts` (exact SGD amount, `-1..+5` day window checking both `date`/`postDate`, ±3% FX tolerance gated by bank FX indicator/foreign-currency note, 1-to-1 greedy optimal matching, High `>=85` vs Possible `60–84` scoring with reason pills), `buildHybridMergedTransaction` (preserves tap date/category/subcategory/note/owner/splitGroupId/recurringId, attaches bank externalRef/accountName when blank or matched/entryStatus `Cleared`, optional `useBankPostDate`), `findLedgerConflicts` (manual vs bank-linked ledger pairs), `parseDismissedConflictPairs`/`serializeDismissedConflictPairs` (JSON + legacy delimited tolerance, dedupe/trim, 200-key cap), pair-key helpers, and exported thresholds/constants.
+  - `src/services/quickAddUrl.ts` — added `merchant`→`note`, `card`→`account`, `source` aliases with canonical precedence and OWASP sanitization; added `buildApplePayShortcutUrlTemplate` (zero-PII placeholders, sanitized base/source via `sanitizeForSheetCell`, fully encoded source).
+  - `src/services/__tests__/statementReconciler.test.ts` + updated `src/services/__tests__/quickAddUrl.test.ts` — `31` tests covering post-date delay windows, `postDate` candidate checking, FX gating/boundary, greedy 1-to-1 matching, hybrid precedence/toggle, ledger conflicts, dismissal cap/round-trip, alias parsing, formula-injection sanitization, and template instantiation round-trip.
+- **Gates run:**
+  - `npm run test:fast -- src/services/__tests__/statementReconciler.test.ts src/services/__tests__/quickAddUrl.test.ts`: `2` files / `31` tests passed (`342ms`).
+  - `npm run verify:quiet` (final, rebased onto S6 `c464504`): `PASS typecheck (1.3s)` · `PASS lint (1.8s)` · `PASS test (31.1s) — Test Files 56 passed (56) | Tests 510 passed (510)` · `PASS build (6.4s)` · `PASS check:pii (658ms)` · `PASS check:pii:test (7.7s)` · `PASS security:check (5.0s)` · `PASS fixtures:check (1.8s)` · `ALL PASS (55.7s)`.
+  - `security:check -- --strict`: exit `0` (`0` unmitigated findings); build emitted Workbox `dist/sw.js` precache intact.
+- **Not run:** Playwright local E2E not required for pure services per `docs/TESTING_GUIDELINES.md` path-gated matrix (CI `e2e-smoke` runs in GitHub Actions). Remote CI/Security Sentinel status reported on the stacked PR. No merge/deploy/main push.

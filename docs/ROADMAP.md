@@ -122,7 +122,7 @@ Two prerequisite fixes to restore green `Security Sentinel` and `CI` before Trac
   - **Root cause:** `scripts/generate-starter-sheet.mjs` pins `FIXED_TIMESTAMP = '2026-12-19T00:00:00.000Z'`, but `csvMod.exportTabCsv('Budgets', starterWithSettings)` used wall-clock `new Date().toISOString().slice(0, 7)` (and Settings CSV used live `new Date().toISOString()`). Because synthetic starter transactions are dated `2026-12`, rolling into `2027-01` zeroed every `SpentThisMonth_SGD` row in `fixtures/starter-workbook/csv/Budgets.csv`, triggering a `git diff` failure.
   - **Fix (exact requested shape):** Added optional `options?: { currentMonth?: string; nowIso?: string }` to `exportTabCsv` in `src/services/csvExport.ts` (defaulting to live `new Date()` so in-app CSV exports stay unchanged); passed `{ currentMonth: FIXED_TIMESTAMP.slice(0, 7), nowIso: FIXED_TIMESTAMP }` from `scripts/generate-starter-sheet.mjs`; added a unit test verifying deterministic `Budgets` CSV output across arbitrary dates; `npm run fixtures:check` (`FIXTURES_CLEAN`) and `npm run verify:quiet` pass on `2027-01-01+` with fixture files unchanged.
 
-### Track F11 — Apple Pay / iOS Shortcuts Capture & Statement Conflict Reconciliation `[QUEUED FOR MAUSBOT]`
+### Track F11 — Apple Pay / iOS Shortcuts Capture & Statement Conflict Reconciliation `[IN PROGRESS — F11a IN REVIEW]`
 Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandatory Sheet tabs/columns). Solves Spendee-style iPhone Wallet Tap automation, delayed statement posting dates (`-1` to `+5` days), and actionable duplicate/conflict removal with rollback safety.
 
 **Locked Product Decisions:**
@@ -132,7 +132,7 @@ Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandato
 - **UI Entry Points & Safety:** Both **import-time** (`BankImportModal` `Conflicts` tab + `Merge N High-Confidence Matches` bulk action + expandable comparison cards with `Merge & Keep Category` / `Keep Both` / `Skip`) **AND** **post-import** (`ConflictCleanupModal` reachable from `Smart Insights` and `Activity` when conflicts exist). Mandatory **`Pre-Conflict Cleanup` vault rollback snapshot** before any merge/delete, plus persisted **`Not a Dup` dismissals** in optional `Settings.conflict_dismissed_pairs` (capped at `200` keys).
 
 **Three Bounded Feature-Branch PR Slices (Execute in Order: `F11a` → `F11b` → `F11c`):**
-- [ ] **F11a — Pure Reconciliation & Shortcut URL Engines (`node` Vitest project, zero UI/store churn):**
+- [x] **F11a — Pure Reconciliation & Shortcut URL Engines (`node` Vitest project, zero UI/store churn) — IN REVIEW (`feat/f11a-reconciler-engines`, stacked on S6):**
   - Add `src/services/statementReconciler.ts` (`findStatementConflicts`, `buildHybridMergedTransaction`, `findLedgerConflicts`, `parseDismissedConflictPairs`, `serializeDismissedConflictPairs`) + synthetic unit tests in `src/services/__tests__/statementReconciler.test.ts` covering post-date delay windows (`-1` to `+5` days), `postDate` checking, `±3%` FX tolerance gating, 1-to-1 greedy matching, hybrid field precedence, optional `useBankPostDate`, and `200`-key dismissal cap.
   - Upgrade `src/services/quickAddUrl.ts` + `quickAddUrl.test.ts` to accept `merchant`, `card`, and `source` aliases and add `buildApplePayShortcutUrlTemplate` (zero PII, OWASP sanitized via `sanitizeForSheetCell`).
 - [ ] **F11b — Silent Bridge `appendQuickAdd` & In-App iOS Shortcuts Setup Guide:**
