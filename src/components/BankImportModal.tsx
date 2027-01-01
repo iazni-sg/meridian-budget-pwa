@@ -14,6 +14,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  GitMerge,
   HelpCircle,
   KeyRound,
   Landmark,
@@ -23,6 +24,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { unsanitizeDisplay } from '../security/sanitize';
 import { CategoryIconBadge } from './CategoryIconBadge';
 import {
   buildBankAccountProposals,
@@ -51,13 +53,16 @@ import {
   PdfPasswordRequiredError,
 } from '../services/pdfTextExtractor';
 import { resolveLiveFxRates } from '../services/singaporeWealth';
+import { parseSpendeeCsv, type SpendeeParseResult } from '../services/spendeeImporter';
 import {
-  parseSpendeeCsv,
-  type SpendeeParseResult,
-} from '../services/spendeeImporter';
+  findStatementConflicts,
+  type StatementConflictMatch,
+} from '../services/statementReconciler';
 import { useFinance } from '../store/financeStore';
 import type {
   BankAccountBalanceProposal,
+  BankImportConflictAction,
+  BankImportConflictResolution,
   DriveStatementFile,
   ParsedBankRow,
   ParsedBankStatement,
@@ -96,7 +101,12 @@ interface PendingEncryptedPdf {
   errorMessage: string;
 }
 
-type ReviewFilter = 'all' | 'new' | 'transfers' | 'duplicates';
+type ReviewFilter = 'all' | 'new' | 'transfers' | 'duplicates' | 'conflicts';
+
+interface ConflictDecision {
+  action: BankImportConflictAction;
+  useBankPostDate?: boolean;
+}
 
 const STANDARD_SG_CATEGORIES = [
   ...STANDARD_EXPENSE_CATEGORIES,
@@ -240,6 +250,10 @@ function BankImportContent({
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [expandedConflictKey, setExpandedConflictKey] = useState<string | null>(null);
+  const [conflictDecisions, setConflictDecisions] = useState<
+    Record<string, ConflictDecision>
+  >({});
   const [guideOpen, setGuideOpen] = useState(false);
   const [autoSync, setAutoSync] = useState(autoSyncOnImport);
   const [isParsing, setIsParsing] = useState(false);
@@ -294,6 +308,76 @@ function BankImportContent({
     }));
     return [...data.transactions, ...synthetic];
   }, [data.transactions, rows]);
+
+  const statementConflicts = useMemo(
+    () =>
+      findStatementConflicts({
+        existingTransactions: data.transactions,
+        statementRows: rows.filter((r) => !r.isDuplicate),
+        dismissedPairs: data.settings?.conflict_dismissed_pairs,
+      }),
+    [data.transactions, data.settings?.conflict_dismissed_pairs, rows],
+  );
+
+  const conflictByRowTempId = useMemo(() => {
+    const map = new Map<string, StatementConflictMatch>();
+    for (const match of statementConflicts) {
+      map.set(match.row.tempId, match);
+    }
+    return map;
+  }, [statementConflicts]);
+
+  const highConfidenceConflicts = useMemo(
+    () => statementConflicts.filter((m) => m.confidence === 'high'),
+    [statementConflicts],
+  );
+
+  const setConflictDecision = (
+    match: StatementConflictMatch,
+    action: BankImportConflictAction,
+    useBankPostDate?: boolean,
+  ) => {
+    setConflictDecisions((prev) => {
+      const previous = prev[match.pairKey];
+      const nextUsePostDate =
+        useBankPostDate === undefined
+          ? previous?.useBankPostDate
+          : useBankPostDate;
+      return {
+        ...prev,
+        [match.pairKey]: {
+          action,
+          ...(nextUsePostDate ? { useBankPostDate: true } : {}),
+        },
+      };
+    });
+    setRows((prev) =>
+      prev.map((r) =>
+        r.tempId === match.row.tempId
+          ? { ...r, included: action === 'keep_both' }
+          : r,
+      ),
+    );
+  };
+
+  const applyHighConfidenceMerges = () => {
+    if (highConfidenceConflicts.length === 0) return;
+    setConflictDecisions((prev) => {
+      const next = { ...prev };
+      for (const match of highConfidenceConflicts) {
+        const previous = prev[match.pairKey];
+        next[match.pairKey] = {
+          action: 'merge',
+          ...(previous?.useBankPostDate ? { useBankPostDate: true } : {}),
+        };
+      }
+      return next;
+    });
+    const tempIds = new Set(highConfidenceConflicts.map((m) => m.row.tempId));
+    setRows((prev) =>
+      prev.map((r) => (tempIds.has(r.tempId) ? { ...r, included: false } : r)),
+    );
+  };
 
   const promoteManualOverlapRows = useCallback(
     (incoming: EditableBankRow[]): EditableBankRow[] => {
@@ -785,6 +869,8 @@ function BankImportContent({
     setPdfPassword('');
     setParseErrors([]);
     setReviewFilter('all');
+    setExpandedConflictKey(null);
+    setConflictDecisions({});
     setDismissedRecKeys([]);
     setRecOverrides({});
     setReconcileIncludeMap({});
@@ -811,6 +897,9 @@ function BankImportContent({
       includedReconciliations.map((p) => p.recurringId),
     ).size;
     const selectedNewRecurring = selectedNewSchedules.length;
+    const conflictMergeCount = statementConflicts.filter(
+      (m) => (conflictDecisions[m.pairKey]?.action ?? 'keep_both') === 'merge',
+    ).length;
     const addedNewTxns = Math.max(0, includedRows.length - mergedOverlaps);
 
     return {
@@ -818,17 +907,26 @@ function BankImportContent({
       added: includedRows.length,
       addedNewTxns,
       mergedOverlaps,
+      conflictMergeCount,
       reconciledSchedules,
       selectedNewRecurring,
       editedAccounts,
       removed: 0,
-      skipped: rows.length - includedRows.length,
+      skipped: Math.max(0, rows.length - includedRows.length - conflictMergeCount),
       includedTransfers,
       filterNewCount: newRows.length,
       filterTransferCount: transferRows.length,
       filterDupCount: dupRows.length,
+      filterConflictCount: statementConflicts.length,
     };
-  }, [rows, proposals, reconciliationProposals, selectedNewSchedules]);
+  }, [
+    rows,
+    proposals,
+    reconciliationProposals,
+    selectedNewSchedules,
+    statementConflicts,
+    conflictDecisions,
+  ]);
 
   const filteredRows = useMemo(() => {
     switch (reviewFilter) {
@@ -840,16 +938,19 @@ function BankImportContent({
         );
       case 'duplicates':
         return rows.filter((r) => r.isDuplicate);
+      case 'conflicts':
+        return rows.filter((r) => conflictByRowTempId.has(r.tempId));
       case 'all':
       default:
         return rows;
     }
-  }, [rows, reviewFilter]);
+  }, [rows, reviewFilter, conflictByRowTempId]);
 
   const handleConfirm = async () => {
     if (
       isApplying ||
       (counts.added === 0 &&
+        counts.conflictMergeCount === 0 &&
         counts.editedAccounts === 0 &&
         counts.selectedNewRecurring === 0)
     ) {
@@ -857,12 +958,23 @@ function BankImportContent({
     }
     setIsApplying(true);
     try {
+      const conflictResolutions: BankImportConflictResolution[] =
+        statementConflicts.map((match) => {
+          const decision = conflictDecisions[match.pairKey];
+          return {
+            rowTempId: match.row.tempId,
+            existingTransactionId: match.transaction.id,
+            action: decision?.action ?? 'keep_both',
+            ...(decision?.useBankPostDate ? { useBankPostDate: true } : {}),
+          };
+        });
       await importBankStatements({
         statements: entries.map((e) => e.statement),
         rowsToAdd: rows,
         accountUpdates: proposals,
         recurringReconciliations: reconciliationProposals,
         newRecurringSchedules: selectedNewSchedules,
+        conflictResolutions,
         autoSyncToSheets: autoSync,
       });
       if (initialDriveFiles && initialDriveFiles.length > 0) {
@@ -882,6 +994,14 @@ function BankImportContent({
   const hasStatements = entries.length > 0;
   const isLiveConnected =
     mode === 'live' && Boolean(activeSheet) && (signedIn || bridgeConnected);
+  const importSummaryParts: string[] = [];
+  if (counts.addedNewTxns > 0) importSummaryParts.push(String(counts.addedNewTxns));
+  if (counts.mergedOverlaps > 0) {
+    importSummaryParts.push(`${counts.mergedOverlaps} merge`);
+  }
+  if (counts.conflictMergeCount > 0) {
+    importSummaryParts.push(`${counts.conflictMergeCount} conflict merge`);
+  }
 
   return (
     <div
@@ -1599,12 +1719,14 @@ function BankImportContent({
                     ['all', `All (${counts.total})`],
                     ['new', `New (${counts.filterNewCount})`],
                     ['transfers', `Transfers (${counts.filterTransferCount})`],
-                    ['duplicates', `Duplicates (${counts.filterDupCount})`],
+                    ['conflicts', `Conflicts (${counts.filterConflictCount})`],
+                    ['duplicates', `Exact Dup (${counts.filterDupCount})`],
                   ] as Array<[ReviewFilter, string]>
                 ).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
+                    id={`btn-bank-filter-${key}`}
                     className={
                       reviewFilter === key
                         ? 'btn btn-primary btn-compact'
@@ -1616,6 +1738,209 @@ function BankImportContent({
                   </button>
                 ))}
               </div>
+
+              {statementConflicts.length > 0 ? (
+                <div id="bank-conflict-panel" className="bank-conflict-panel">
+                  <div className="bank-review-head">
+                    <div>
+                      <span className="field-label">
+                        Statement Conflicts ({statementConflicts.length})
+                      </span>
+                      <div className="field-hint" style={{ margin: 0 }}>
+                        Exact/near amount match with an existing tap or manual transaction.
+                        Merge keeps your category &amp; note; Keep Both imports the bank row;
+                        Skip leaves your ledger untouched.
+                      </div>
+                    </div>
+                    {highConfidenceConflicts.length > 0 ? (
+                      <button
+                        type="button"
+                        id="btn-bank-merge-high-confidence"
+                        className="btn btn-primary btn-compact"
+                        disabled={isApplying}
+                        onClick={applyHighConfidenceMerges}
+                      >
+                        <GitMerge size={14} aria-hidden="true" />
+                        <span>
+                          Merge {highConfidenceConflicts.length} High-Confidence{' '}
+                          {highConfidenceConflicts.length === 1 ? 'Match' : 'Matches'}
+                        </span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="bank-conflict-list">
+                    {statementConflicts.map((match) => {
+                      const manual = match.transaction;
+                      const row = match.row;
+                      const decision = conflictDecisions[match.pairKey];
+                      const decisionAction = decision?.action ?? 'keep_both';
+                      const useBankPostDate = Boolean(decision?.useBankPostDate);
+                      const isOpen = expandedConflictKey === match.pairKey;
+                      const decisionLabel = !decision
+                        ? 'Unresolved · defaults to Keep Both'
+                        : decision.action === 'merge'
+                          ? 'Will merge into tap'
+                          : decision.action === 'skip'
+                            ? 'Will skip bank row'
+                            : 'Keep both';
+                      return (
+                        <div
+                          key={match.pairKey}
+                          id={`bank-conflict-card-${row.tempId}`}
+                          className="bank-conflict-card"
+                        >
+                          <button
+                            type="button"
+                            id={`btn-bank-conflict-toggle-${row.tempId}`}
+                            className="bank-conflict-summary-btn"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setExpandedConflictKey((cur) =>
+                                cur === match.pairKey ? null : match.pairKey,
+                              )
+                            }
+                          >
+                            <span className="bank-conflict-summary-main">
+                              <span className="bank-conflict-summary-title">
+                                {unsanitizeDisplay(row.description)} ↔{' '}
+                                {unsanitizeDisplay(manual.note || manual.category)}
+                              </span>
+                              <span className="bank-conflict-summary-meta">
+                                {row.date}
+                                {row.postDate ? ` (posted ${row.postDate})` : ''} ·{' '}
+                                <span className="tabular-num stealth-value">
+                                  {formatCurrency(row.amountSgd, 'SGD')}
+                                </span>{' '}
+                                ·{' '}
+                                <span
+                                  className={`pill pill-xs ${
+                                    match.confidence === 'high'
+                                      ? 'pill-warn'
+                                      : 'pill-neutral'
+                                  }`}
+                                >
+                                  {match.confidence === 'high' ? 'High' : 'Possible'} ·{' '}
+                                  {match.score}%
+                                </span>{' '}
+                                · {decisionLabel}
+                              </span>
+                            </span>
+                            {isOpen ? (
+                              <ChevronUp size={16} aria-hidden="true" />
+                            ) : (
+                              <ChevronDown size={16} aria-hidden="true" />
+                            )}
+                          </button>
+
+                          {isOpen ? (
+                            <div className="bank-conflict-expanded">
+                              <div className="bank-conflict-head">
+                                {match.reasons.map((reason) => (
+                                  <span key={reason} className="pill pill-sky pill-xs">
+                                    {reason}
+                                  </span>
+                                ))}
+                              </div>
+                              <div className="bank-conflict-compare">
+                                <div className="conflict-side">
+                                  <div className="field-label">Tap / Manual</div>
+                                  <div className="conflict-desc">
+                                    {unsanitizeDisplay(manual.note || manual.category)}
+                                  </div>
+                                  <div className="field-hint conflict-side-meta">
+                                    {manual.date} · {unsanitizeDisplay(manual.category)}
+                                    {manual.account
+                                      ? ` · ${unsanitizeDisplay(manual.account)}`
+                                      : ''}
+                                  </div>
+                                  <div className="conflict-amt tabular-num stealth-value">
+                                    {formatCurrency(manual.amountSgd, 'SGD')}
+                                  </div>
+                                </div>
+                                <div className="conflict-side">
+                                  <div className="field-label">Bank Statement</div>
+                                  <div className="conflict-desc">
+                                    {unsanitizeDisplay(row.description)}
+                                  </div>
+                                  <div className="field-hint conflict-side-meta">
+                                    {row.date}
+                                    {row.postDate ? ` · post ${row.postDate}` : ''} ·{' '}
+                                    {unsanitizeDisplay(row.accountName)}
+                                  </div>
+                                  <div className="conflict-amt tabular-num stealth-value">
+                                    {formatCurrency(row.amountSgd, 'SGD')}
+                                  </div>
+                                </div>
+                              </div>
+                              <label className="bank-conflict-toggle-row">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Use bank post date"
+                                  checked={useBankPostDate}
+                                  disabled={isApplying}
+                                  onChange={(e) =>
+                                    setConflictDecision(
+                                      match,
+                                      decisionAction,
+                                      e.target.checked,
+                                    )
+                                  }
+                                />
+                                <span>
+                                  Use bank post date ({row.postDate ?? row.date})
+                                </span>
+                              </label>
+                              <div className="bank-conflict-actions">
+                                <button
+                                  type="button"
+                                  id={`btn-bank-conflict-merge-${row.tempId}`}
+                                  className={
+                                    decisionAction === 'merge'
+                                      ? 'btn btn-primary btn-compact'
+                                      : 'btn btn-secondary btn-compact'
+                                  }
+                                  disabled={isApplying}
+                                  onClick={() => setConflictDecision(match, 'merge')}
+                                >
+                                  <GitMerge size={14} aria-hidden="true" />
+                                  <span>Merge &amp; Keep Category</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  id={`btn-bank-conflict-keep-both-${row.tempId}`}
+                                  className={
+                                    decisionAction === 'keep_both'
+                                      ? 'btn btn-primary btn-compact'
+                                      : 'btn btn-secondary btn-compact'
+                                  }
+                                  disabled={isApplying}
+                                  onClick={() => setConflictDecision(match, 'keep_both')}
+                                >
+                                  Keep Both
+                                </button>
+                                <button
+                                  type="button"
+                                  id={`btn-bank-conflict-skip-${row.tempId}`}
+                                  className={
+                                    decisionAction === 'skip'
+                                      ? 'btn btn-primary btn-compact'
+                                      : 'btn btn-secondary btn-compact'
+                                  }
+                                  disabled={isApplying}
+                                  onClick={() => setConflictDecision(match, 'skip')}
+                                >
+                                  Skip
+                                </button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="bank-review-list">
                 {filteredRows.map((row) => {
@@ -1674,6 +1999,9 @@ function BankImportContent({
                               <span className="bank-review-meta-trunc">{row.category}</span>
                               {row.entryStatus !== 'Cleared' ? (
                                 <span className="pill pill-warn pill-xs">{row.entryStatus}</span>
+                              ) : null}
+                              {conflictByRowTempId.has(row.tempId) ? (
+                                <span className="pill pill-warn pill-xs">Conflict</span>
                               ) : null}
                               {row.isDuplicate ? (
                                 <span className="pill pill-neg pill-xs">Dup</span>
@@ -1812,6 +2140,7 @@ function BankImportContent({
                 disabled={
                   isApplying ||
                   (counts.added === 0 &&
+                    counts.conflictMergeCount === 0 &&
                     counts.editedAccounts === 0 &&
                     counts.selectedNewRecurring === 0)
                 }
@@ -1821,8 +2150,8 @@ function BankImportContent({
               >
                 {isApplying
                   ? 'Importing...'
-                  : counts.addedNewTxns > 0 || counts.mergedOverlaps > 0
-                    ? `Import (${counts.addedNewTxns}${counts.mergedOverlaps > 0 ? ` + ${counts.mergedOverlaps} merge` : ''})`
+                  : importSummaryParts.length > 0
+                    ? `Import (${importSummaryParts.join(' + ')})`
                     : counts.editedAccounts > 0
                       ? `Update ${counts.editedAccounts} Accts`
                       : 'Import'}

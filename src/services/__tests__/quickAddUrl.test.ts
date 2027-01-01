@@ -138,12 +138,29 @@ describe('quickAddUrl — Apple Pay aliases & shortcut template (Track F11a)', (
     });
   });
 
-  it('sanitizes the template base URL and source against formula injection', () => {
+  it('validates http(s) base URLs and still sanitizes source against formula injection', () => {
     const template = buildApplePayShortcutUrlTemplate({
-      baseUrl: '=HYPERLINK("https://example.invalid")',
+      baseUrl: 'https://example.invalid',
       source: '+Apple Pay',
     });
-    expect(template.startsWith("'=")).toBe(true);
+    expect(template.startsWith('https://example.invalid/?quickAdd=1')).toBe(true);
     expect(template).toContain("source=%27%2BApple%20Pay");
+    expect(
+      buildApplePayShortcutUrlTemplate({ baseUrl: 'http://localhost:4173/' }),
+    ).toContain('http://localhost:4173/?quickAdd=1');
+
+    for (const bad of [
+      '=HYPERLINK("https://example.invalid")',
+      'javascript:alert(1)',
+      'data:text/html,hi',
+      'https://user:pass@example.invalid',
+      'https://example.invalid?x=1',
+      'https://example.invalid#frag',
+      'not a url',
+    ]) {
+      expect(() => buildApplePayShortcutUrlTemplate({ baseUrl: bad })).toThrow(
+        /http|URL|base/i,
+      );
+    }
   });
 });

@@ -600,12 +600,22 @@ export interface RecurringNewScheduleProposal {
   include: boolean;
 }
 
+export type BankImportConflictAction = 'merge' | 'keep_both' | 'skip';
+
+export interface BankImportConflictResolution {
+  rowTempId: string;
+  existingTransactionId: string;
+  action: BankImportConflictAction;
+  useBankPostDate?: boolean;
+}
+
 export interface BankImportApplyInput {
   statements: ParsedBankStatement[];
   rowsToAdd: ParsedBankRow[];
   accountUpdates: BankAccountBalanceProposal[];
   recurringReconciliations?: RecurringReconciliationProposal[];
   newRecurringSchedules?: RecurringNewScheduleProposal[];
+  conflictResolutions?: BankImportConflictResolution[];
   autoSyncToSheets?: boolean;
 }
 
@@ -615,10 +625,22 @@ export interface BankImportApplyResult {
   skippedCount: number;
   transferCount: number;
   mergedOverlapCount?: number;
+  mergedConflictCount?: number;
+  skippedConflictCount?: number;
   advancedRecurringCount?: number;
   addedRecurringCount?: number;
   snapshotId: string;
   syncedToSheets: boolean;
+}
+
+export type LedgerConflictAction = 'merge' | 'delete' | 'not_dup';
+
+export interface ResolveLedgerConflictInput {
+  manualTransactionId: string;
+  bankTransactionId: string;
+  action: LedgerConflictAction;
+  useBankPostDate?: boolean;
+  deleteTarget?: 'manual' | 'bank';
 }
 
 export interface AppsScriptBridgeConfig {

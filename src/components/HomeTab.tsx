@@ -14,6 +14,7 @@ import {
 import { unsanitizeDisplay } from '../security/sanitize';
 import { exportTabCsv } from '../services/csvExport';
 import { getOrderedVisibleCards } from '../services/layoutConfig';
+import { findLedgerConflicts } from '../services/statementReconciler';
 import { useFinance } from '../store/financeStore';
 import type { Transaction, TransactionType } from '../types/finance';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../utils/calculations';
 import { BrandMonogramBadge } from './BrandMonogramBadge';
 import { CategoryIconBadge } from './CategoryIconBadge';
+import { ConflictCleanupModal } from './ConflictCleanupModal';
 import type { SplitPrefillData } from './QuickAddModal';
 import { SyncConflictBanner } from './SyncConflictBanner';
 import '../styles/revamp.css';
@@ -94,6 +96,7 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
   const [typeFilter, setTypeFilter] = useState<'ALL' | TransactionType | 'Transfer'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [bankImportOpen, setBankImportOpen] = useState(false);
+  const [conflictCleanupOpen, setConflictCleanupOpen] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [selectedTxnId, setSelectedTxnId] = useState<string | null>(null);
   const [incomingOpenMonth, setIncomingOpenMonth] = useState<string | null>(null);
@@ -123,6 +126,15 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
       (t) => (t.owner ?? '').trim().toLowerCase() === ownerFilter.trim().toLowerCase(),
     );
   }, [data.transactions, ownerFilter]);
+
+  const ledgerConflicts = useMemo(
+    () =>
+      findLedgerConflicts({
+        transactions: data.transactions,
+        dismissedPairs: data.settings?.conflict_dismissed_pairs,
+      }),
+    [data.transactions, data.settings?.conflict_dismissed_pairs],
+  );
 
   const activeMonthStats = useMemo(() => {
     let income = 0;
@@ -402,6 +414,33 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
         className="home-feed-list"
         aria-label="Transactions grouped by date"
       >
+        {ledgerConflicts.length > 0 ? (
+          <section
+            id="activity-conflict-banner"
+            className="card activity-conflict-banner"
+            aria-label="Statement conflict cleanup"
+          >
+            <div className="activity-conflict-copy">
+              <strong>
+                {ledgerConflicts.length} statement conflict
+                {ledgerConflicts.length === 1 ? '' : 's'} need review
+              </strong>
+              <span className="field-hint" style={{ margin: 0 }}>
+                Matching tap and bank rows found — merge, delete, or mark Not a Dup
+                with rollback-safe snapshots.
+              </span>
+            </div>
+            <button
+              type="button"
+              id="btn-open-conflict-cleanup-activity"
+              className="btn btn-primary btn-compact"
+              onClick={() => setConflictCleanupOpen(true)}
+            >
+              Review Conflicts
+            </button>
+          </section>
+        ) : null}
+
         {incomingGroups.length > 0 ? (
           <div className="card feed-day-card feed-incoming-card">
             <button
@@ -630,6 +669,11 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
           />
         </Suspense>
       ) : null}
+
+      <ConflictCleanupModal
+        isOpen={conflictCleanupOpen}
+        onClose={() => setConflictCleanupOpen(false)}
+      />
     </div>
   );
 }

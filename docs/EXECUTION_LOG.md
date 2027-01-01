@@ -979,3 +979,47 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
   - `e2e/run_qa.py`: `12/12` passed (`0` console/page errors), including Scenario 8 `externalRef` absence assertion; run against preview on port `4174` via temp script copy because port `4173` was occupied by an existing PR Reviewer preview process (`pr-review/wt41`); our preview stopped and port `4174` released.
 - **Not run:** No merge/deploy/main push by me; #41 will be rebased on this head and re-gated.
+
+---
+
+## Track F11c — Import Conflict Resolver UI & Post-Import Duplicate Cleanup Sheet (`2027-01-01`)
+- **Timestamp:** 2027-01-01T06:45:00Z
+- **Status:** IN REVIEW (feature branch `feat/f11c-conflict-resolver-ui`, stacked on F11b head `7700535`; PR pending against `feat/f11b-shortcut-bridge-guide`; not merged)
+- **Red-first tests:** Added `src/components/__tests__/ConflictResolution.test.tsx` covering store `resolveLedgerConflict`, mandatory snapshot ordering, Settings dismissal persistence, ConflictCleanupModal rendering/actions/stealth figures, OverviewTab Smart Insights + HomeTab Activity mounts, BankImportModal Conflicts chip/bulk action/expandable comparison/hybrid merge. Initial Red run failed on missing `ConflictCleanupModal`/types; Green after implementation (`7` tests passed).
+- **Implemented files:**
+  - `src/types/finance.ts` — added `BankImportConflictAction`, `BankImportConflictResolution`, extended `BankImportApplyInput`/`BankImportApplyResult` (`mergedConflictCount`, `skippedConflictCount`), and `LedgerConflictAction`/`ResolveLedgerConflictInput`.
+  - `src/store/financeStore.tsx` — `importBankStatements` accepts `conflictResolutions` and performs hybrid merges with `buildHybridMergedTransaction` (skip/keep-both/merge, optional `useBankPostDate`, counts/toast/log); added single-threaded `resolveLedgerConflict`: `not_dup` prepends the pair key to `Settings.conflict_dismissed_pairs` (parsed/serialized via 200-cap helper, no snapshot/mutation), while `merge`/`delete` create and persist a mandatory **`Pre-Conflict Cleanup`** snapshot (`pre-repair`) **before** mutating transactions. `buildSettingsPayload` and bridge inline settings now include normalized `conflict_dismissed_pairs` when present.
+  - `src/components/BankImportModal.tsx` — uses `findStatementConflicts` over non-exact-dup rows with `Settings.conflict_dismissed_pairs`; added `Conflicts (N)` filter chip separate from `Exact Dup (N)`, `Merge N High-Confidence Matches` bulk action, side-by-side expandable conflict cards with `Use bank post date` toggle and `Merge & Keep Category` / `Keep Both` / `Skip` actions, conflict badges on rows, and sends `conflictResolutions` into `importBankStatements`.
+  - `src/components/ConflictCleanupModal.tsx` (new) — post-import conflict sheet with rollback safety badge (`#conflict-cleanup-rollback-badge`), side-by-side tap vs bank cards, all SGD figures wrapped in `.stealth-value`, `Merge` / `Delete` (duplicate bank row) / `Not a Dup` actions, busy states, Escape/backdrop close, empty state.
+  - `src/components/OverviewTab.tsx` — Smart Insights subtitle/pill count conflicts; added `Statement Conflicts` section + `Review Conflicts (N)` button (`#btn-open-conflict-cleanup-insights`) opening `ConflictCleanupModal`; Smart Insights card subtitle/pill reflects conflicts.
+  - `src/components/HomeTab.tsx` — Activity feed renders `#activity-conflict-banner` with `Review Conflicts` button (`#btn-open-conflict-cleanup-activity`) when ledger conflicts exist and mounts `ConflictCleanupModal`.
+  - `src/styles/wealth.css` — compact responsive `.conflict-cleanup-*` / `.bank-conflict-*` styles (2-col compare collapses to 1-col at `<=420px`), `activity-conflict-banner`.
+  - `docs/SHEETS_SCHEMA.md` — documented optional `Settings.conflict_dismissed_pairs` JSON array capped at 200 (backward compatible default none).
+  - `e2e/run_qa.py` — added Scenario 13: Check-MCC conflict import bulk-merge, second import `Keep Both`, Activity banner → ConflictCleanupModal (rollback badge + `.stealth-value` + 0 overflow), close, Home Smart Insights → ConflictCleanupModal → Merge → empty state; total suite now `13/13`.
+- **Snapshot ordering hand-check:** `resolveLedgerConflict` captures `data` and builds `createSnapshotRecord(data, 'Pre-Conflict Cleanup', 'pre-repair', sheetTitle)`, sets/persists snapshot list, and only after `await persistSnapshotList(...)` applies transaction mutations; modal disables actions while busy (single-threaded).
+- **Gates run:**
+  - `npm run test:dom -- src/components/__tests__/ConflictResolution.test.tsx`: `1` file / `7` tests passed.
+  - `npm run verify:quiet`: `PASS typecheck (1.5s)` · `PASS lint (2.0s)` · `PASS test (30.3s) — Test Files 60 passed (60) | Tests 532 passed (532)` · `PASS build (5.7s)` · `PASS check:pii (539ms)` · `PASS check:pii:test (4.4s)` · `PASS security:check (5.1s)` · `PASS fixtures:check (1.6s)` · `ALL PASS (51.1s)`.
+  - Bundle audit: `NO_TEST_HOOK_LEAK` (`__setPbkdf2IterationsForTest` 0 hits in `dist/`), `6e5` retained (`2` hits), `600000` literal `0` hits.
+  - `npm run e2e:smoke`: `PASS e2e:smoke (dark + light, 5 tabs, 390x844, 0 errors, 0 overflow)`.
+  - `python3 -u e2e/run_qa.py` against built preview `:4173`: **13/13** scenarios passed, `0` console/page errors; preview stopped and port `4173` released.
+  - `390×844` Dark/Light visual audit: Conflict Cleanup modal and expanded Bank Import conflict panel both `page_overflow=0`, `modal/card_overflow=0`, `bank_panel_overflow=0`, `2` `.stealth-value` SGD figures in cleanup modal, `0` page errors; screenshots inspected clean in both themes.
+- **Not run / review flags:** No merge/deploy/main push. UI/CSS + store changes flagged for Antigravity/I. M. final visual E2E; remote CI/Security Sentinel status reported on PR. Screenshots generator (`run_qa.py`) modified repo screenshots during run and were restored (no intentional screenshot churn committed).
+
+---
+
+## Track F11c Rework — Count Wording, 200-Cap Copy, Latest-State Cleanup, Safety Low Fixes (`2027-01-01`)
+- **Timestamp:** 2027-01-01T07:03:00Z
+- **Status:** IN REVIEW (rework on `feat/f11c-conflict-resolver-ui`, rebased onto F11b `0fc3068`; PR `#41`; not merged)
+- **PR Reviewer LOW (a) fixed — merge counts/wording:** `BankImportModal` `added` no longer adds `conflictMergeCount` (no new txn created by conflict merge); confirm-enabled checks explicitly include `conflictMergeCount`; footer label now renders clean parts (`Import (1 conflict merge)` instead of `Import (0 + 1 conflict merge)` or counting merge as added). Red-first DOM assertion failed on old `Import (0 + 1 conflict merge)`, now passes.
+- **PR Reviewer LOW (b) fixed — accurate copy:** `ConflictCleanupModal` copy changed from “remembers this pair forever” to “remembers this pair (capped at 200 saved dismissals)”; DOM test asserts cap copy present and `forever` absent.
+- **PR Reviewer LOW (c) fixed — latest-state cleanup after snapshot:** `resolveLedgerConflict` now applies merge/delete through functional `setData(prev => …)` after `await persistSnapshotList`, rebuilding from the latest transactions so concurrent edits in the snapshot window are preserved. Added deterministic Red-Green race test (starts merge then synchronously adds a concurrent transaction; asserts merged tap + concurrent txn remain, bank duplicate removed, snapshot still has pre-conflict 2 txns).
+- **Security LOW fixed — snapshot failure catch:** `ConflictCleanupModal.handleResolve` catches snapshot/persist failures, shows an error toast, releases busy state, and leaves ledger untouched (mutation aborts before `setData`). Added DOM test simulating `SNAPSHOTS_KEY` write failure: toast shown and both original transactions remain.
+- **Security LOW fixed — base URL validation:** `buildApplePayShortcutUrlTemplate` now validates `baseUrl` is a plain `http(s)` origin/path, rejecting `javascript:`/`data:`/formula strings, credentials, query, and hash; source sanitization preserved. Added node tests for valid http/https/default/path and each rejected case.
+- **Red-first evidence:** DOM `ConflictResolution.test.tsx` Red `4 failed | 5 passed` → Green `9/9`; `quickAddUrl.test.ts` Red `1 failed` → Green `14/14`; targeted node (`quickAddUrl` + `statementReconciler` + `appsScriptBridge`) `43/43`. No global `persistSnapshotList` PIN semantics changed.
+- **Gates run:**
+  - `npm run verify:quiet`: `PASS typecheck (1.7s)` · `PASS lint (1.6s)` · `PASS test (27.1s) — Test Files 60 passed (60) | Tests 536 passed (536)` · `PASS build (5.4s)` · `PASS check:pii (460ms)` · `PASS check:pii:test (4.4s)` · `PASS security:check (5.2s)` · `PASS fixtures:check (1.3s)` · `ALL PASS (47.3s)`.
+  - `e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `e2e/run_qa.py`: **13/13** scenarios passed (`0` console/page errors), run on preview port `4174` via temp script copy because port `4173` remains occupied by PR Reviewer's preview process (`pr-review/wt41`); our preview stopped and port `4174` released.
+  - `390×844` Dark/Light visual audit refreshed after copy/label UI changes: cleanup modal `overflow=0/0` with `200` cap copy and no `forever`; import conflict panel `overflow=0/0`, footer label `Import (1 conflict merge)`, `0` page errors; screenshots inspected clean.
+- **Not run:** No merge/deploy/main push by me; screenshot churn not committed. Remote CI status reported on PR.

@@ -127,12 +127,33 @@ export function buildQuickAddQuery(prefill: QuickAddPrefill): string {
   return `?${params.toString()}`;
 }
 
+function normalizeShortcutBaseUrl(rawBase: string): string {
+  const candidate = rawBase.trim() || DEFAULT_TEMPLATE_BASE_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new Error('Apple Pay shortcut base URL must be a valid http(s) URL.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Apple Pay shortcut base URL must use http or https.');
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error(
+      'Apple Pay shortcut base URL must be a plain http(s) origin/path without credentials, query, or hash.',
+    );
+  }
+  const pathPart = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${pathPart === '/' ? '' : pathPart}`;
+}
+
 export function buildApplePayShortcutUrlTemplate(
   options: ApplePayShortcutUrlTemplateOptions = {},
 ): string {
-  const rawBase = (options.baseUrl ?? DEFAULT_TEMPLATE_BASE_URL).trim();
-  const trimmedBase = rawBase.replace(/\/+$/, '');
-  const safeBase = sanitizeForSheetCell(trimmedBase || DEFAULT_TEMPLATE_BASE_URL);
+  const normalizedBase = normalizeShortcutBaseUrl(
+    options.baseUrl ?? DEFAULT_TEMPLATE_BASE_URL,
+  );
+  const safeBase = sanitizeForSheetCell(normalizedBase);
   const rawSource = (options.source ?? 'Apple Pay').trim() || 'Apple Pay';
   const safeSource = sanitizeForSheetCell(rawSource);
   const encodedSource = encodeURIComponent(safeSource).replace(/'/g, '%27');
