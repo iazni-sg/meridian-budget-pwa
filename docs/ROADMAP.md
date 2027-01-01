@@ -104,6 +104,26 @@ Pure `src/services/` modules with synthetic unit tests first (zero new mandatory
 ### Track F10 — Singapore Planning & FIRE UI Wiring (`Accounts & CPF` Compact Section) `[COMPLETE — PR #33]`
 - [x] **Compact `SG Planning & FIRE` segmented card inside `Accounts & CPF` (delivered):** `SgPlanningFireCard.tsx` mounted below `InsuranceProtectionCard` (zero new top-level tabs) with local-only controls and empty states. Four segments: **FIRE** (`firePlanner.ts` aggregates + household toggle), **CPF** (Beta; `cpfProjector.ts`), **ILP** (Educational; `ilpAnalyser.ts` fee drag + needs gap), **Later** (`cpfLifePayout.ts` with Standard=official 2026 table / Escalating estimate / Basic illustrative labels, `retirementDecumulation.ts` stress bands, `srsDecumulation.ts` tax view, `propertyEquity.ts` non-liquid bucket behind default-off explicit toggle). Read-only derived inputs; no Sheet schema, persistence or store changes.
 
+### Track S6 — Security Sentinel Transitive Dependency Patch (`glob` / `minimatch`) `[URGENT — QUEUED FOR MAUSBOT]`
+Prerequisite PR to restore green `Security Sentinel` CI before Track F11 PRs. Run `53097549989` failed on `122d8d2` with **0 critical, 6 high (OSV.dev), 1 medium (5 moderate `npm audit`)**, and **0 unmitigated CISA KEVs**. All affected packages are **dev/build-time only** under `vite-plugin-pwa@2.0.0 -> workbox-build@7.4.1` (zero production PWA runtime exposure):
+- `minimatch@11.0.12` (pulled via `glob@15.0.3` and `@trickfilm400/rollup-plugin-off-main-thread -> ejs -> jake -> filelist`):
+  - `GHSA-p9q2-3w37-w9wr` (`>=11.0.0 <11.0.25`) — superlinear compile-time CPU DoS in `mergeRows`
+  - `GHSA-69rp-mmxg-f33g` (`>=11.0.0 <=11.0.22`) — DFA cache eviction bypass
+  - `GHSA-x3pc-7mcg-p4r2` (`>=11.0.8 <11.0.14`) — cache weight ignoring `optimizationLevel:2` row expansion
+- `@isaacs/nonrecursive-glob-match@1.1.0` (pulled via `minimatch@11.0.12`):
+  - `GHSA-69rp-mmxg-f33g` (`>=1.0.1 <=1.1.10`) — DFA cache eviction bypass
+- `glob@15.0.3` (pulled via `workbox-build@7.4.1`):
+  - `GHSA-ph72-6qx5-m2gq` (`>=10.4.0 <=15.0.4`) — `includeChildMatches:false` ignore pattern leak
+  - `GHSA-w4g8-mp59-hhc3` (`>=9.2.0 <15.0.14`) — `childrenIgnored()` bypass for literal path prefixes
+
+> **Why Dependabot PR `#36` alone failed:** PR `#36` bumps only `minimatch` (`11.0.12 -> 11.0.31`), leaving `glob@15.0.3` unpatched, so `security-sentinel` still fails. **Do NOT run `npm audit fix --force`** — it downgrades `vite-plugin-pwa@2.0.0 -> 1.1.0` (breaking Vite 8).
+
+- [ ] **PR 0 (`chore/s6-security-overrides`):**
+  - Add SemVer-safe `overrides` in `package.json`: `"glob": "^15.0.14"`, `"minimatch": "^11.0.25"`, and `"@isaacs/nonrecursive-glob-match": "^1.1.11"` (if still resolved `<1.1.11`). Regenerate `package-lock.json` via `npm install`.
+  - Verify `npm ls glob minimatch @isaacs/nonrecursive-glob-match` resolves `glob >= 15.0.14`, `minimatch >= 11.0.25`, `@isaacs/nonrecursive-glob-match >= 1.1.11`, and `npm audit` reports `0` vulnerabilities.
+  - Verify `npm run verify:quiet` (`security:check --strict` exit `0`, Workbox `dist/` precache intact) and `npm run e2e:smoke` pass.
+  - *Maintainer note:* Merging S6 supersedes Dependabot PR `#36` (close after merge). Dependabot PRs `#34` and `#35` are independent and currently green.
+
 ### Track F11 — Apple Pay / iOS Shortcuts Capture & Statement Conflict Reconciliation `[QUEUED FOR MAUSBOT]`
 Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandatory Sheet tabs/columns). Solves Spendee-style iPhone Wallet Tap automation, delayed statement posting dates (`-1` to `+5` days), and actionable duplicate/conflict removal with rollback safety.
 
@@ -154,8 +174,9 @@ Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandato
 
 ## Ready-to-Paste Continuation Prompts
 
-### 1. Track F11 — Apple Pay / iOS Shortcuts & Conflict Reconciliation (MausBot — Recommended Next)
-> Read `AGENTS.md`, `docs/ROADMAP.md` (Track **F11**), `docs/TESTING_GUIDELINES.md`, and the latest `docs/EXECUTION_LOG.md` in `iazni-sg/meridian-budget-pwa`. **Tracks F0–F8, F9a, F10, U1, S5, T1, and U2 are complete on `main` (`fe84e69`).** Implement Track F11 in **3 separate, bounded feature-branch PRs** — never push directly to `main`, never auto-merge, zero real PII, synthetic fixtures only, `$0/month` runtime:
+### 1. Track S6 (Prerequisite) → Track F11 (MausBot — Recommended Next)
+> Read `AGENTS.md`, `docs/ROADMAP.md` (Tracks **S6** & **F11**), `docs/TESTING_GUIDELINES.md`, and the latest `docs/EXECUTION_LOG.md` in `iazni-sg/meridian-budget-pwa`. **Tracks F0–F8, F9a, F10, U1, S5, T1, and U2 are complete on `main`.** Implement in **4 separate, bounded feature-branch PRs** — never push directly to `main`, never auto-merge, zero real PII, synthetic fixtures only, `$0/month` runtime:
+> - **PR 0 (`chore/s6-security-overrides`, Prerequisite — restores green `security-sentinel`):** Add SemVer-safe `overrides` in `package.json` (`"glob": "^15.0.14"`, `"minimatch": "^11.0.25"`, and `"@isaacs/nonrecursive-glob-match": "^1.1.11"` if still resolved `<1.1.11`), regenerate `package-lock.json` via `npm install` (**do NOT run `npm audit fix --force`** — it downgrades `vite-plugin-pwa@2.0.0 -> 1.1.0`), confirm `npm ls glob minimatch @isaacs/nonrecursive-glob-match` & `npm audit` show `0` vulnerabilities, and pass `npm run verify:quiet` + `npm run e2e:smoke`. Supersedes Dependabot PR `#36`.
 > - **PR 1 (`feat/f11a-reconciler-engines`):** Pure `src/services/statementReconciler.ts` (`findStatementConflicts`, `buildHybridMergedTransaction`, `findLedgerConflicts`, `parseDismissedConflictPairs`/`serializeDismissedConflictPairs`) + `src/services/quickAddUrl.ts` (`merchant`/`card`/`source` aliases, `buildApplePayShortcutUrlTemplate`) + synthetic `node` unit tests. Zero UI/store changes.
 > - **PR 2 (`feat/f11b-shortcut-bridge-guide`):** Scoped append-only `appendQuickAdd` action in `appsScriptBridgeTemplate.ts` (`MERIDIAN_SHORTCUT_TOKEN`, constant-time check, `sanitizeCell_`, recent `externalRef` idempotency, zero read/sync/Drive access), validator/types/tests in `appsScriptBridge.ts`, compact collapsible setup guide card in `SheetsVaultTab.tsx`, and `?quickAdd=1` auto-category wiring in `App.tsx`/`QuickAddModal.tsx`.
 > - **PR 3 (`feat/f11c-conflict-resolver-ui`):** `financeStore.tsx` (`Settings.conflict_dismissed_pairs`, hybrid merge in `importBankStatements`, `resolveLedgerConflict` with mandatory `Pre-Conflict Cleanup` snapshot), `BankImportModal.tsx` (`Conflicts` tab, bulk high-confidence merge, expandable comparison cards), `ConflictCleanupModal.tsx` (mounted from `OverviewTab.tsx` Smart Insights & `HomeTab.tsx` Activity, `.stealth-value` on all SGD figures), `docs/SHEETS_SCHEMA.md` update, `e2e/run_qa.py` scenario, and `390×844` Dark/Light screenshot audit.
