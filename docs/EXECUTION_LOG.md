@@ -1089,5 +1089,6 @@ Audited MausBot's Track S6 & Track F11 PRs (`#37–#42`) against React 19 derive
   - `npm run verify:quiet`: `PASS typecheck (1.1s)` · `PASS lint (1.3s)` · `PASS test (26.6s) — Test Files 62 passed (62) | Tests 546 passed (546)` · `PASS build (3.8s)` · `PASS check:pii (423ms)` · `PASS check:pii:test (4.3s)` · `PASS security:check (3.6s)` · `PASS fixtures:check (1.5s)` · `ALL PASS (42.8s)`.
   - `e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
   - `e2e/run_qa.py` (temp copy, preview port `4174`): **15/15** passed, `0` console/page errors; preview stopped and port released.
+  - Bundle audit on `dist/`: `NO_TEST_HOOK_LEAK` (`__setPbkdf2IterationsForTest` `0` hits), `6e5` retained (`2` hits), `600000` literal `0` hits.
   - Screenshots inspected: Light `f9b-swipe-actions-light.png` and Dark `f9b-swipe-actions-dark.png` (390×844) show revealed Edit/Split/Delete actions cleanly within viewport, no clipping/overflow; final tree re-run after docs: `verify:quiet` ALL PASS (`62` files / `546` tests, `40.6s`, `PII_CLEAN`), `check:pii` scanned `238` text files.
 - **Not run / notes:** No merges, no direct main pushes, no deploy. Stacked on PR-A `#43`; verify:quiet + E2E passed after final code/E2E edits, docs appended before final commit and PII recheck.
