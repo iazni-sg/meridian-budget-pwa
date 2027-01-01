@@ -237,3 +237,26 @@ export function classifyBankTransaction(
     entryStatus: 'Cleared',
   };
 }
+
+/**
+ * Guess a Quick-Add transaction category from merchant rules and budget
+ * categories (budget-first aliases), returning undefined when the guess would
+ * conflict with the requested transaction type.
+ */
+export function guessQuickAddCategory(
+  merchantText: string,
+  txnType: TransactionType,
+  rules: MerchantRule[],
+  budgets: BudgetCategory[],
+): string | undefined {
+  const text = merchantText.trim();
+  if (!text) return undefined;
+  const classified = classifyBankTransaction(
+    text,
+    txnType === 'Income' ? 'credit' : 'debit',
+    rules,
+    budgets,
+  );
+  if (classified.type !== txnType) return undefined;
+  return classified.category;
+}

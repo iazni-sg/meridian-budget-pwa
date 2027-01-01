@@ -14,6 +14,7 @@ import { SplitTransactionModal } from './components/SplitTransactionModal';
 import { TemplateCleanupModal } from './components/TemplateCleanupModal';
 import { Toast } from './components/Toast';
 import { TopBar } from './components/TopBar';
+import { guessQuickAddCategory } from './services/merchantRules';
 import { parseQuickAddUrl, type QuickAddPrefill } from './services/quickAddUrl';
 import { useFinance } from './store/financeStore';
 import type { Transaction } from './types/finance';
@@ -25,6 +26,7 @@ function clearQuickAddQuery(): void {
 
 export function App() {
   const {
+    data,
     activeTab,
     stealthMode,
     layoutMode,
@@ -34,9 +36,18 @@ export function App() {
     applyTemplateCleanup,
     closeTemplateCleanup,
   } = useFinance();
-  const [urlPrefill, setUrlPrefill] = useState<QuickAddPrefill | null>(() =>
-    typeof window !== 'undefined' ? parseQuickAddUrl(window.location.search) : null,
-  );
+  const [urlPrefill, setUrlPrefill] = useState<QuickAddPrefill | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const parsed = parseQuickAddUrl(window.location.search);
+    if (!parsed || parsed.category || !parsed.note) return parsed;
+    const guess = guessQuickAddCategory(
+      parsed.note,
+      parsed.type,
+      data.merchantRules,
+      data.budgets,
+    );
+    return guess ? { ...parsed, category: guess } : parsed;
+  });
   const [globalQuickAddOpen, setGlobalQuickAddOpen] = useState(false);
   const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
   const [globalSplitOpen, setGlobalSplitOpen] = useState(false);
