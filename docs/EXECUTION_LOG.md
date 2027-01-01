@@ -895,3 +895,18 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `python3 -u e2e/run_qa.py`: **12/12** scenarios passed, `0` console/page errors; preview stopped/port released.
   - Built-preview `390×844` Dark (FIRE/CPF/ILP/Later) + Light (Later) screenshots inspected; all tabs `overflow 0` and card `scrollWidth-clientWidth 0`; card mounted after Insurance (`after_insurance: true`); `0` console/page errors; labels, confidence tags and property toggle render cleanly without clipping.
 - **Not run:** no merge/deploy; UI/CSS protected PR flagged for Antigravity/I. M. final visual E2E; remote CI/Security Sentinel status on PR.
+
+---
+
+## Track S6 — Security Sentinel Transitive Dependency Patch (`2027-01-01`)
+- **Timestamp:** 2027-01-01T06:15:00Z
+- **Status:** IN REVIEW (feature branch `chore/s6-security-overrides`, PR `#37` against `main`; not merged)
+- **Base:** `origin/main` `6d42e88` (S6a/S6b spec sync; includes PR `#35` `lucide-react@1.96.0` merged as `a0f80ca` while S6 was being prepared; original spec base `1babd8d`).
+- **Dependency remediation:** Raised `package.json` `overrides` to `"glob": "^15.0.14"` and `"minimatch": "^11.0.25"`; regenerated `package-lock.json` via `npm install` (no `npm audit fix --force`, preserving `vite-plugin-pwa@2.0.0` / Vite 8). `npm ls glob minimatch @isaacs/nonrecursive-glob-match` resolved `glob@15.0.21`, `minimatch@11.0.33`, `@isaacs/nonrecursive-glob-match@1.1.15` (all at/above patched floors; no third override needed). `npm audit`: `found 0 vulnerabilities`.
+- **S6b date-rollover blocker fixed deterministically:** On 2027-01-01, `npm run fixtures:check` failed identically locally and in CI `53098598621` on `main` `a0f80ca` because `csvExport.ts` used the live UTC calendar month for `Budgets` spend rollups while the committed synthetic starter fixture is pinned to `2026-12`. Added optional `ExportTabCsvOptions { currentMonth?, nowIso? }` to `exportTabCsv` (defaults unchanged live `new Date()` for app exports), used `nowIso` for Settings CSV, and passed `{ currentMonth: FIXED_TIMESTAMP.slice(0, 7), nowIso: FIXED_TIMESTAMP }` from `scripts/generate-starter-sheet.mjs`; added a `sheets.test.ts` regression assertion covering both Budgets and Settings. Committed `fixtures/starter-workbook/` remains byte-for-byte unchanged and `fixtures:check` is now date-independent.
+- **Gates run:**
+  - `npm run verify:quiet`: `PASS typecheck (3.2s)` · `PASS lint (2.0s)` · `PASS test (30.5s) — Test Files 55 passed (55) | Tests 487 passed (487)` · `PASS build (5.4s)` · `PASS check:pii (551ms)` · `PASS check:pii:test (4.9s)` · `PASS security:check (4.0s)` · `PASS fixtures:check (1.5s)` · `ALL PASS (52.1s)`.
+  - `security:check -- --strict`: exit `0` (OSV.dev + npm audit + CISA KEV clean; `0` unmitigated findings); build emitted Workbox `dist/sw.js` precache intact.
+  - Bundle audit: `NO_TEST_HOOK_LEAK` (`__setPbkdf2IterationsForTest` 0 hits in `dist/`), `6e5` retained (`2` hits in `dist/assets/index-*.js`), `600000` literal `0` hits.
+  - `npm run e2e:smoke` (temporary `npx vite preview --host 127.0.0.1 --port 4173 --strictPort`): `PASS e2e:smoke (dark + light, 5 tabs, 390x844, 0 errors, 0 overflow)`; preview stopped and port `4173` confirmed released.
+- **Not run:** full `e2e/run_qa.py` (not required for dependency/docs-only slice per path-gated matrix); no merge/deploy/tag/main push. Remote GitHub Actions CI/Security Sentinel status is reported on the PR. Supersedes Dependabot PR `#36` (bumps only `minimatch`, leaving `glob@15.0.3` vulnerable); PRs `#34`/`#35` untouched.
