@@ -19,7 +19,18 @@ function formatCsvRows(
     .join('\n');
 }
 
-export function exportTabCsv(tabName: string, data: AppDataState): string {
+export interface ExportTabCsvOptions {
+  /** Override the YYYY-MM month used for monthly budget rollups (deterministic fixtures). */
+  currentMonth?: string;
+  /** Override the ISO timestamp written to exported Settings rows (deterministic fixtures). */
+  nowIso?: string;
+}
+
+export function exportTabCsv(
+  tabName: string,
+  data: AppDataState,
+  options?: ExportTabCsvOptions,
+): string {
   if (!ALL_WORKBOOK_V3_TABS.includes(tabName as AnyWorkbookTabName)) {
     throw new Error(`Unsupported worksheet tab for CSV export: "${tabName}".`);
   }
@@ -53,7 +64,8 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
       );
 
     case 'Budgets': {
-      const currentMonth = new Date().toISOString().slice(0, 7);
+      const currentMonth =
+        options?.currentMonth ?? new Date().toISOString().slice(0, 7);
       return formatCsvRows(
         headers,
         data.budgets.map((b) => {
@@ -185,7 +197,7 @@ export function exportTabCsv(tabName: string, data: AppDataState): string {
       );
 
     case 'Settings': {
-      const nowIso = new Date().toISOString();
+      const nowIso = options?.nowIso ?? new Date().toISOString();
       return formatCsvRows(
         headers,
         Object.entries(data.settings ?? {}).map(([key, value]) => [

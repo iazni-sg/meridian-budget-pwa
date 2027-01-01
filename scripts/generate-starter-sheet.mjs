@@ -274,7 +274,10 @@ async function main() {
 
     // 2. Write 12 OWASP-sanitized per-tab CSVs (with deterministic Settings UpdatedAt)
     for (const tab of schemaMod.ALL_WORKBOOK_V3_TABS) {
-      let csv = csvMod.exportTabCsv(tab, starterWithSettings);
+      let csv = csvMod.exportTabCsv(tab, starterWithSettings, {
+        currentMonth: FIXED_TIMESTAMP.slice(0, 7),
+        nowIso: FIXED_TIMESTAMP,
+      });
       if (tab === 'Settings') {
         const lines = [
           schemaMod.V3_TAB_HEADERS.Settings.join(','),

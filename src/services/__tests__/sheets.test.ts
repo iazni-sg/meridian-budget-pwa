@@ -373,6 +373,20 @@ describe('csvExport OWASP sanitization', () => {
     expect(lines[2]).toContain("'-1+1");
   });
 
+  it('uses optional currentMonth/nowIso for deterministic Budgets and Settings CSV output', () => {
+    const starter = createStarterSingaporeData();
+    const decCsv = exportTabCsv('Budgets', starter, { currentMonth: '2026-12' });
+    const janCsv = exportTabCsv('Budgets', starter, { currentMonth: '2027-01' });
+    expect(decCsv).toContain('bgt-hdb,HDB / Rent,Needs,1800,1800,0,FALSE,');
+    expect(janCsv).toContain('bgt-hdb,HDB / Rent,Needs,1800,0,1800,FALSE,');
+    const settingsCsv = exportTabCsv(
+      'Settings',
+      { ...starter, settings: { theme_mode: 'dark' } },
+      { nowIso: '2026-12-19T00:00:00.000Z' },
+    );
+    expect(settingsCsv).toContain('theme_mode,dark,2026-12-19T00:00:00.000Z');
+  });
+
   it('exports all 8 Schema v2 tabs in exportAllTabsCsvBundle and rejects unknown tab names', () => {
     const starter = createStarterSingaporeData();
     const bundle = exportAllTabsCsvBundle(starter);
