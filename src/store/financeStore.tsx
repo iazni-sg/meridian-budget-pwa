@@ -2248,25 +2248,33 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setSnapshots(nextSnapshots);
       await persistSnapshotList(nextSnapshots);
 
-      let nextTxns = data.transactions.slice();
-      if (input.action === 'merge') {
-        const merged = buildHybridMergedTransaction(manual, bank, {
-          useBankPostDate: Boolean(input.useBankPostDate),
+      setData((prev) => {
+        const latestManual = prev.transactions.find(
+          (t) => t.id === input.manualTransactionId,
+        );
+        const latestBank = prev.transactions.find(
+          (t) => t.id === input.bankTransactionId,
+        );
+        if (!latestManual || !latestBank) return prev;
+        let nextTxns = prev.transactions.slice();
+        if (input.action === 'merge') {
+          const merged = buildHybridMergedTransaction(latestManual, latestBank, {
+            useBankPostDate: Boolean(input.useBankPostDate),
+          });
+          nextTxns = nextTxns
+            .map((t) => (t.id === latestManual.id ? merged : t))
+            .filter((t) => t.id !== latestBank.id);
+        } else {
+          const deleteTarget = input.deleteTarget ?? 'bank';
+          const targetId =
+            deleteTarget === 'manual' ? latestManual.id : latestBank.id;
+          nextTxns = nextTxns.filter((t) => t.id !== targetId);
+        }
+        return withDailyCheckpoint({
+          ...prev,
+          transactions: nextTxns,
         });
-        nextTxns = nextTxns
-          .map((t) => (t.id === manual.id ? merged : t))
-          .filter((t) => t.id !== bank.id);
-      } else {
-        const deleteTarget = input.deleteTarget ?? 'bank';
-        const targetId = deleteTarget === 'manual' ? manual.id : bank.id;
-        nextTxns = nextTxns.filter((t) => t.id !== targetId);
-      }
-
-      const nextData: AppDataState = withDailyCheckpoint({
-        ...data,
-        transactions: nextTxns,
       });
-      setData(nextData);
       setHealthReport(null);
       doctorRawTabsRef.current = null;
       markLocalEdit(

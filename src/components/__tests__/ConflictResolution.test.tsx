@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_PREFS_KEY, SNAPSHOTS_KEY, VAULT_DATA_KEY } from '../../security/pinLock';
 import { createBlankTemplateData } from '../../services/demoData';
 import {
@@ -204,6 +204,69 @@ describe('Track F11c — financeStore conflict resolution', () => {
     expect(txns).toContain('tap-synth-1');
     expect(txns).not.toContain('bank-synth-1');
   });
+
+  it('rebuilds merge from latest state after snapshot persistence so concurrent edits are preserved', async () => {
+    const { data } = makeConflictSeed();
+    seedVault(data);
+
+    function RaceHarness() {
+      const { data: liveData, snapshots, resolveLedgerConflict, addTransaction } =
+        useFinance();
+      const [result, setResult] = useState('idle');
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              const pending = resolveLedgerConflict({
+                manualTransactionId: 'tap-synth-1',
+                bankTransactionId: 'bank-synth-1',
+                action: 'merge',
+              });
+              addTransaction({
+                date: '2027-01-15',
+                type: 'Expense',
+                category: 'Groceries',
+                amountSgd: 9.9,
+                note: 'Concurrent Edit',
+                entryStatus: 'Cleared',
+              });
+              void pending.then((ok) => setResult(String(ok)));
+            }}
+          >
+            Race Merge
+          </button>
+          <output data-testid="race-result">{result}</output>
+          <output data-testid="race-txns">
+            {liveData.transactions.map((t) => `${t.id}|${t.note}`).join(';')}
+          </output>
+          <output data-testid="race-snapshots">
+            {snapshots.map((s) => `${s.label}|${s.data.transactions.length}`).join(';')}
+          </output>
+        </div>
+      );
+    }
+
+    render(
+      <FinanceProvider>
+        <RaceHarness />
+      </FinanceProvider>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Race Merge' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('race-result').textContent).toBe('true'),
+    );
+    const txns = screen.getByTestId('race-txns').textContent ?? '';
+    expect(txns).toContain('tap-synth-1|Synthetic Tap Kopi');
+    expect(txns).toContain('Concurrent Edit');
+    expect(txns).not.toContain('bank-synth-1');
+    expect(screen.getByTestId('race-snapshots').textContent).toContain(
+      'Pre-Conflict Cleanup|2',
+    );
+  });
 });
 
 describe('Track F11c — ConflictCleanupModal', () => {
@@ -227,6 +290,9 @@ describe('Track F11c — ConflictCleanupModal', () => {
     expect(screen.getByRole('dialog', { name: /Conflict Cleanup/i })).toBeTruthy();
     const badge = document.getElementById('conflict-cleanup-rollback-badge');
     expect(badge?.textContent).toMatch(/Pre-Conflict Cleanup|rollback/i);
+    const modalText = document.getElementById('modal-conflict-cleanup')?.textContent ?? '';
+    expect(modalText).toMatch(/capped at 200|up to 200/i);
+    expect(modalText).not.toMatch(/forever/i);
 
     const amountEls = Array.from(
       document.querySelectorAll('#modal-conflict-cleanup *'),
@@ -250,6 +316,56 @@ describe('Track F11c — ConflictCleanupModal', () => {
         /No duplicate conflicts/i,
       );
     });
+  });
+
+  it('aborts cleanup mutation safely and shows an error toast when snapshot persistence fails', async () => {
+    const { data } = makeConflictSeed();
+    seedVault(data);
+    const originalSetItem = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function applySetItem(
+        this: Storage,
+        key: string,
+        value: string,
+      ) {
+        if (key === SNAPSHOTS_KEY) {
+          throw new Error('Simulated snapshot write failure');
+        }
+        originalSetItem.call(this, key, value);
+      });
+
+    function FailureHarness() {
+      const { data: liveData, toasts } = useFinance();
+      return (
+        <div>
+          <ConflictCleanupModal isOpen onClose={() => {}} />
+          <output data-testid="fail-txns">
+            {liveData.transactions.map((t) => t.id).join(';')}
+          </output>
+          <output data-testid="fail-toasts">
+            {toasts.map((t) => `${t.kind}:${t.text}`).join('|')}
+          </output>
+        </div>
+      );
+    }
+
+    try {
+      render(
+        <FinanceProvider>
+          <FailureHarness />
+        </FinanceProvider>,
+      );
+      fireEvent.click(document.getElementById('btn-cleanup-merge-tap-synth-1')!);
+      await waitFor(() => {
+        expect(screen.getByTestId('fail-toasts').textContent).toMatch(/snapshot/i);
+      });
+      const txns = screen.getByTestId('fail-txns').textContent ?? '';
+      expect(txns).toContain('tap-synth-1');
+      expect(txns).toContain('bank-synth-1');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('is reachable from Smart Insights on OverviewTab and Activity on HomeTab when conflicts exist', async () => {
@@ -380,6 +496,9 @@ describe('Track F11c — BankImportModal conflict review & hybrid merge', () => 
     expect(keepBothBtn).toBeTruthy();
     expect(skipBtn).toBeTruthy();
     fireEvent.click(mergeBtn);
+    expect(
+      document.getElementById('btn-confirm-bank-import')?.textContent,
+    ).toMatch(/Import \(1 conflict merge\)/);
 
     fireEvent.click(document.getElementById('btn-confirm-bank-import')!);
     await waitFor(() => {

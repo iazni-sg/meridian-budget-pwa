@@ -904,7 +904,7 @@ function BankImportContent({
 
     return {
       total: rows.length,
-      added: includedRows.length + conflictMergeCount,
+      added: includedRows.length,
       addedNewTxns,
       mergedOverlaps,
       conflictMergeCount,
@@ -950,6 +950,7 @@ function BankImportContent({
     if (
       isApplying ||
       (counts.added === 0 &&
+        counts.conflictMergeCount === 0 &&
         counts.editedAccounts === 0 &&
         counts.selectedNewRecurring === 0)
     ) {
@@ -993,6 +994,14 @@ function BankImportContent({
   const hasStatements = entries.length > 0;
   const isLiveConnected =
     mode === 'live' && Boolean(activeSheet) && (signedIn || bridgeConnected);
+  const importSummaryParts: string[] = [];
+  if (counts.addedNewTxns > 0) importSummaryParts.push(String(counts.addedNewTxns));
+  if (counts.mergedOverlaps > 0) {
+    importSummaryParts.push(`${counts.mergedOverlaps} merge`);
+  }
+  if (counts.conflictMergeCount > 0) {
+    importSummaryParts.push(`${counts.conflictMergeCount} conflict merge`);
+  }
 
   return (
     <div
@@ -2131,6 +2140,7 @@ function BankImportContent({
                 disabled={
                   isApplying ||
                   (counts.added === 0 &&
+                    counts.conflictMergeCount === 0 &&
                     counts.editedAccounts === 0 &&
                     counts.selectedNewRecurring === 0)
                 }
@@ -2140,10 +2150,8 @@ function BankImportContent({
               >
                 {isApplying
                   ? 'Importing...'
-                  : counts.addedNewTxns > 0 ||
-                      counts.mergedOverlaps > 0 ||
-                      counts.conflictMergeCount > 0
-                    ? `Import (${counts.addedNewTxns}${counts.mergedOverlaps > 0 ? ` + ${counts.mergedOverlaps} merge` : ''}${counts.conflictMergeCount > 0 ? ` + ${counts.conflictMergeCount} conflict merge` : ''})`
+                  : importSummaryParts.length > 0
+                    ? `Import (${importSummaryParts.join(' + ')})`
                     : counts.editedAccounts > 0
                       ? `Update ${counts.editedAccounts} Accts`
                       : 'Import'}

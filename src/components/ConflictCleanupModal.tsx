@@ -25,7 +25,7 @@ export function ConflictCleanupModal({
   isOpen,
   onClose,
 }: ConflictCleanupModalProps) {
-  const { data, resolveLedgerConflict } = useFinance();
+  const { data, resolveLedgerConflict, pushToast } = useFinance();
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const conflicts = useMemo(
@@ -61,6 +61,12 @@ export function ConflictCleanupModal({
         action,
         ...(action === 'delete' ? { deleteTarget: 'bank' as const } : {}),
       });
+    } catch (err) {
+      const detail =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Unable to save rollback snapshot.';
+      pushToast('error', `Conflict cleanup aborted — ${detail}`);
     } finally {
       setBusyKey(null);
     }
@@ -113,7 +119,7 @@ export function ConflictCleanupModal({
         <p className="field-hint" style={{ margin: '6px 0 10px' }}>
           Review matching tap and bank-statement transactions already in your ledger.
           Merge keeps your tap category/note, Delete removes the duplicate bank row, and
-          Not a Dup remembers this pair forever.
+          Not a Dup remembers this pair (capped at 200 saved dismissals).
         </p>
 
         {conflicts.length === 0 ? (

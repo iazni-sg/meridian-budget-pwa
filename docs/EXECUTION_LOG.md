@@ -1005,3 +1005,21 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `python3 -u e2e/run_qa.py` against built preview `:4173`: **13/13** scenarios passed, `0` console/page errors; preview stopped and port `4173` released.
   - `390×844` Dark/Light visual audit: Conflict Cleanup modal and expanded Bank Import conflict panel both `page_overflow=0`, `modal/card_overflow=0`, `bank_panel_overflow=0`, `2` `.stealth-value` SGD figures in cleanup modal, `0` page errors; screenshots inspected clean in both themes.
 - **Not run / review flags:** No merge/deploy/main push. UI/CSS + store changes flagged for Antigravity/I. M. final visual E2E; remote CI/Security Sentinel status reported on PR. Screenshots generator (`run_qa.py`) modified repo screenshots during run and were restored (no intentional screenshot churn committed).
+
+---
+
+## Track F11c Rework — Count Wording, 200-Cap Copy, Latest-State Cleanup, Safety Low Fixes (`2027-01-01`)
+- **Timestamp:** 2027-01-01T07:03:00Z
+- **Status:** IN REVIEW (rework on `feat/f11c-conflict-resolver-ui`, rebased onto F11b `0fc3068`; PR `#41`; not merged)
+- **PR Reviewer LOW (a) fixed — merge counts/wording:** `BankImportModal` `added` no longer adds `conflictMergeCount` (no new txn created by conflict merge); confirm-enabled checks explicitly include `conflictMergeCount`; footer label now renders clean parts (`Import (1 conflict merge)` instead of `Import (0 + 1 conflict merge)` or counting merge as added). Red-first DOM assertion failed on old `Import (0 + 1 conflict merge)`, now passes.
+- **PR Reviewer LOW (b) fixed — accurate copy:** `ConflictCleanupModal` copy changed from “remembers this pair forever” to “remembers this pair (capped at 200 saved dismissals)”; DOM test asserts cap copy present and `forever` absent.
+- **PR Reviewer LOW (c) fixed — latest-state cleanup after snapshot:** `resolveLedgerConflict` now applies merge/delete through functional `setData(prev => …)` after `await persistSnapshotList`, rebuilding from the latest transactions so concurrent edits in the snapshot window are preserved. Added deterministic Red-Green race test (starts merge then synchronously adds a concurrent transaction; asserts merged tap + concurrent txn remain, bank duplicate removed, snapshot still has pre-conflict 2 txns).
+- **Security LOW fixed — snapshot failure catch:** `ConflictCleanupModal.handleResolve` catches snapshot/persist failures, shows an error toast, releases busy state, and leaves ledger untouched (mutation aborts before `setData`). Added DOM test simulating `SNAPSHOTS_KEY` write failure: toast shown and both original transactions remain.
+- **Security LOW fixed — base URL validation:** `buildApplePayShortcutUrlTemplate` now validates `baseUrl` is a plain `http(s)` origin/path, rejecting `javascript:`/`data:`/formula strings, credentials, query, and hash; source sanitization preserved. Added node tests for valid http/https/default/path and each rejected case.
+- **Red-first evidence:** DOM `ConflictResolution.test.tsx` Red `4 failed | 5 passed` → Green `9/9`; `quickAddUrl.test.ts` Red `1 failed` → Green `14/14`; targeted node (`quickAddUrl` + `statementReconciler` + `appsScriptBridge`) `43/43`. No global `persistSnapshotList` PIN semantics changed.
+- **Gates run:**
+  - `npm run verify:quiet`: `PASS typecheck (1.7s)` · `PASS lint (1.6s)` · `PASS test (27.1s) — Test Files 60 passed (60) | Tests 536 passed (536)` · `PASS build (5.4s)` · `PASS check:pii (460ms)` · `PASS check:pii:test (4.4s)` · `PASS security:check (5.2s)` · `PASS fixtures:check (1.3s)` · `ALL PASS (47.3s)`.
+  - `e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `e2e/run_qa.py`: **13/13** scenarios passed (`0` console/page errors), run on preview port `4174` via temp script copy because port `4173` remains occupied by PR Reviewer's preview process (`pr-review/wt41`); our preview stopped and port `4174` released.
+  - `390×844` Dark/Light visual audit refreshed after copy/label UI changes: cleanup modal `overflow=0/0` with `200` cap copy and no `forever`; import conflict panel `overflow=0/0`, footer label `Import (1 conflict merge)`, `0` page errors; screenshots inspected clean.
+- **Not run:** No merge/deploy/main push by me; screenshot churn not committed. Remote CI status reported on PR.

@@ -186,3 +186,8 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - `npm run e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
 - `python3 -u e2e/run_qa.py` on built preview (`:4173`): `13/13` scenarios passed (`0` console/page errors, port released), including Scenario 13 import-time bulk merge, Keep Both ledger conflict, Activity + Smart Insights ConflictCleanupModal, rollback badge/stealth figures/0 overflow, and rollback-safe Merge to empty state.
 - `390×844` Dark/Light screenshot audit of Conflict Cleanup modal and expanded Bank Import conflict comparison panel: `page_overflow=0`, `modal/card_overflow=0`, `bank_panel_overflow=0`, `0` page errors; visually inspected clean.
+
+## Track F11c Rework QA — PR Reviewer findings (`feat/f11c-conflict-resolver-ui`, rebased on F11b `0fc3068`)
+- Red→Green: `ConflictResolution.test.tsx` `4 failed | 5 passed` → `9/9` (count label, 200-cap copy, concurrent-edit latest-state cleanup, snapshot-failure abort/toast); `quickAddUrl.test.ts` `1 failed` → `14/14` (http(s) base URL validation); targeted node `43/43`.
+- `npm run verify:quiet` ALL PASS: `60` files / `536` tests; `typecheck`/`lint` 0; build PASS; `PII_CLEAN`; `check:pii:test` `12/12`; `security:check --strict` exit 0; `FIXTURES_CLEAN`.
+- `e2e:smoke` PASS; `e2e/run_qa.py` `13/13` PASS on port `4174` (port `4173` held by PR Reviewer preview); `390×844` Dark/Light screenshot audit refreshed after copy/label changes, `0` overflow/clipping.
