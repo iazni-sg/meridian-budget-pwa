@@ -1,13 +1,16 @@
+import { sanitizeForSheetCell } from '../security/sanitize';
 import {
   extractDriveFolderId,
   validateAppsScriptBridgeUrl,
   validateBridgeSecret,
+  validateISODate,
 } from '../security/validation';
 import type {
   AppDataState,
   AppsScriptBridgeConfig,
   BudgetCategory,
   DriveStatementFile,
+  TransactionType,
 } from '../types/finance';
 import { buildDriveFolderUrl, MAX_DRIVE_FILE_BYTES } from './driveStatements';
 import { buildPriceHistoryRows } from './priceHistory';
@@ -809,4 +812,285 @@ export async function downloadDriveFileViaBridge(
   return new File([bytes], resolvedName, {
     type: res.mimeType || file.mimeType || fallbackMime,
   });
+}
+
+export interface AppendQuickAddInput {
+  amount: number | string;
+  merchant: string;
+  card?: string;
+  source?: string;
+  date?: string;
+  type?: TransactionType;
+  category?: string;
+  note?: string;
+  externalRef?: string;
+  owner?: string;
+  subcategory?: string;
+}
+
+export interface NormalizedAppendQuickAddInput {
+  amount: number;
+  merchant: string;
+  card?: string;
+  source: string;
+  date?: string;
+  type: TransactionType;
+  category?: string;
+  note?: string;
+  externalRef?: string;
+  owner?: string;
+  subcategory?: string;
+}
+
+export interface AppendQuickAddValidationResult {
+  valid: boolean;
+  error?: string;
+  normalized?: NormalizedAppendQuickAddInput;
+}
+
+export interface AppendQuickAddResponse {
+  ok: true;
+  appended: boolean;
+  duplicate: boolean;
+  transactionId?: string;
+  externalRef: string;
+}
+
+const TRANSACTION_TYPE_OPTIONS: ReadonlyArray<TransactionType> = [
+  'Expense',
+  'Income',
+  'Savings',
+];
+const MAX_QUICK_ADD_AMOUNT_SGD = 1_000_000;
+
+function normalizeQuickAddText(
+  value: unknown,
+  maxLength: number,
+): { ok: true; value: string | undefined } | { ok: false } {
+  if (value === undefined || value === null) return { ok: true, value: undefined };
+  if (typeof value !== 'string') return { ok: false };
+  const cleaned = sanitizeForSheetCell(value).replace(/\s+/g, ' ').trim();
+  if (!cleaned) return { ok: true, value: undefined };
+  return {
+    ok: true,
+    value: cleaned.length > maxLength ? cleaned.slice(0, maxLength) : cleaned,
+  };
+}
+
+export function validateQuickAddShortcutToken(token: string): boolean {
+  return validateBridgeSecret(token);
+}
+
+export function validateAppendQuickAddInput(
+  input: unknown,
+): AppendQuickAddValidationResult {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { valid: false, error: 'Quick-add payload must be an object.' };
+  }
+  const record = input as Record<string, unknown>;
+
+  let amount: number;
+  const rawAmount = record.amount;
+  if (typeof rawAmount === 'number') {
+    amount = rawAmount;
+  } else if (typeof rawAmount === 'string') {
+    const normalized = rawAmount
+      .trim()
+      .replace(/^S\$/i, '')
+      .replace(/^\$/, '')
+      .replace(/,/g, '');
+    if (!/^\d+(\.\d+)?$/.test(normalized)) {
+      return { valid: false, error: 'Quick-add amount is invalid.' };
+    }
+    amount = Number(normalized);
+  } else {
+    return { valid: false, error: 'Quick-add amount is required.' };
+  }
+  if (
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    amount > MAX_QUICK_ADD_AMOUNT_SGD
+  ) {
+    return { valid: false, error: 'Quick-add amount must be between 0 and 1,000,000 SGD.' };
+  }
+  const roundedAmount = Number(amount.toFixed(2));
+  if (roundedAmount <= 0) {
+    return { valid: false, error: 'Quick-add amount must round to a positive SGD value.' };
+  }
+
+  let type: TransactionType = 'Expense';
+  if (record.type !== undefined && record.type !== null) {
+    if (typeof record.type !== 'string') {
+      return { valid: false, error: 'Quick-add type is invalid.' };
+    }
+    const lower = record.type.trim().toLowerCase();
+    const matched = TRANSACTION_TYPE_OPTIONS.find(
+      (option) => option.toLowerCase() === lower,
+    );
+    if (!matched) {
+      return { valid: false, error: 'Quick-add type must be Expense, Income, or Savings.' };
+    }
+    type = matched;
+  }
+
+  const merchant = normalizeQuickAddText(record.merchant, 120);
+  if (!merchant.ok) {
+    return { valid: false, error: 'Quick-add merchant must be a string.' };
+  }
+  if (!merchant.value) {
+    return { valid: false, error: 'Quick-add merchant is required.' };
+  }
+
+  let date: string | undefined;
+  if (record.date !== undefined && record.date !== null) {
+    if (typeof record.date !== 'string') {
+      return { valid: false, error: 'Quick-add date must be YYYY-MM-DD.' };
+    }
+    const trimmedDate = record.date.trim();
+    if (trimmedDate) {
+      if (!validateISODate(trimmedDate)) {
+        return { valid: false, error: 'Quick-add date must be YYYY-MM-DD.' };
+      }
+      date = trimmedDate;
+    }
+  }
+
+  const card = normalizeQuickAddText(record.card, 60);
+  const source = normalizeQuickAddText(record.source, 60);
+  const category = normalizeQuickAddText(record.category, 60);
+  const note = normalizeQuickAddText(record.note, 120);
+  const externalRef = normalizeQuickAddText(record.externalRef, 120);
+  const owner = normalizeQuickAddText(record.owner, 60);
+  const subcategory = normalizeQuickAddText(record.subcategory, 60);
+  for (const part of [card, source, category, note, externalRef, owner, subcategory]) {
+    if (!part.ok) {
+      return { valid: false, error: 'Quick-add text fields must be strings.' };
+    }
+  }
+  if (!card.ok || !source.ok || !category.ok || !note.ok || !externalRef.ok || !owner.ok || !subcategory.ok) {
+    return { valid: false, error: 'Quick-add text fields must be strings.' };
+  }
+
+  const normalized: NormalizedAppendQuickAddInput = {
+    amount: roundedAmount,
+    merchant: merchant.value,
+    source: source.value ?? 'Apple Pay',
+    type,
+    ...(card.value ? { card: card.value } : {}),
+    ...(date ? { date } : {}),
+    ...(category.value ? { category: category.value } : {}),
+    ...(note.value ? { note: note.value } : {}),
+    ...(externalRef.value ? { externalRef: externalRef.value } : {}),
+    ...(owner.value ? { owner: owner.value } : {}),
+    ...(subcategory.value ? { subcategory: subcategory.value } : {}),
+  };
+
+  return { valid: true, normalized };
+}
+
+export function buildQuickAddShortcutJsonTemplate(): string {
+  return JSON.stringify(
+    {
+      action: 'appendQuickAdd',
+      shortcutToken: '[MERIDIAN_SHORTCUT_TOKEN]',
+      amount: '[Amount]',
+      merchant: '[Merchant]',
+      card: '[Card]',
+      source: 'Apple Pay',
+      date: '[Date]',
+    },
+    null,
+    2,
+  );
+}
+
+export async function appendQuickAddViaBridge(
+  webAppUrl: string,
+  shortcutToken: string,
+  input: AppendQuickAddInput,
+): Promise<AppendQuickAddResponse> {
+  const cleanUrl = validateAppsScriptBridgeUrl(webAppUrl);
+  if (!cleanUrl) {
+    throw new Error(
+      'Enter a valid https://script.google.com/macros/s/.../exec Web App URL.',
+    );
+  }
+  const cleanToken = shortcutToken.trim();
+  if (!validateQuickAddShortcutToken(cleanToken)) {
+    throw new Error('Shortcut token must be 32–256 non-whitespace characters.');
+  }
+  const validation = validateAppendQuickAddInput(input);
+  if (!validation.valid || !validation.normalized) {
+    throw new Error(validation.error ?? 'Invalid quick-add payload.');
+  }
+  const normalized = validation.normalized;
+
+  let response: Response;
+  try {
+    response = await fetch(cleanUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'appendQuickAdd',
+        shortcutToken: cleanToken,
+        ...normalized,
+      }),
+      redirect: 'follow',
+    });
+  } catch (err) {
+    const rawMsg =
+      err instanceof Error
+        ? err.message
+        : 'Network error contacting Apps Script shortcut webhook.';
+    throw new Error(redactSecret(rawMsg, cleanToken));
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `Apps Script bridge returned HTTP ${response.status}. Confirm Web App deployment access is set cleanly.`,
+    );
+  }
+
+  let json: Record<string, unknown>;
+  try {
+    json = (await response.json()) as Record<string, unknown>;
+  } catch {
+    throw new Error(
+      'Apps Script bridge returned non-JSON output. Ensure the Web App is deployed with latest code and executed as "Me".',
+    );
+  }
+
+  if (!json || json.ok !== true) {
+    const errText = redactSecret(
+      typeof json?.error === 'string' && json.error.trim()
+        ? json.error.trim()
+        : 'Apps Script bridge request rejected.',
+      cleanToken,
+    );
+    throw new Error(errText);
+  }
+
+  if (
+    typeof json.appended !== 'boolean' ||
+    typeof json.duplicate !== 'boolean'
+  ) {
+    throw new Error('Apps Script bridge returned an unexpected appendQuickAdd response.');
+  }
+
+  const externalRef =
+    typeof json.externalRef === 'string' && json.externalRef.trim()
+      ? json.externalRef.trim()
+      : normalized.externalRef ?? '';
+
+  return {
+    ok: true,
+    appended: json.appended,
+    duplicate: json.duplicate,
+    ...(typeof json.transactionId === 'string' && json.transactionId.trim()
+      ? { transactionId: json.transactionId.trim() }
+      : {}),
+    externalRef,
+  };
 }

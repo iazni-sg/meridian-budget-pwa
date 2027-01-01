@@ -37,7 +37,9 @@ import {
 import { isPlatformAuthenticatorAvailable } from '../security/passkey';
 import { FIXED_PIN_LENGTH } from '../security/pinLock';
 import { generateBridgeSecret } from '../security/vaultSecrets';
+import { buildQuickAddShortcutJsonTemplate } from '../services/appsScriptBridge';
 import { MERIDIAN_APPS_SCRIPT_TEMPLATE } from '../services/appsScriptBridgeTemplate';
+import { buildApplePayShortcutUrlTemplate } from '../services/quickAddUrl';
 import {
   buildAiSnapshotJson,
   buildAiSnapshotMarkdown,
@@ -153,6 +155,8 @@ export function SheetsVaultTab() {
   const [bridgeConnecting, setBridgeConnecting] = useState(false);
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [copiedShortcutUrl, setCopiedShortcutUrl] = useState(false);
+  const [copiedShortcutJson, setCopiedShortcutJson] = useState(false);
   const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false);
   const [sheetUrlInput, setSheetUrlInput] = useState('');
   const [driveUrlInput, setDriveUrlInput] = useState('');
@@ -189,6 +193,10 @@ export function SheetsVaultTab() {
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://iazni-sg.github.io';
+  const shortcutUrlTemplate = buildApplePayShortcutUrlTemplate({
+    baseUrl: currentOrigin,
+  });
+  const shortcutJsonTemplate = buildQuickAddShortcutJsonTemplate();
 
   useEffect(() => {
     let active = true;
@@ -416,7 +424,7 @@ export function SheetsVaultTab() {
     inSubtab('sync') &&
     orderedVaultCards.includes('vault-google') &&
     matchesVaultCard(
-      '1. google connection auth oauth client id setup sync sign in bridge apps script no api local',
+      '1. google connection auth oauth client id setup sync sign in bridge apps script no api local apple pay ios shortcuts shortcut quickadd quick add appendquickadd merchant card',
       clientIdInput,
       syncStatus.message ?? '',
     );
@@ -894,6 +902,119 @@ export function SheetsVaultTab() {
                   across app restarts.
                 </li>
               </ol>
+            </details>
+
+            <details id="apple-pay-shortcuts-guide" style={{ marginTop: 10 }}>
+              <summary className="field-label" style={{ cursor: 'pointer' }}>
+                Apple Pay &amp; iOS Shortcuts (foreground URL or silent append-only webhook)
+              </summary>
+              <div style={{ marginTop: 8 }}>
+                <div className="field-hint" style={{ marginBottom: 6 }}>
+                  <strong>Foreground one-tap:</strong> Create an iOS Shortcut or
+                  Home Screen link using the URL template below. Replace{' '}
+                  <code className="mono-num">[Amount]</code>,{' '}
+                  <code className="mono-num">[Merchant]</code>,{' '}
+                  <code className="mono-num">[Card]</code>, and{' '}
+                  <code className="mono-num">[Date]</code> with Shortcut
+                  variables. Opening it prefills Quick Add (merchant, card,
+                  source) and auto-guesses the category from your merchant
+                  rules and budgets.
+                </div>
+                <pre
+                  id="shortcut-url-template"
+                  className="mono-num"
+                  style={{
+                    margin: '0 0 6px',
+                    padding: 8,
+                    borderRadius: 8,
+                    background: 'rgba(127, 127, 127, 0.12)',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-all',
+                    fontSize: '0.72rem',
+                  }}
+                >
+                  {shortcutUrlTemplate}
+                </pre>
+                <button
+                  type="button"
+                  id="btn-copy-shortcut-url"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText(shortcutUrlTemplate)
+                      .then(() => {
+                        setCopiedShortcutUrl(true);
+                        setTimeout(() => setCopiedShortcutUrl(false), 2000);
+                        pushToast('success', 'Copied Apple Pay shortcut URL template.');
+                      })
+                      .catch(() => {
+                        pushToast('info', 'Copy the URL template manually.');
+                      });
+                  }}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>
+                    {copiedShortcutUrl ? 'Copied URL Template' : 'Copy URL Template'}
+                  </span>
+                </button>
+
+                <div className="field-hint" style={{ margin: '10px 0 6px' }}>
+                  <strong>Background silent append (optional):</strong> In Apps
+                  Script Script properties add{' '}
+                  <code className="mono-num">MERIDIAN_SHORTCUT_TOKEN</code>{' '}
+                  (32+ chars, generated in a password manager). This token is
+                  strictly append-only: it permits only{' '}
+                  <code className="mono-num">appendQuickAdd</code> into{' '}
+                  <code className="mono-num">Transactions</code>, with no
+                  read/fetch/sync/repair/Drive access. Recent{' '}
+                  <code className="mono-num">externalRef</code> retries are
+                  ignored. Never reuse a static idempotency key per purchase —
+                  leave <code className="mono-num">externalRef</code> out and
+                  let the script generate a unique{' '}
+                  <code className="mono-num">shortcut-…</code> ref per row (or
+                  send a fresh UUID every time). Never commit tokens or store
+                  them in localStorage outside the encrypted vault. In
+                  Shortcuts, POST the JSON template below to your deployed Web
+                  App <code>/exec</code> URL as <code>text/plain</code>.
+                </div>
+                <pre
+                  id="shortcut-json-template"
+                  className="mono-num"
+                  style={{
+                    margin: '0 0 6px',
+                    padding: 8,
+                    borderRadius: 8,
+                    background: 'rgba(127, 127, 127, 0.12)',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-all',
+                    fontSize: '0.72rem',
+                  }}
+                >
+                  {shortcutJsonTemplate}
+                </pre>
+                <button
+                  type="button"
+                  id="btn-copy-shortcut-json"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText(shortcutJsonTemplate)
+                      .then(() => {
+                        setCopiedShortcutJson(true);
+                        setTimeout(() => setCopiedShortcutJson(false), 2000);
+                        pushToast('success', 'Copied iOS Shortcuts JSON template.');
+                      })
+                      .catch(() => {
+                        pushToast('info', 'Copy the JSON template manually.');
+                      });
+                  }}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>
+                    {copiedShortcutJson ? 'Copied JSON Template' : 'Copy JSON Template'}
+                  </span>
+                </button>
+              </div>
             </details>
           </div>
 

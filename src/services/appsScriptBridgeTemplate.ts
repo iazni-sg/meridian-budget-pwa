@@ -10,6 +10,9 @@ export const MERIDIAN_APPS_SCRIPT_TEMPLATE = `/**
  *      (Optional read-only folder lock)
  *      - Name:  MERIDIAN_ALLOWED_FOLDER_ID
  *      - Value: <your Google Drive statement folder ID>
+ *      (Optional Apple Pay / iOS Shortcuts append-only webhook)
+ *      - Name:  MERIDIAN_SHORTCUT_TOKEN
+ *      - Value: <32+ char shortcut-only token; permits appendQuickAdd ONLY>
  * 4. Click Deploy -> New deployment -> Type: Web app:
  *      - Execute as: Me
  *      - Who has access: Anyone   (protected by your 256-bit MERIDIAN_BRIDGE_SECRET)
@@ -310,9 +313,190 @@ function handleListDriveFiles_(payload, allowedFolderId) {
   };
 }
 
+function sanitizeCell_(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') return isFinite(value) ? value : '';
+  if (typeof value === 'boolean') return value;
+  var text = String(value).replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '');
+  if (text.charAt(0) === "'") return text;
+  if (
+    /^[=+\\-@\\t\\r]/.test(text) ||
+    /^[ \\n\\u00A0]*[=+\\-@\\t\\r]/.test(text) ||
+    /^[=+\\-@\\t\\r]/.test(text.replace(/^\\s+/, ''))
+  ) {
+    return "'" + text;
+  }
+  return text;
+}
+
+function trimQuickAddText_(value, maxLen) {
+  if (value === null || value === undefined) return '';
+  var text = String(value).trim();
+  if (text.length > maxLen) return text.slice(0, maxLen);
+  return text;
+}
+
+function validateQuickAddDate_(value, tz) {
+  var raw = trimQuickAddText_(value, 10);
+  if (!raw) {
+    raw = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  }
+  var match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(raw);
+  if (!match) throw new Error('Invalid quick-add date (YYYY-MM-DD).');
+  var year = Number(match[1]);
+  var month = Number(match[2]);
+  var day = Number(match[3]);
+  var parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    throw new Error('Invalid quick-add date (YYYY-MM-DD).');
+  }
+  return raw;
+}
+
+function handleAppendQuickAdd_(ss, payload) {
+  var rawAmount = payload.amount;
+  var amount;
+  if (typeof rawAmount === 'number') {
+    amount = rawAmount;
+  } else {
+    var amountText = String(rawAmount === null || rawAmount === undefined ? '' : rawAmount)
+      .trim()
+      .replace(/^S\\$/i, '')
+      .replace(/^\\$/, '')
+      .replace(/,/g, '');
+    if (!/^\\d+(\\.\\d+)?$/.test(amountText)) {
+      throw new Error('Invalid quick-add amount.');
+    }
+    amount = Number(amountText);
+  }
+  if (!isFinite(amount) || amount <= 0 || amount > 1000000) {
+    throw new Error('Invalid quick-add amount.');
+  }
+  amount = Math.round(amount * 100) / 100;
+  if (amount <= 0) throw new Error('Invalid quick-add amount.');
+
+  var tz = ss.getSpreadsheetTimeZone() || 'UTC';
+  var dateText = validateQuickAddDate_(payload.date, tz);
+
+  var rawType = trimQuickAddText_(payload.type, 20).toLowerCase();
+  var type = 'Expense';
+  if (rawType === 'income') {
+    type = 'Income';
+  } else if (rawType === 'savings') {
+    type = 'Savings';
+  } else if (rawType && rawType !== 'expense') {
+    throw new Error('Invalid quick-add type.');
+  }
+
+  var merchant = trimQuickAddText_(payload.merchant, 120) || trimQuickAddText_(payload.note, 120);
+  if (!merchant) throw new Error('Quick-add merchant is required.');
+  var category = trimQuickAddText_(payload.category, 60) || 'General Expense';
+  var note = trimQuickAddText_(payload.note, 120) || merchant;
+  var card =
+    trimQuickAddText_(payload.card, 60) || trimQuickAddText_(payload.account, 60);
+  var source = trimQuickAddText_(payload.source, 60) || 'Apple Pay';
+  var owner = trimQuickAddText_(payload.owner, 60);
+  var subcategory = trimQuickAddText_(payload.subcategory, 60);
+  var externalRef = trimQuickAddText_(payload.externalRef, 120);
+  if (!externalRef) externalRef = 'shortcut-' + Utilities.getUuid();
+
+  var cache = null;
+  try {
+    cache = CacheService.getScriptCache();
+  } catch (cacheErr) {
+    cache = null;
+  }
+  var cacheKey = 'mqa:' + externalRef;
+  if (cache && cache.get(cacheKey)) {
+    return {
+      ok: true,
+      appended: false,
+      duplicate: true,
+      externalRef: externalRef,
+    };
+  }
+
+  var sheet = ss.getSheetByName('Transactions');
+  if (!sheet) {
+    throw new Error('Transactions tab not found. Connect Meridian once to create it.');
+  }
+
+  var transactionId = 'txn-' + Utilities.getUuid().slice(0, 8);
+  var row = [
+    sanitizeCell_(transactionId),
+    sanitizeCell_(dateText),
+    sanitizeCell_(type),
+    sanitizeCell_(category),
+    sanitizeCell_(amount),
+    sanitizeCell_(note),
+    '',
+    '',
+    sanitizeCell_(card),
+    sanitizeCell_(source),
+    sanitizeCell_(externalRef),
+    sanitizeCell_('Cleared'),
+    sanitizeCell_(subcategory),
+    sanitizeCell_(owner),
+  ];
+  sheet.appendRow(row);
+  if (cache) {
+    try {
+      cache.put(cacheKey, '1', 21600);
+    } catch (putErr) {
+      // Best-effort recent externalRef idempotency; append already succeeded.
+    }
+  }
+
+  return {
+    ok: true,
+    appended: true,
+    duplicate: false,
+    transactionId: transactionId,
+    externalRef: externalRef,
+  };
+}
+
 function doPost(e) {
   try {
     var props = PropertiesService.getScriptProperties();
+    var bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    var payload = JSON.parse(bodyText);
+    var action = String(payload && payload.action || '');
+    var suppliedShortcutToken = String(payload && payload.shortcutToken || '').trim();
+
+    if (action === 'appendQuickAdd' || suppliedShortcutToken) {
+      var expectedShortcutToken = String(
+        props.getProperty('MERIDIAN_SHORTCUT_TOKEN') || '',
+      ).trim();
+      if (expectedShortcutToken.length < 32) {
+        return jsonOut_({
+          ok: false,
+          error: 'MERIDIAN_SHORTCUT_TOKEN script property (32+ chars) is not configured.',
+        });
+      }
+      if (action !== 'appendQuickAdd') {
+        return jsonOut_({
+          ok: false,
+          error: 'Shortcut token only permits appendQuickAdd.',
+        });
+      }
+      if (!constantTimeEquals_(suppliedShortcutToken, expectedShortcutToken)) {
+        return jsonOut_({ ok: false, error: 'Unauthorized shortcut token.' });
+      }
+      var shortcutSs = SpreadsheetApp.getActiveSpreadsheet();
+      if (!shortcutSs) {
+        return jsonOut_({
+          ok: false,
+          error: 'Deploy this script as a bound script from inside your Google Sheet (Extensions -> Apps Script).',
+        });
+      }
+      return jsonOut_(handleAppendQuickAdd_(shortcutSs, payload));
+    }
+
     var expectedSecret = String(props.getProperty('MERIDIAN_BRIDGE_SECRET') || '').trim();
     var allowedFolderId = String(props.getProperty('MERIDIAN_ALLOWED_FOLDER_ID') || '').trim();
 
@@ -323,8 +507,6 @@ function doPost(e) {
       });
     }
 
-    var bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
-    var payload = JSON.parse(bodyText);
     if (!payload || !constantTimeEquals_(String(payload.secret || '').trim(), expectedSecret)) {
       return jsonOut_({ ok: false, error: 'Unauthorized bridge secret.' });
     }
@@ -337,7 +519,6 @@ function doPost(e) {
       });
     }
 
-    var action = String(payload.action || '');
     if (action === 'ping') {
       var sheets = ss.getSheets();
       var names = [];

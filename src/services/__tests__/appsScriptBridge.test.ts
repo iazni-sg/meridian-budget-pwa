@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  appendQuickAddViaBridge,
+  buildQuickAddShortcutJsonTemplate,
   downloadDriveFileViaBridge,
   fetchWorkbookViaBridge,
   initializeWorkbookViaBridge,
   listDriveStatementFilesViaBridge,
   pingAppsScriptBridge,
   syncWorkbookViaBridge,
+  validateAppendQuickAddInput,
+  validateQuickAddShortcutToken,
   verifyDriveFolderViaBridge,
 } from '../appsScriptBridge';
 import { createStarterSingaporeData } from '../demoData';
@@ -14,6 +18,7 @@ import { ALL_WORKBOOK_TABS } from '../sheetsSchema';
 const TEST_BRIDGE_URL =
   'https://script.google.com/macros/s/AKfycbxTestBridgeId1234567890abcdef/exec';
 const TEST_SECRET = 'MeridianSecretKey_ForUnitTests_256BitValue99';
+const TEST_SHORTCUT_TOKEN = 'MeridianShortcutToken_ForUnitTests_256BitValue77';
 
 describe('appsScriptBridge', () => {
   afterEach(() => {
@@ -338,5 +343,213 @@ describe('appsScriptBridge', () => {
     );
     expect(file.name).toBe('uob_dec.csv');
     expect(await file.text()).toContain('NETFLIX');
+  });
+
+  it('validates shortcut tokens and sanitizes appendQuickAdd payloads', () => {
+    expect(validateQuickAddShortcutToken(TEST_SHORTCUT_TOKEN)).toBe(true);
+    expect(validateQuickAddShortcutToken('short')).toBe(false);
+    expect(validateQuickAddShortcutToken('has whitespace in token value 1234567890')).toBe(false);
+    expect(validateQuickAddShortcutToken('')).toBe(false);
+
+    const result = validateAppendQuickAddInput({
+      amount: 'S$4.50',
+      merchant: '=Synthetic Cafe',
+      card: '+Card',
+      source: 'Apple Pay',
+      date: '2027-01-10',
+      type: 'expense',
+      category: '@Dining',
+      note: '-Note',
+      externalRef: '=ref',
+      owner: 'Owner Synth',
+    });
+    expect(result.valid).toBe(true);
+    expect(result.normalized).toMatchObject({
+      amount: 4.5,
+      merchant: "'=Synthetic Cafe",
+      card: "'+Card",
+      source: 'Apple Pay',
+      date: '2027-01-10',
+      type: 'Expense',
+      category: "'@Dining",
+      note: "'-Note",
+      externalRef: "'=ref",
+      owner: 'Owner Synth',
+    });
+
+    const defaults = validateAppendQuickAddInput({
+      amount: 7,
+      merchant: 'Synthetic Merchant',
+    });
+    expect(defaults.valid).toBe(true);
+    expect(defaults.normalized?.source).toBe('Apple Pay');
+    expect(defaults.normalized?.type).toBe('Expense');
+
+    for (const bad of [
+      {},
+      { amount: 0, merchant: 'Synthetic' },
+      { amount: -5, merchant: 'Synthetic' },
+      { amount: 2_000_000, merchant: 'Synthetic' },
+      { amount: 5, merchant: '   ' },
+      { amount: 5, merchant: 'Synthetic', date: '2027-02-31' },
+      { amount: 5, merchant: 'Synthetic', type: 'Transfer' },
+    ]) {
+      expect(validateAppendQuickAddInput(bad).valid).toBe(false);
+    }
+  });
+
+  it('builds a zero-PII JSON template for iOS Shortcuts background append without static externalRef', () => {
+    const template = buildQuickAddShortcutJsonTemplate();
+    const parsed = JSON.parse(template) as Record<string, string>;
+    expect(parsed).toEqual({
+      action: 'appendQuickAdd',
+      shortcutToken: '[MERIDIAN_SHORTCUT_TOKEN]',
+      amount: '[Amount]',
+      merchant: '[Merchant]',
+      card: '[Card]',
+      source: 'Apple Pay',
+      date: '[Date]',
+    });
+    expect(parsed.externalRef).toBeUndefined();
+    expect(template).not.toContain('externalRef');
+    expect(template).not.toContain('applepay-');
+    expect(template).not.toMatch(/@|[0-9]{12,}/);
+  });
+
+  it('posts appendQuickAdd with shortcutToken (never bridge secret) and supports duplicate retries', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            appended: true,
+            duplicate: false,
+            transactionId: 'txn-synth-1',
+            externalRef: 'applepay-synth-1',
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            appended: false,
+            duplicate: true,
+            externalRef: 'applepay-synth-1',
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const input = {
+      amount: 7.5,
+      merchant: 'Synthetic Merchant',
+      card: 'Synthetic Card',
+      source: 'Apple Pay',
+      date: '2027-01-10',
+      externalRef: 'applepay-synth-1',
+    };
+    const first = await appendQuickAddViaBridge(
+      TEST_BRIDGE_URL,
+      TEST_SHORTCUT_TOKEN,
+      input,
+    );
+    expect(first).toEqual({
+      ok: true,
+      appended: true,
+      duplicate: false,
+      transactionId: 'txn-synth-1',
+      externalRef: 'applepay-synth-1',
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({
+      'Content-Type': 'text/plain;charset=utf-8',
+    });
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      action: 'appendQuickAdd',
+      shortcutToken: TEST_SHORTCUT_TOKEN,
+      amount: 7.5,
+      merchant: 'Synthetic Merchant',
+      card: 'Synthetic Card',
+      source: 'Apple Pay',
+      date: '2027-01-10',
+      externalRef: 'applepay-synth-1',
+      type: 'Expense',
+    });
+    expect(body.secret).toBeUndefined();
+
+    const second = await appendQuickAddViaBridge(
+      TEST_BRIDGE_URL,
+      TEST_SHORTCUT_TOKEN,
+      input,
+    );
+    expect(second.ok).toBe(true);
+    expect(second.appended).toBe(false);
+    expect(second.duplicate).toBe(true);
+  });
+
+  it('rejects invalid URL/token/payload before network and redacts shortcut tokens from errors', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      appendQuickAddViaBridge('https://evil.example.com/exec', TEST_SHORTCUT_TOKEN, {
+        amount: 5,
+        merchant: 'Synthetic',
+      }),
+    ).rejects.toThrow(/script\.google\.com/);
+    await expect(
+      appendQuickAddViaBridge(TEST_BRIDGE_URL, 'short', {
+        amount: 5,
+        merchant: 'Synthetic',
+      }),
+    ).rejects.toThrow(/32/);
+    await expect(
+      appendQuickAddViaBridge(TEST_BRIDGE_URL, TEST_SHORTCUT_TOKEN, {
+        amount: 0,
+        merchant: 'Synthetic',
+      }),
+    ).rejects.toThrow(/amount/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockRejectedValue(new Error(`Request failed token=${TEST_SHORTCUT_TOKEN}`)),
+    );
+    await expect(
+      appendQuickAddViaBridge(TEST_BRIDGE_URL, TEST_SHORTCUT_TOKEN, {
+        amount: 5,
+        merchant: 'Synthetic',
+      }),
+    ).rejects.toThrow(/\[REDACTED\]/);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ ok: false, error: `Bad token ${TEST_SHORTCUT_TOKEN}` }),
+          { status: 200 },
+        ),
+      ),
+    );
+    try {
+      await appendQuickAddViaBridge(TEST_BRIDGE_URL, TEST_SHORTCUT_TOKEN, {
+        amount: 5,
+        merchant: 'Synthetic',
+      });
+      expect.unreachable('Expected error');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      expect(msg).not.toContain(TEST_SHORTCUT_TOKEN);
+      expect(msg).toContain('[REDACTED]');
+    }
   });
 });

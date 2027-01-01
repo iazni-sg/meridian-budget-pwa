@@ -11,6 +11,7 @@ import {
   hasCalcOperator,
 } from '../services/calculatorEval';
 import { getSubcategoriesForCategory } from '../services/categoryCatalog';
+import { guessQuickAddCategory } from '../services/merchantRules';
 import type { QuickAddPrefill } from '../services/quickAddUrl';
 import {
   CATEGORY_COLOR_SWATCHES,
@@ -170,16 +171,26 @@ function QuickAddModalBody({
   const [date, setDate] = useState<string>(
     initialTxn?.date || activeUrlPrefill?.date || getDefaultDate(activeMonth),
   );
+  const guessedPrefillCategory =
+    activeUrlPrefill?.category ??
+    (activeUrlPrefill?.note
+      ? guessQuickAddCategory(
+          activeUrlPrefill.note,
+          activeUrlPrefill.type,
+          data.merchantRules,
+          data.budgets,
+        )
+      : undefined);
   const [category, setCategory] = useState<string>(() => {
     const opts = buildCategories(
       initialMode,
       data.budgets,
       initialTxn,
-      activeUrlPrefill?.category,
+      guessedPrefillCategory,
     );
     if (initialTxn) return unsanitizeDisplay(initialTxn.category);
-    if (activeUrlPrefill?.category) {
-      const clean = unsanitizeDisplay(activeUrlPrefill.category);
+    if (guessedPrefillCategory) {
+      const clean = unsanitizeDisplay(guessedPrefillCategory);
       return findCaseInsensitive(opts, clean) ?? clean;
     }
     return opts[0];
@@ -199,9 +210,11 @@ function QuickAddModalBody({
   const [error, setError] = useState<string | null>(null);
   const [stylePickerOpen, setStylePickerOpen] = useState(false);
 
-  const categories = useMemo(
-    () => buildCategories(mode, data.budgets, initialTxn, activeUrlPrefill?.category),
-    [mode, data.budgets, initialTxn, activeUrlPrefill?.category],
+  const categories = buildCategories(
+    mode,
+    data.budgets,
+    initialTxn,
+    guessedPrefillCategory,
   );
 
   const quickTags = useMemo(() => {
@@ -216,7 +229,7 @@ function QuickAddModalBody({
 
   const handleModeChange = (next: QuickMode) => {
     setMode(next);
-    const opts = buildCategories(next, data.budgets, null, activeUrlPrefill?.category);
+    const opts = buildCategories(next, data.budgets, null, guessedPrefillCategory);
     if (!opts.includes(category)) {
       setCategory(opts[0]);
     }
@@ -261,6 +274,9 @@ function QuickAddModalBody({
       note: note.trim() || category,
       ...(account ? { account } : {}),
       ...(owner ? { owner } : {}),
+      ...(activeUrlPrefill?.source
+        ? { importSource: unsanitizeDisplay(activeUrlPrefill.source) }
+        : {}),
       entryStatus,
     };
 

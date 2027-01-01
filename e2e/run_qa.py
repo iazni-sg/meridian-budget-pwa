@@ -234,6 +234,19 @@ def run_qa():
         page.wait_for_timeout(300)
         assert_no_horizontal_overflow(page, "Vault 390x844")
         page.screenshot(path=str(SCREENSHOT_DIR / "6-sheets.png"), full_page=False)
+        page.locator("#btn-vault-tab-sync").click()
+        shortcut_guide = page.locator("#apple-pay-shortcuts-guide")
+        shortcut_guide.wait_for(state="visible", timeout=5000)
+        assert shortcut_guide.evaluate("(el) => el.open") is False
+        shortcut_guide.locator("summary").click()
+        assert shortcut_guide.evaluate("(el) => el.open") is True
+        shortcut_url_tpl = page.locator("#shortcut-url-template").inner_text()
+        assert "quickAdd=1" in shortcut_url_tpl and "[Amount]" in shortcut_url_tpl
+        shortcut_json_tpl = page.locator("#shortcut-json-template").inner_text()
+        assert '"action": "appendQuickAdd"' in shortcut_json_tpl
+        assert "[MERIDIAN_SHORTCUT_TOKEN]" in shortcut_json_tpl
+        assert "externalRef" not in shortcut_json_tpl
+        assert_no_horizontal_overflow(page, "Vault Apple Pay guide 390x844")
         page.locator("#btn-vault-tab-backup").click()
         page.locator("#btn-simulate-conflict").scroll_into_view_if_needed()
         page.locator("#btn-simulate-conflict").click()
