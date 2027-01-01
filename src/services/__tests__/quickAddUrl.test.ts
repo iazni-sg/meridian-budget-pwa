@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildQuickAddQuery, parseQuickAddUrl } from '../quickAddUrl';
+import {
+  buildApplePayShortcutUrlTemplate,
+  buildQuickAddQuery,
+  parseQuickAddUrl,
+} from '../quickAddUrl';
 
 describe('quickAddUrl (Track F5)', () => {
   it('parses a full iOS Shortcuts query into a typed prefill', () => {
@@ -61,5 +65,85 @@ describe('quickAddUrl (Track F5)', () => {
     const query = buildQuickAddQuery({ amountSgd: 8.25, category: 'Transport', note: 'Bus', type: 'Expense', date: '2026-12-19' });
     expect(query.startsWith('?quickAdd=1')).toBe(true);
     expect(parseQuickAddUrl(query)?.amountSgd).toBe(8.25);
+  });
+});
+
+describe('quickAddUrl — Apple Pay aliases & shortcut template (Track F11a)', () => {
+  it('accepts merchant, card, and source aliases', () => {
+    const result = parseQuickAddUrl(
+      '?quickAdd=1&amount=4.50&merchant=Kopitiam%20Synthetic&card=Apple%20Pay%20Card&source=Apple%20Pay&date=2027-01-10',
+    );
+    expect(result).toEqual({
+      amountSgd: 4.5,
+      type: 'Expense',
+      note: 'Kopitiam Synthetic',
+      account: 'Apple Pay Card',
+      source: 'Apple Pay',
+      date: '2027-01-10',
+    });
+  });
+
+  it('prefers canonical note/account params over aliases and sanitizes alias values', () => {
+    const canonical = parseQuickAddUrl(
+      '?quickAdd=1&amount=5&note=Explicit%20Note&merchant=Alias%20Merchant&account=Explicit%20Account&card=Alias%20Card',
+    );
+    expect(canonical?.note).toBe('Explicit Note');
+    expect(canonical?.account).toBe('Explicit Account');
+
+    const injection = parseQuickAddUrl(
+      `?quickAdd=1&amount=5&merchant=${encodeURIComponent('=HYPERLINK("x")')}&card=${encodeURIComponent('+Card')}&source=${encodeURIComponent('-Source')}`,
+    );
+    expect(injection?.note?.startsWith("'=")).toBe(true);
+    expect(injection?.account?.startsWith("'+")).toBe(true);
+    expect(injection?.source?.startsWith("'-")).toBe(true);
+  });
+
+  it('round-trips source through buildQuickAddQuery', () => {
+    const query = buildQuickAddQuery({
+      amountSgd: 9.9,
+      type: 'Expense',
+      note: 'Apple Pay Merchant',
+      account: 'Card Label',
+      source: 'Apple Pay',
+    });
+    expect(query).toContain('source=Apple+Pay');
+    const parsed = parseQuickAddUrl(query);
+    expect(parsed?.source).toBe('Apple Pay');
+    expect(parsed?.note).toBe('Apple Pay Merchant');
+    expect(parsed?.account).toBe('Card Label');
+  });
+
+  it('builds a zero-PII Apple Pay shortcut URL template with placeholders', () => {
+    const template = buildApplePayShortcutUrlTemplate({
+      baseUrl: 'https://example.invalid/app/',
+    });
+    expect(template).toBe(
+      'https://example.invalid/app/?quickAdd=1&amount=[Amount]&merchant=[Merchant]&card=[Card]&source=Apple%20Pay&date=[Date]',
+    );
+    expect(template).not.toMatch(/@|[0-9]{12,}/);
+    expect(parseQuickAddUrl(template)).toBeNull();
+
+    const instantiated = template
+      .replace('[Amount]', '4.50')
+      .replace('[Merchant]', encodeURIComponent('Synthetic Cafe'))
+      .replace('[Card]', encodeURIComponent('Synthetic Card'))
+      .replace('[Date]', '2027-01-10');
+    expect(parseQuickAddUrl(instantiated)).toEqual({
+      amountSgd: 4.5,
+      type: 'Expense',
+      note: 'Synthetic Cafe',
+      account: 'Synthetic Card',
+      source: 'Apple Pay',
+      date: '2027-01-10',
+    });
+  });
+
+  it('sanitizes the template base URL and source against formula injection', () => {
+    const template = buildApplePayShortcutUrlTemplate({
+      baseUrl: '=HYPERLINK("https://example.invalid")',
+      source: '+Apple Pay',
+    });
+    expect(template.startsWith("'=")).toBe(true);
+    expect(template).toContain("source=%27%2BApple%20Pay");
   });
 });
