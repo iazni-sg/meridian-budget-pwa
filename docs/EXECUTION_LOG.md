@@ -1023,3 +1023,16 @@ B10 screens inspected (Dark + Light): entry control, seeded Sync (Saved Sheet Sw
   - `e2e/run_qa.py`: **13/13** scenarios passed (`0` console/page errors), run on preview port `4174` via temp script copy because port `4173` remains occupied by PR Reviewer's preview process (`pr-review/wt41`); our preview stopped and port `4174` released.
   - `390×844` Dark/Light visual audit refreshed after copy/label UI changes: cleanup modal `overflow=0/0` with `200` cap copy and no `forever`; import conflict panel `overflow=0/0`, footer label `Import (1 conflict merge)`, `0` page errors; screenshots inspected clean.
 - **Not run:** No merge/deploy/main push by me; screenshot churn not committed. Remote CI status reported on PR.
+
+---
+
+## Post-Merge Sync — Track S6 & Track F11 COMPLETE (`2027-01-01`)
+- **Timestamp:** 2027-01-01T07:30:00Z
+- **Status:** COMPLETE (merged on `main`; docs-only sync, no code/schema changes)
+- **Track S6:** PR `#37` merged as `46327b9fbd1fd1323c717a3008543471fcb9a206f56a2741ef46f69c8ced6713` (`46327b9`, 2027-01-01T06:23:50Z); resolved `glob@15.0.21`, `minimatch@11.0.33`, `@isaacs/nonrecursive-glob-match@1.1.15`; `npm audit` 0 vulnerabilities; `verify:quiet` ALL PASS (`487` tests), `e2e:smoke` PASS; CI runs `53099576197` (`verify`, `e2e-smoke`) and `53099576198` (`security-sentinel`) green. S6b deterministic `Budgets.csv`/Settings fixture month folded in with no fixture churn. Dependabot PR `#36` superseded and closed.
+- **Track F11 — three-slice stack merged:**
+  - **F11a PR `#39`** (squash) merged as `0e7db6a54301140877c0e3cf637eaedd122a7d7dba40ddd1d6fca3aa5636023e` (`0e7db6a54`, 2027-01-01T07:19:56Z); CI `verify`/build/security/PII/fixtures PASS with `56` files / `512` tests; runs `53103250027` (`verify`, `e2e-smoke`) and `53103249939` (`security-sentinel`) SUCCESS.
+  - **F11b PR `#40`** merged via merge commit `30f7208660c8a01139c13ee5e44e0d7f7ad14fb011cbd658f02867867a33d43a` (`30f720866`, 2027-01-01T07:22:38Z); CI `verify`/build/security/PII/fixtures PASS with `59` files / `527` tests; runs `53106185873` (`verify`, `e2e-smoke`) and `53106185876` (`security-sentinel`) SUCCESS.
+  - **F11c PR `#41`** merged as `2294cc065ab572fa5036014ede8aa291934ea72964a0b036dc8345ce62d8121d` (`2294cc065`, 2027-01-01T07:24:05Z); CI `verify`/build/security/PII/fixtures PASS with `60` files / `536` tests; runs `53106401722` (`verify`, `e2e-smoke`) and `53106401748` (`security-sentinel`) SUCCESS.
+- **Review evidence:** PR Reviewer approved F11a and F11b after rework; F11c escalation resolved by owner/I. M. and merged; Security Reviewer CLEAR overall. F11a includes shortcut-* manual-side reconciliation; F11b scoped append-only `MERIDIAN_SHORTCUT_TOKEN` webhook + zero-PII guide template; F11c import/post-import conflict resolver with `Pre-Conflict Cleanup` rollback snapshots and optional `Settings.conflict_dismissed_pairs` (200 cap).
+- **Docs sync:** `docs/ROADMAP.md` marks Track S6 and Track F11 COMPLETE with F11a/b/c merge commits and Dependabot #36 close-out; `docs/SHEETS_SCHEMA.md` already documents optional `Settings.conflict_dismissed_pairs` from F11c. No branches deleted, no code/schema changes in this docs PR.
