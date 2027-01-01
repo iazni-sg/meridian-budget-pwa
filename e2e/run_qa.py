@@ -111,6 +111,55 @@ def assert_guide_button_unclipped(page, label):
     assert res["ok"], f"[{label}] Guide button label clipped/overflowing: {res}"
 
 
+def dispatch_touch_swipe(page, selector, dx, dy, steps=4):
+    page.evaluate(
+        """({ selector, dx, dy, steps }) => {
+            const el = document.querySelector(selector);
+            if (!el) throw new Error(`Missing touch target ${selector}`);
+            const rect = el.getBoundingClientRect();
+            const startX = rect.left + rect.width * 0.75;
+            const startY = rect.top + rect.height / 2;
+            const endX = startX + dx;
+            const endY = startY + dy;
+            const makeTouch = (x, y) =>
+                new Touch({
+                    identifier: 101,
+                    target: el,
+                    clientX: x,
+                    clientY: y,
+                    pageX: x + window.scrollX,
+                    pageY: y + window.scrollY,
+                    screenX: x,
+                    screenY: y,
+                });
+            const fire = (type, x, y) => {
+                const touch = makeTouch(x, y);
+                const active = type === 'touchend' || type === 'touchcancel' ? [] : [touch];
+                el.dispatchEvent(
+                    new TouchEvent(type, {
+                        bubbles: true,
+                        cancelable: true,
+                        composed: true,
+                        touches: active,
+                        targetTouches: active,
+                        changedTouches: [touch],
+                    }),
+                );
+            };
+            fire('touchstart', startX, startY);
+            for (let i = 1; i <= steps; i++) {
+                fire(
+                    'touchmove',
+                    startX + (dx * i) / steps,
+                    startY + (dy * i) / steps,
+                );
+            }
+            fire('touchend', endX, endY);
+        }""",
+        {"selector": selector, "dx": dx, "dy": dy, "steps": steps},
+    )
+
+
 def assert_dock_and_fab_clear(page, label):
     res = page.evaluate(
         """() => {
@@ -643,11 +692,81 @@ def run_qa():
         page.set_viewport_size({"width": 390, "height": 844})
         mark("Scenario 14: F9b 390x844 Light visual audit (Home, Activity, Accounts/FIRE, Budgets/Goals, Vault) & bank-guide clipping at 390/375")
 
+        # Scenario 15: F9b touch swipe actions on Activity feed rows (Light + Dark, 390x844)
+        page.locator("#nav-overview").click()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.wait_for_timeout(150)
+        hide_toasts(page)
+        page.locator(".feed-txn-row").first.wait_for(state="visible", timeout=5000)
+        first_row_selector = ".feed-txn-row"
+        assert page.locator(".feed-txn-actions").count() == 0
+
+        # Vertical-dominant gesture cancels and must not reveal row actions.
+        dispatch_touch_swipe(page, first_row_selector, 2, 70)
+        page.wait_for_timeout(120)
+        assert page.locator(".feed-txn-actions").count() == 0, (
+            "Vertical-dominant touch gesture must not reveal Activity row actions"
+        )
+
+        # Short horizontal swipe below the 48px threshold must not reveal actions.
+        dispatch_touch_swipe(page, first_row_selector, -30, 3)
+        page.wait_for_timeout(120)
+        assert page.locator(".feed-txn-actions").count() == 0, (
+            "Short horizontal touch swipe below threshold must not reveal Activity row actions"
+        )
+
+        # Left swipe past 48px reveals the existing Edit/Split/Delete actions.
+        dispatch_touch_swipe(page, first_row_selector, -70, 4)
+        page.wait_for_timeout(150)
+        assert page.locator(".feed-txn-actions").count() == 1, (
+            "Horizontal left touch swipe past threshold should reveal Activity row actions"
+        )
+        assert page.locator(".feed-txn-actions button", has_text="Edit").is_visible()
+        assert page.locator(".feed-txn-actions button", has_text="Split").is_visible()
+        assert page.locator(".feed-txn-actions button", has_text="Delete").is_visible()
+        assert_no_horizontal_overflow(page, "Swipe actions Light 390x844")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-swipe-actions-light.png"), full_page=False)
+
+        # Tap remains the accessible fallback after the swipe click-suppression window.
+        page.wait_for_timeout(450)
+        page.locator(first_row_selector).first.click()
+        page.wait_for_timeout(100)
+        assert page.locator(".feed-txn-actions").count() == 0
+        page.locator(first_row_selector).first.click()
+        page.wait_for_timeout(100)
+        assert page.locator(".feed-txn-actions").count() == 1
+
+        # Existing Edit handler opens Quick-Add in edit mode.
+        page.locator(".feed-txn-actions button", has_text="Edit").click()
+        page.locator("#quickadd-amount").wait_for(state="visible", timeout=5000)
+        page.get_by_label("Close quick add").click()
+        page.locator("#quickadd-amount").wait_for(state="hidden", timeout=5000)
+
+        # Dark-mode swipe reveal capture + right-swipe collapse of selected row.
+        page.locator("#btn-ui-switcher").click()
+        page.locator("#btn-switcher-theme-dark").click()
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+        page.locator(first_row_selector).first.wait_for(state="visible", timeout=5000)
+        dispatch_touch_swipe(page, first_row_selector, -70, 4)
+        page.wait_for_timeout(150)
+        assert page.locator(".feed-txn-actions").count() == 1
+        assert_no_horizontal_overflow(page, "Swipe actions Dark 390x844")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-swipe-actions-dark.png"), full_page=False)
+        dispatch_touch_swipe(page, first_row_selector, 70, 4)
+        page.wait_for_timeout(150)
+        assert page.locator(".feed-txn-actions").count() == 0, (
+            "Right swipe on a selected row should collapse its actions"
+        )
+        assert_no_horizontal_overflow(page, "Swipe actions Dark 390x844")
+        mark("Scenario 15: F9b touch swipe actions on Activity rows (48px threshold, vertical cancel, tap fallback, Edit action, right-swipe collapse, Light+Dark)")
+
         browser.close()
 
     assert not console_errors, f"Console errors: {console_errors}"
     assert not page_errors, f"Page errors: {page_errors}"
-    print(f"\nALL {passed}/14 TRACK U1 + F5 + XIRR + F11c + F9b E2E SCENARIOS PASSED (0 console/page errors).")
+    print(f"\nALL {passed}/15 TRACK U1 + F5 + XIRR + F11c + F9b E2E SCENARIOS PASSED (0 console/page errors).")
 
 
 if __name__ == "__main__":

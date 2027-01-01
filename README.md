@@ -83,7 +83,7 @@ Meridian is a five-tab mobile-first PWA: **Home · Accounts · Activity · Budge
 
 ### Budget, spend and cashflow
 - **Compact 5-card Home dashboard:** opens on the current local calendar month with a one-tap **Today** button — **Safe-to-Spend & Pace** (daily allowance + unpaid bills), paired **Expenses donut & Cash Flow** (tap for interactive **Cashflow Sankey** + **6-month Income Trend**), **Net Worth Split**, auto-compact **Smart Insights**, and **Recent Activity** (`See all` jumps to Activity).
-- **Slim Activity feed:** one-line month totals strip, **Today** button, **collapsible Upcoming Scheduled Bills**, **collapsible Incoming future-date roll-up** (blurred in Stealth Mode), search/bank import/CSV export toolbar, and daily grouped transactions right above the fold.
+- **Slim Activity feed:** one-line month totals strip, **Today** button, **collapsible Upcoming Scheduled Bills**, **collapsible Incoming future-date roll-up** (blurred in Stealth Mode), search/bank import/CSV export toolbar, and daily grouped transactions right above the fold — tap a row (or horizontal touch swipe left) to reveal Edit / Split / Delete actions.
 - **50/30/20 and Flex budgets**, per-category rollover envelopes, live **Layout Editor** reordering/visibility on Home & Activity, and a **Quick UI Switcher** (Auto/Dark/Light theme, Standard/Compact density, Full/Simple preset).
 - **Spending-pace chart**, **Age of Money**, **Quick Add** with a safe built-in calculator (for example `12+8`), split transactions, duplicates, edits and subcategories.
 - **Goals, sinking funds, emergency-fund runway, and debt Snowball vs Avalanche simulator**.
