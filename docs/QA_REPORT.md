@@ -197,3 +197,10 @@ Executed end-to-end against the built preview bundle at `http://127.0.0.1:4173`:
 - `npm run e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
 - `python3 -u e2e/run_qa.py`: `13/13` scenarios passed (`0` console/page errors, port `4173` released).
 - `390×844` Dark/Light screenshot audit (`f11-audit-vault-guide-dark.png`, `f11-audit-cleanup-dark.png`, `f11-audit-cleanup-light.png`): `0px` horizontal overflow, `0` console/page errors, crisp Dark/Light contrast, `Merchant match` pill & explicit `Delete Bank` / `Not a Dup` controls verified.
+
+## Track F9b PR-A QA — Light Visual Audit, Bank-Guide Clipping & Layout Status (`feat/f9b-light-audit-clipping`)
+- Red-first clipping proof: pre-fix 390px `#btn-toggle-bank-guide` `right=405.7px` vs `390px` viewport, `white-space: nowrap`; Scenario 14 gate failed before fix, passed after.
+- Post-fix clipping: 390px closed `btnRight=371`, 375px closed `btnRight=356`, `whiteSpace=normal`, `scrollWidth==clientWidth`, page `overflow=0`; Dark + Light screenshots inspected, label fully visible/wrapped in both compact widths.
+- `npm run verify:quiet` ALL PASS: `60` files / `536` tests; `typecheck`/`lint` 0; build PASS; `PII_CLEAN`; `check:pii:test` `12/12`; `security:check --strict` exit 0; `FIXTURES_CLEAN`.
+- `npm run e2e:smoke` PASS; `e2e/run_qa.py` **14/14** PASS on temp preview port `4174` (`0` console/page errors, port released), including new Scenario 14 Light audit screenshots to `SCRATCH_DIR`: Home dashboard, Activity, Accounts & CPF incl. SG Planning & FIRE, Budgets, Goals & Debt, Vault, BankImport guide at 390/375; 0 overflow, no NaN/undefined SVG geometry, non-empty surfaces.
+- `docs/BANK_IMPORT_GUIDE.md` per-bank × format table audited from inline synthetic fixtures/tests: Verified UOB bank/card PDF, Check-MCC CSV, DBS/POSB & OCBC native CSV; Beta DBS/POSB PDF, OCBC PDF, Citibank SG CSV/PDF, HSBC SG CSV/PDF; verified native DBS/POSB/OCBC/Citibank/HSBC layouts explicitly blocked on fixtures in ROADMAP.
