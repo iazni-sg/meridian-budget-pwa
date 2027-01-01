@@ -104,10 +104,10 @@ Pure `src/services/` modules with synthetic unit tests first (zero new mandatory
 ### Track F10 — Singapore Planning & FIRE UI Wiring (`Accounts & CPF` Compact Section) `[COMPLETE — PR #33]`
 - [x] **Compact `SG Planning & FIRE` segmented card inside `Accounts & CPF` (delivered):** `SgPlanningFireCard.tsx` mounted below `InsuranceProtectionCard` (zero new top-level tabs) with local-only controls and empty states. Four segments: **FIRE** (`firePlanner.ts` aggregates + household toggle), **CPF** (Beta; `cpfProjector.ts`), **ILP** (Educational; `ilpAnalyser.ts` fee drag + needs gap), **Later** (`cpfLifePayout.ts` with Standard=official 2026 table / Escalating estimate / Basic illustrative labels, `retirementDecumulation.ts` stress bands, `srsDecumulation.ts` tax view, `propertyEquity.ts` non-liquid bucket behind default-off explicit toggle). Read-only derived inputs; no Sheet schema, persistence or store changes.
 
-### Track S6 — CI & Security Sentinel Restoration (`glob`/`minimatch` + Fixture Rollover Fix) `[IN REVIEW — PR #37]`
-Two prerequisite fixes to restore green `Security Sentinel` and `CI` before Track F11 PRs (both folded into PR #37, not merged):
+### Track S6 — CI & Security Sentinel Restoration (`glob`/`minimatch` + Fixture Rollover Fix) `[COMPLETE — PR #37 merged as 46327b9]`
+Two prerequisite fixes to restore green `Security Sentinel` and `CI` before Track F11 PRs (both folded into PR #37, merged as `46327b9` on 2027-01-01):
 
-- [x] **S6a — Security Sentinel Transitive Dependency Patch (`chore/s6-security-overrides` — IN REVIEW, not merged):**
+- [x] **S6a — Security Sentinel Transitive Dependency Patch (`chore/s6-security-overrides` — COMPLETE, merged in PR #37):**
   Run `53097549989` failed on `122d8d2` with **0 critical, 6 high (OSV.dev), 1 medium (5 moderate `npm audit`)**, and **0 unmitigated CISA KEVs**. All affected packages are **dev/build-time only** under `vite-plugin-pwa@2.0.0 -> workbox-build@7.4.1` (zero production PWA runtime exposure):
   - `minimatch@11.0.12` (pulled via `glob@15.0.3` and `@trickfilm400/rollup-plugin-off-main-thread -> ejs -> jake -> filelist`): `GHSA-p9q2-3w37-w9wr` (`>=11.0.0 <11.0.25`), `GHSA-69rp-mmxg-f33g` (`>=11.0.0 <=11.0.22`), `GHSA-x3pc-7mcg-p4r2` (`>=11.0.8 <11.0.14`)
   - `@isaacs/nonrecursive-glob-match@1.1.0` (pulled via `minimatch@11.0.12`): `GHSA-69rp-mmxg-f33g` (`>=1.0.1 <=1.1.10`)
@@ -115,14 +115,14 @@ Two prerequisite fixes to restore green `Security Sentinel` and `CI` before Trac
   - **Why Dependabot PR `#36` alone failed:** PR `#36` bumps only `minimatch` (`11.0.12 -> 11.0.31`), leaving `glob@15.0.3` unpatched. **Do NOT run `npm audit fix --force`** — it downgrades `vite-plugin-pwa@2.0.0 -> 1.1.0` (breaking Vite 8).
   - Added SemVer-safe `overrides` in `package.json`: `"glob": "^15.0.14"` and `"minimatch": "^11.0.25"` (`@isaacs/nonrecursive-glob-match` resolved `1.1.15` naturally; no third override needed). Regenerated `package-lock.json` via `npm install`.
   - Verified `npm ls glob minimatch @isaacs/nonrecursive-glob-match` resolves `glob@15.0.21`, `minimatch@11.0.33`, `@isaacs/nonrecursive-glob-match@1.1.15`; `npm audit` reports `0` vulnerabilities; `npm run verify:quiet` (`security:check --strict` exit `0`, Workbox `dist/` precache intact, `487` tests) and `npm run e2e:smoke` pass. PR #37 CI runs `53099041334` / `53099041300` all green (`verify`, `security-sentinel`, `e2e-smoke`).
-  - *Maintainer note:* Merging S6 supersedes Dependabot PR `#36` (close after merge). Dependabot PR `#35` (`lucide-react@1.96.0`) is now merged as `a0f80ca`; PR `#34` remains open/green.
+  - *Close-out:* S6 merged as `46327b9`; resolved `glob@15.0.21`, `minimatch@11.0.33`, `@isaacs/nonrecursive-glob-match@1.1.15`, `npm audit` 0 vulnerabilities. Dependabot PR `#36` is superseded and closed (bumped only `minimatch`, leaving `glob@15.0.3` vulnerable). Dependabot PR `#35` (`lucide-react@1.96.0`) merged as `a0f80ca`.
 
-- [x] **S6b — Deterministic `Budgets.csv` Month in `fixtures:check` (folded into PR #37 `chore/s6-security-overrides` — IN REVIEW):**
+- [x] **S6b — Deterministic `Budgets.csv` Month in `fixtures:check` (folded into PR #37 `chore/s6-security-overrides` — COMPLETE):**
   CI runs `53097549975`, `53097986048`, and `53098598621` passed `typecheck`, `lint`, `486/486` tests, `build`, `check:pii`, and `check:pii:test`, but **failed at `npm run fixtures:check`** as soon as UTC rolled over to `2027-01-01`.
   - **Root cause:** `scripts/generate-starter-sheet.mjs` pins `FIXED_TIMESTAMP = '2026-12-19T00:00:00.000Z'`, but `csvMod.exportTabCsv('Budgets', starterWithSettings)` used wall-clock `new Date().toISOString().slice(0, 7)` (and Settings CSV used live `new Date().toISOString()`). Because synthetic starter transactions are dated `2026-12`, rolling into `2027-01` zeroed every `SpentThisMonth_SGD` row in `fixtures/starter-workbook/csv/Budgets.csv`, triggering a `git diff` failure.
   - **Fix (exact requested shape):** Added optional `options?: { currentMonth?: string; nowIso?: string }` to `exportTabCsv` in `src/services/csvExport.ts` (defaulting to live `new Date()` so in-app CSV exports stay unchanged); passed `{ currentMonth: FIXED_TIMESTAMP.slice(0, 7), nowIso: FIXED_TIMESTAMP }` from `scripts/generate-starter-sheet.mjs`; added a unit test verifying deterministic `Budgets` CSV output across arbitrary dates; `npm run fixtures:check` (`FIXTURES_CLEAN`) and `npm run verify:quiet` pass on `2027-01-01+` with fixture files unchanged.
 
-### Track F11 — Apple Pay / iOS Shortcuts Capture & Statement Conflict Reconciliation `[IN REVIEW — F11a/F11b/F11c STACK]`
+### Track F11 — Apple Pay / iOS Shortcuts Capture & Statement Conflict Reconciliation `[COMPLETE — PRs #39/#40/#41 merged]`
 Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandatory Sheet tabs/columns). Solves Spendee-style iPhone Wallet Tap automation, delayed statement posting dates (`-1` to `+5` days), and actionable duplicate/conflict removal with rollback safety.
 
 **Locked Product Decisions:**
@@ -132,15 +132,15 @@ Spec approved for MausBot (`$0/month`, zero new top-level tabs, zero new mandato
 - **UI Entry Points & Safety:** Both **import-time** (`BankImportModal` `Conflicts` tab + `Merge N High-Confidence Matches` bulk action + expandable comparison cards with `Merge & Keep Category` / `Keep Both` / `Skip`) **AND** **post-import** (`ConflictCleanupModal` reachable from `Smart Insights` and `Activity` when conflicts exist). Mandatory **`Pre-Conflict Cleanup` vault rollback snapshot** before any merge/delete, plus persisted **`Not a Dup` dismissals** in optional `Settings.conflict_dismissed_pairs` (capped at `200` keys).
 
 **Three Bounded Feature-Branch PR Slices (Execute in Order: `F11a` → `F11b` → `F11c`):**
-- [x] **F11a — Pure Reconciliation & Shortcut URL Engines (`node` Vitest project, zero UI/store churn) — IN REVIEW (`feat/f11a-reconciler-engines`, stacked on S6):**
+- [x] **F11a — Pure Reconciliation & Shortcut URL Engines (`node` Vitest project, zero UI/store churn) — COMPLETE (PR #39 merged/squashed as `0e7db6a54`):**
   - Add `src/services/statementReconciler.ts` (`findStatementConflicts`, `buildHybridMergedTransaction`, `findLedgerConflicts`, `parseDismissedConflictPairs`, `serializeDismissedConflictPairs`) + synthetic unit tests in `src/services/__tests__/statementReconciler.test.ts` covering post-date delay windows (`-1` to `+5` days), `postDate` checking, `±3%` FX tolerance gating, 1-to-1 greedy matching, hybrid field precedence, optional `useBankPostDate`, and `200`-key dismissal cap.
   - Upgrade `src/services/quickAddUrl.ts` + `quickAddUrl.test.ts` to accept `merchant`, `card`, and `source` aliases and add `buildApplePayShortcutUrlTemplate` (zero PII, OWASP sanitized via `sanitizeForSheetCell`).
-- [x] **F11b — Silent Bridge `appendQuickAdd` & In-App iOS Shortcuts Setup Guide — IN REVIEW (`feat/f11b-shortcut-bridge-guide`, stacked on F11a):**
+- [x] **F11b — Silent Bridge `appendQuickAdd` & In-App iOS Shortcuts Setup Guide — COMPLETE (PR #40 merged as `30f720866`):**
   - Extend `src/services/appsScriptBridgeTemplate.ts` with `action === 'appendQuickAdd'` authorized by constant-time `MERIDIAN_SHORTCUT_TOKEN` (strictly append-only: **no** read/fetch/sync/repair/Drive access for the Shortcut token), `sanitizeCell_` on all written cells, and recent `externalRef` idempotency to ignore duplicate webhook retries.
   - Add typed client/validator helpers & unit tests in `src/services/appsScriptBridge.ts`.
   - Add a compact collapsible **Apple Pay & iOS Shortcuts** guide card inside `SheetsVaultTab.tsx` (zero new top-level tabs) explaining both foreground `?quickAdd=1` and background `POST` setup (with copyable URL/JSON templates — never persisting secrets in git or `localStorage` outside the encrypted vault).
   - Wire auto-category guess from `merchantRules`/`budgets` into `App.tsx` + `QuickAddModal.tsx` when consuming `?quickAdd=1`.
-- [x] **F11c — Import Conflict Resolver UI & Post-Import Duplicate Cleanup Sheet — IN REVIEW (`feat/f11c-conflict-resolver-ui`, stacked on F11b):**
+- [x] **F11c — Import Conflict Resolver UI & Post-Import Duplicate Cleanup Sheet — COMPLETE (PR #41 merged as `2294cc065`):**
   - Extend `src/store/financeStore.tsx` to persist `dismissedConflictPairs` in optional `Settings.conflict_dismissed_pairs`, support hybrid merges inside `importBankStatements`, and add `resolveLedgerConflict` (creating a mandatory `Pre-Conflict Cleanup` vault rollback snapshot before any merge or delete).
   - Update `src/components/BankImportModal.tsx` to add a `Conflicts` filter chip separate from `Exact Dup`, a 1-tap `Merge N High-Confidence Matches` action, and expandable side-by-side comparison cards (`Merge & Keep Category`, `Keep Both`, `Skip`, plus optional `Use bank post date` toggle).
   - Add `src/components/ConflictCleanupModal.tsx` mounted from `OverviewTab.tsx` (`Smart Insights`) and `HomeTab.tsx` (`Activity`), displaying `.stealth-value` on all SGD figures, `Merge`, `Delete`, and `Not a Dup` actions, and the rollback safety badge.
