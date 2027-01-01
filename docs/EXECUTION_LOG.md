@@ -3,10 +3,10 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F7_F8_COMPLETE
-LAST_COMPLETED_STAGE: PR #20 (2017d3e F8b), PR #21 (40fd0cc F8c), PR #22 (a3a234c F8d), PR #23 (c4442a9 F7a), PR #24 (8e31137 F7b)
-NEXT_STAGE: Track F9 (retirement decumulation, property toggle, Light E2E audit, swipe actions, verified SG bank layouts) & optional F8 UI cards
-RESUME_FROM: docs/ROADMAP.md (Track F9)
+CURRENT_STAGE: TRACK_F9B_IN_PROGRESS
+LAST_COMPLETED_STAGE: Tracks S6 + F11 complete (PR #37, #39, #40, #41, #42); F9b PR-A (Light audit, bank-guide clipping fix, verified-vs-beta layout table)
+NEXT_STAGE: F9b PR-B (touch swipe actions on Activity feed rows) then remaining blocked verified native bank layouts on fixtures
+RESUME_FROM: docs/ROADMAP.md (Track F9b)
 READONLY_USER_SHEET_ENFORCED: true
 ```
 
@@ -1051,3 +1051,23 @@ Audited MausBot's Track S6 & Track F11 PRs (`#37–#42`) against React 19 derive
 8. **`ConflictCleanupModal` controls & focus (`ConflictCleanupModal.tsx`):** Added `Statement A`/`Statement B` labels + `Overlapping Statements` pill for `bank_vs_bank`, per-card `Use bank/Statement B date` toggle, explicit `Delete Tap` / `Delete Bank` / `Delete Duplicate` buttons, and WAI-ARIA focus move/restore on open/close.
 9. **Smart Insights deduplication & docs alignment (`OverviewTab.tsx`, `docs/TESTING_GUIDELINES.md`):** Excluded `anomalyReport` duplicates overlapping with actionable `ledgerConflicts` from `alertCount` and rendered list; updated `TESTING_GUIDELINES.md` T4 scenario count from `18` to `13`.
 - **Verification:** `npm run verify:quiet` ALL PASS (`41.3s`, `60/60` files, `544/544` tests, `typecheck` `1.6s`, `lint` `931ms`, `build` `6.3s`, `PII_CLEAN`, `check:pii:test` `12/12`, `security:check --strict` PASS, `FIXTURES_CLEAN`); `e2e:smoke` PASS; `e2e/run_qa.py` `13/13` PASS (`0` console/page errors); `390×844` Dark/Light screenshots inspected (`0px` overflow).
+
+---
+
+## Track F9b PR-A — Automated 390×844 Light Visual Audit, Bank-Guide Clipping Fix & Verified Layouts Status (`2027-01-01`)
+- **Timestamp:** 2027-01-01T09:20:00Z
+- **Status:** IN REVIEW (stacked PR-A `feat/f9b-light-audit-clipping`, base `main`; stacked PR-B `feat/f9b-swipe-actions` follows; not merged)
+- **Root-cause reproduction (Red):** `#btn-toggle-bank-guide` inherited `.btn { white-space: nowrap; flex-shrink: 0 }` inside flex-wrap `.bank-guide-toggle-row`, so at 390px the button rendered `width=386.7px` with `right=405.7px` (clipped past the 390px viewport) and `span right=392.7px`; same at 375px. Captured pre-fix Dark/Light scratch screenshots and metrics before changing CSS. Added E2E Scenario 14 clipping gate; Red run failed at 390px closed-guide label (`withinViewport: false`, `wraps: false`) and Green after fix.
+- **Implemented:**
+  - `src/styles/wealth.css`: `.bank-guide-toggle-row > .btn` now `flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; padding-block: 8px; white-space: normal; text-align: left; line-height: 1.3`, icon `flex-shrink: 0`, label span `white-space: normal; overflow-wrap: anywhere`.
+  - `e2e/run_qa.py`: added helper `assert_no_nan_svg` and `assert_guide_button_unclipped`; added Scenario 14 390×844 Light-mode audit capturing `SCRATCH_DIR/f9b-light-{home,activity,accounts-cpf-fire,budgets,goals-debt,vault,bank-import-guide,bank-import-guide-375}.png`; gates 0 horizontal overflow, no NaN/undefined SVG geometry, non-empty surfaces, non-blurred stealth-off audit mode, and guide label fully visible/wrapped at 390px and 375px in closed + expanded states; existing smoke Dark+Light pass unchanged. Suite now `14/14`.
+  - `docs/BANK_IMPORT_GUIDE.md`: audited `bankStatementParser.ts` + `src/services/__tests__/bankStatementParser.test.ts` (inline synthetic fixtures, no real statements) and replaced support table with per-bank × format status: Verified — UOB bank/card PDFs, Check-MCC CSV, DBS/POSB & OCBC native CSVs; Beta (warnings kept) — DBS/POSB PDF, OCBC PDF, Citibank SG CSV/PDF, HSBC SG CSV/PDF; scanned image PDFs Not Supported. Verified native DBS/POSB, OCBC, Citibank SG & HSBC SG layouts explicitly blocked on verified fixtures in ROADMAP.
+  - `docs/ROADMAP.md`: restructured F9b subitems; corrected stale F8b/F8c/F8d/F9a UI-cards text (already delivered by F10 PR #33); F9b-A ticked; F9b-B swipe pending PR-B; F9b-C verified layouts left unchecked/blocked on fixtures.
+  - `docs/EXECUTION_LOG.md`: refreshed stale header YAML (`CURRENT_STAGE`/`NEXT_STAGE`) and appended this entry; `docs/QA_REPORT.md` F9b PR-A QA appended.
+- **Gates run:**
+  - `npm run verify:quiet`: `PASS typecheck (1.1s)` · `PASS lint (1.8s)` · `PASS test (27.6s) — Test Files 60 passed (60) | Tests 536 passed (536)` · `PASS build (5.0s)` · `PASS check:pii (423ms)` · `PASS check:pii:test (4.4s)` · `PASS security:check (4.4s)` · `PASS fixtures:check (1.3s)` · `ALL PASS (46.1s)`.
+  - `e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `e2e/run_qa.py` (temp copy, preview port 4174): **14/14** scenarios passed, `0` console/page errors; Scenario 14 passed at 390/375; preview stopped and port released.
+  - Post-fix clipping metrics: 390px closed `btnRight=371` within 390, 375px closed `btnRight=356` within 375, both labels `whiteSpace=normal`, no horizontal scroll (`scrollWidth==clientWidth`), `overflow=0`; Dark/Light 375/390 screenshots inspected clean.
+  - Light screenshots inspected: Home dashboard values/charts crisp (stealth off), Activity feed, Accounts & CPF SG Planning & FIRE card, Budgets, Goals & Debt, Vault, BankImport guide at 390/375; no clipping/overflow/NaN geometry.
+- **Not run / notes:** No merges/deploy/main push. Stacked PR-B (`feat/f9b-swipe-actions`) to follow; remote CI reported on PR-A.

@@ -40,6 +40,77 @@ def assert_no_horizontal_overflow(page, label):
     assert overflow <= 2, f"[{label}] Horizontal overflow detected: {overflow}px"
 
 
+def assert_no_nan_svg(page, scope, label, require_visible_svg=False):
+    res = page.evaluate(
+        """({ scope, requireVisibleSvg }) => {
+            const root = scope ? document.querySelector(scope) : document.body;
+            if (!root) return { ok: false, reason: `missing scope ${scope}` };
+            const svgs = Array.from(root.querySelectorAll('svg'));
+            const bad = svgs
+                .filter((s) => /NaN|undefined/i.test(s.outerHTML))
+                .map((s) => s.outerHTML.slice(0, 120));
+            const visible = svgs.filter((s) => {
+                const r = s.getBoundingClientRect();
+                return r.width > 0 && r.height > 0;
+            });
+            const text = (root.innerText || '').trim();
+            return {
+                ok: bad.length === 0 && (!requireVisibleSvg || visible.length > 0) && text.length > 0,
+                bad,
+                svgCount: svgs.length,
+                visibleSvgCount: visible.length,
+                textLength: text.length,
+            };
+        }""",
+        {"scope": scope, "requireVisibleSvg": require_visible_svg},
+    )
+    assert res["ok"], f"[{label}] SVG/content audit failed: {res}"
+
+
+def assert_guide_button_unclipped(page, label):
+    res = page.evaluate(
+        """() => {
+            const btn = document.querySelector('#btn-toggle-bank-guide');
+            if (!btn) return { ok: false, reason: 'missing guide toggle button' };
+            const span = btn.querySelector('span');
+            if (!span) return { ok: false, reason: 'missing guide toggle label span' };
+            const br = btn.getBoundingClientRect();
+            const sr = span.getBoundingClientRect();
+            const btnStyle = getComputedStyle(btn);
+            const spanStyle = getComputedStyle(span);
+            const text = (span.textContent || '').trim();
+            const withinViewport =
+                br.left >= -1 &&
+                br.right <= window.innerWidth + 1 &&
+                sr.left >= -1 &&
+                sr.right <= window.innerWidth + 1;
+            const noHorizontalClip =
+                btn.scrollWidth <= btn.clientWidth + 1 &&
+                span.scrollWidth <= span.clientWidth + 1;
+            const labelInside =
+                sr.top >= br.top - 1 &&
+                sr.bottom <= br.bottom + 1 &&
+                sr.left >= br.left - 1 &&
+                sr.right <= br.right + 1;
+            const wraps = btnStyle.whiteSpace !== 'nowrap' && spanStyle.whiteSpace !== 'nowrap';
+            return {
+                ok: Boolean(text) && withinViewport && noHorizontalClip && labelInside && wraps,
+                text,
+                withinViewport,
+                noHorizontalClip,
+                labelInside,
+                wraps,
+                btnRect: { left: br.left, right: br.right, width: br.width, height: br.height },
+                spanRect: { left: sr.left, right: sr.right, width: sr.width, height: sr.height },
+                viewportWidth: window.innerWidth,
+                whiteSpace: btnStyle.whiteSpace,
+                spanWhiteSpace: spanStyle.whiteSpace,
+            };
+        }"""
+    )
+    assert res["ok"], f"[{label}] Guide button label clipped/overflowing: {res}"
+
+
 def assert_dock_and_fab_clear(page, label):
     res = page.evaluate(
         """() => {
@@ -465,11 +536,118 @@ def run_qa():
         page.wait_for_timeout(200)
         mark("Scenario 13: F11c import Conflicts bulk merge, Keep Both, Conflict Cleanup Modal & rollback snapshot")
 
+        # Scenario 14: F9b Automated 390x844 Light-Mode Visual Audit & Bank Import Guide Clipping
+        page.set_viewport_size({"width": 390, "height": 844})
+        if page.locator("#btn-stealth-toggle").get_attribute("aria-pressed") == "true":
+            page.locator("#btn-stealth-toggle").click()
+            page.wait_for_timeout(150)
+        assert page.locator(".app-shell.stealth-active").count() == 0, (
+            "Light visual audit screenshots must not be blurred by Stealth Mode"
+        )
+        page.locator("#btn-ui-switcher").click()
+        page.locator("#btn-switcher-theme-light").click()
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(250)
+        assert page.evaluate("() => document.documentElement.dataset.theme") == "light", (
+            "Light-mode visual audit requires data-theme=light"
+        )
+        hide_toasts(page)
+
+        # Home dashboard (Light)
+        page.locator("#nav-home").click()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.locator("#overview-safe-to-spend").wait_for(state="visible", timeout=5000)
+        page.locator("#ov-card-expenses").wait_for(state="visible", timeout=5000)
+        page.locator("#ov-card-cashflow").wait_for(state="visible", timeout=5000)
+        page.locator("#home-card-recent").wait_for(state="visible", timeout=5000)
+        assert_no_horizontal_overflow(page, "Light Home 390x844")
+        assert_no_nan_svg(page, "#ov-card-expenses", "Light Home expense chart", require_visible_svg=True)
+        assert_no_nan_svg(page, "#nav-home", "Light Home dashboard")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-home.png"), full_page=False)
+
+        # Activity feed (Light)
+        page.locator("#nav-overview").click()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.locator("#activity-month-strip").wait_for(state="visible", timeout=5000)
+        page.locator(".feed-txn-row").first.wait_for(state="visible", timeout=5000)
+        assert_no_horizontal_overflow(page, "Light Activity 390x844")
+        assert_no_nan_svg(page, "#nav-overview", "Light Activity feed")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-activity.png"), full_page=False)
+
+        # Accounts & CPF incl. SG Planning & FIRE card (Light)
+        page.locator("#nav-accounts").click()
+        page.locator("#btn-accounts-subtab-wallets").click()
+        page.locator("#btn-manage-accounts").wait_for(state="visible", timeout=5000)
+        page.locator("#card-sg-planning-fire").wait_for(state="visible", timeout=5000)
+        fire_card_text = page.locator("#card-sg-planning-fire").inner_text()
+        assert "FIRE" in fire_card_text and "CPF" in fire_card_text and "ILP" in fire_card_text and "Later" in fire_card_text
+        assert_no_horizontal_overflow(page, "Light Accounts & CPF 390x844")
+        assert_no_nan_svg(page, "#nav-accounts", "Light Accounts & CPF")
+        page.locator("#card-sg-planning-fire").scroll_into_view_if_needed()
+        page.wait_for_timeout(150)
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-accounts-cpf-fire.png"), full_page=False)
+
+        # Budgets & Goals (Light)
+        page.locator("#nav-budgets").click()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.locator("#btn-budgets-subtab-budgets").wait_for(state="visible", timeout=5000)
+        assert_no_horizontal_overflow(page, "Light Budgets 390x844")
+        assert_no_nan_svg(page, "#nav-budgets", "Light Budgets")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-budgets.png"), full_page=False)
+        page.locator("#btn-budgets-subtab-goals").click()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.locator("#goals-debt-panel").wait_for(state="visible", timeout=5000)
+        page.locator("#card-emergency-runway").wait_for(state="visible", timeout=5000)
+        assert_no_horizontal_overflow(page, "Light Goals & Debt 390x844")
+        assert_no_nan_svg(page, "#goals-debt-panel", "Light Goals & Debt")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-goals-debt.png"), full_page=False)
+
+        # Vault (Light)
+        page.locator("#nav-vault").click()
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.locator("#btn-vault-tab-sync").click()
+        page.locator("#bridge-sync-section").wait_for(state="visible", timeout=5000)
+        assert_no_horizontal_overflow(page, "Light Vault 390x844")
+        assert_no_nan_svg(page, "#nav-vault", "Light Vault")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-vault.png"), full_page=False)
+
+        # BankImportModal with guide expanded at 390 and 375 (Light, clipping gate)
+        page.locator("#nav-overview").click()
+        page.locator("#btn-open-bank-import").click()
+        page.locator("#modal-bank-import").wait_for(state="visible", timeout=5000)
+        guide_btn = page.locator("#btn-toggle-bank-guide")
+        guide_btn.wait_for(state="visible", timeout=5000)
+        assert guide_btn.get_attribute("aria-expanded") == "false"
+        assert page.locator(".ibkr-guide-card").is_visible()
+        assert_no_horizontal_overflow(page, "Light BankImport closed guide 390x844")
+        assert_guide_button_unclipped(page, "Light BankImport closed guide 390x844")
+        guide_btn.click()
+        page.wait_for_timeout(150)
+        assert guide_btn.get_attribute("aria-expanded") == "true"
+        assert_no_horizontal_overflow(page, "Light BankImport guide 390x844")
+        assert_guide_button_unclipped(page, "Light BankImport guide 390x844")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-bank-import-guide.png"), full_page=False)
+
+        page.set_viewport_size({"width": 375, "height": 844})
+        page.wait_for_timeout(150)
+        assert_no_horizontal_overflow(page, "Light BankImport guide 375x844")
+        assert_guide_button_unclipped(page, "Light BankImport guide 375x844")
+        page.screenshot(path=str(SCRATCH_DIR / "f9b-light-bank-import-guide-375.png"), full_page=False)
+        guide_btn.click()
+        page.wait_for_timeout(150)
+        assert guide_btn.get_attribute("aria-expanded") == "false"
+        assert_no_horizontal_overflow(page, "Light BankImport closed guide 375x844")
+        assert_guide_button_unclipped(page, "Light BankImport closed guide 375x844")
+        page.keyboard.press("Escape")
+        page.locator("#modal-bank-import").wait_for(state="hidden", timeout=5000)
+        page.set_viewport_size({"width": 390, "height": 844})
+        mark("Scenario 14: F9b 390x844 Light visual audit (Home, Activity, Accounts/FIRE, Budgets/Goals, Vault) & bank-guide clipping at 390/375")
+
         browser.close()
 
     assert not console_errors, f"Console errors: {console_errors}"
     assert not page_errors, f"Page errors: {page_errors}"
-    print(f"\nALL {passed}/13 TRACK U1 + F5 + XIRR + F11c E2E SCENARIOS PASSED (0 console/page errors).")
+    print(f"\nALL {passed}/14 TRACK U1 + F5 + XIRR + F11c + F9b E2E SCENARIOS PASSED (0 console/page errors).")
 
 
 if __name__ == "__main__":

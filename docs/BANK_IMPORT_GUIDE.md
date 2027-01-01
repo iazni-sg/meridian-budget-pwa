@@ -6,14 +6,22 @@ Meridian includes a built-in **SG Bank PDF & CSV Extractor** that reads your Sin
 
 ## Supported Singapore Banks & Formats
 
-| Bank & Statement Type | Support Status | Notes |
-| --- | --- | --- |
-| **UOB Bank Account PDF** (eStatement) | **Verified** | Extracts deposits, withdrawals, opening/closing balance, reconciles running balances (`discrepancy = 0.00`), and proposes updated Cash/Savings balance. |
-| **UOB Credit Card PDF** (eStatement) | **Verified** | Supports UOB Preferred Platinum Visa, Preferred Visa, One Card, PRVI Miles, Lady's, EVOL, etc. Handles `CR` repayments, foreign currency notes, `Ref No.` deduplication, and Dec → Jan year rollover. |
-| **Check-MCC CSV Exports** | **Verified** | Imports card CSVs from Check-MCC tools, automatically strips card-title balance bleed (e.g. `PREFERRED VISA 1,282.81   50.00` → `UOB Preferred Visa`), and deduplicates by `Ref No.` |
-| **DBS / POSB & OCBC Native CSVs** | **Verified** | Parses Transaction Date, Debit/Withdrawal, Credit/Deposit, and Description directly from internet banking exports. |
-| **DBS / POSB & OCBC Text PDFs** | **Beta** | Text-based PDFs are parsed locally with a clear **Beta** badge. Always inspect Debit vs Credit rows before confirming, or export native CSV from DBS/OCBC for fastest accuracy. |
-| **HSBC / Scanned Image PDFs** | **Not Supported** | Scanned/rasterized PDFs require heavy OCR libraries (~15 MB+) and are intentionally excluded to keep the iPhone PWA fast and offline-capable. Export as CSV if available. |
+| Bank / Source | Format | Status | Evidence / Notes |
+| --- | --- | --- | --- |
+| **UOB Bank Account** | PDF (eStatement) | **Verified** | Inline synthetic PDF fixture + parser test in `src/services/__tests__/bankStatementParser.test.ts` (“parses UOB Bank Account (CASA) PDF layout…”); reconciles running balances (`discrepancy = 0.00`) and proposes updated Cash/Savings balance. |
+| **UOB Credit Card** | PDF (eStatement) | **Verified** | Inline synthetic PDF fixture + test (“parses UOB Credit Card PDF…”); handles `CR` repayments, foreign currency notes, `Ref No.` deduplication, and Dec → Jan year rollover. |
+| **Check-MCC** | CSV export | **Verified** | Inline synthetic CSV fixture + test (“parses Check-MCC CSV…”); strips card-title balance bleed, deduplicates `Ref No.`, and exports OWASP-safe CSV. |
+| **DBS / POSB** | Native CSV | **Verified** | Inline synthetic native CSV fixture + test (“parses DBS & OCBC native CSVs…”); asserts `kind: dbs_csv`, debit/credit rows, and budget-first classification. |
+| **DBS / POSB** | Text PDF | **Beta** | Beta text-PDF extractor (`dbs_pdf`, `isBeta: true`, beta warning); no dedicated synthetic DBS PDF layout fixture yet — inspect Debit/Credit rows carefully or export native CSV. |
+| **OCBC** | Native CSV | **Verified** | Inline synthetic native CSV fixture + test (“parses DBS & OCBC native CSVs…”); asserts `kind: ocbc_csv`, rows, and classification. |
+| **OCBC** | Text PDF | **Beta** | Inline synthetic beta PDF fixture + test asserts `kind: ocbc_pdf`, `isBeta: true`, and beta warning; inspect rows or export native CSV. |
+| **Citibank SG** | Native CSV | **Beta** | Inline synthetic beta CSV fixture + test asserts `kind: citi_csv`, `isBeta: true`, and synthetic-first beta warning (kept in UI). |
+| **Citibank SG** | Text PDF | **Beta** | Inline synthetic beta PDF fixture + test asserts `kind: citi_pdf`, `isBeta: true`, credit-card account kind, and beta warning (kept in UI). |
+| **HSBC SG** | Native CSV | **Beta** | Inline synthetic beta CSV fixture + test asserts `kind: hsbc_csv`, `isBeta: true`, and beta warning (kept in UI). |
+| **HSBC SG** | Text PDF | **Beta** | Inline synthetic beta PDF fixture + test asserts `kind: hsbc_pdf`, `isBeta: true`, and beta warning (kept in UI). |
+| **Any bank** | Scanned image PDF | **Not Supported** | Scanned/rasterized PDFs require heavy OCR libraries (~15 MB+) and are intentionally excluded to keep the iPhone PWA fast and offline-capable. Export as CSV or text PDF if available. |
+
+> **Verification policy (audited 2027-01-01):** **Verified** means the repo contains a synthetic statement fixture encoded in tests plus parser assertions covering that layout (all bank-layout fixtures are inline synthetic data in `src/services/__tests__/bankStatementParser.test.ts`; no real bank statements are committed). Formats without a verified fixture remain **Beta** with their existing in-app warnings, or explicitly **Not Supported**. Verified native DBS/POSB, OCBC, Citibank SG and HSBC SG layouts are **blocked on verified synthetic/redacted statement fixtures** before they can move from Beta to Verified.
 
 ---
 
