@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import type { ReactNode, TouchEvent as ReactTouchEvent } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -24,6 +24,12 @@ import {
   getLocalIsoDate,
   shiftYearMonth,
 } from '../utils/calculations';
+import {
+  createSwipeGesture,
+  resolveSwipeOutcome,
+  updateSwipeGesture,
+  type SwipeGestureState,
+} from '../utils/swipeGesture';
 import { BrandMonogramBadge } from './BrandMonogramBadge';
 import { CategoryIconBadge } from './CategoryIconBadge';
 import { ConflictCleanupModal } from './ConflictCleanupModal';
@@ -100,6 +106,56 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [selectedTxnId, setSelectedTxnId] = useState<string | null>(null);
   const [incomingOpenMonth, setIncomingOpenMonth] = useState<string | null>(null);
+  const swipeStatesRef = useRef(new Map<string, SwipeGestureState>());
+  const suppressClickRef = useRef<{ txnId: string; until: number } | null>(null);
+
+  const handleRowTouchStart = (
+    txnId: string,
+    e: ReactTouchEvent<HTMLButtonElement>,
+  ) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    suppressClickRef.current = null;
+    swipeStatesRef.current.set(
+      txnId,
+      createSwipeGesture(touch.clientX, touch.clientY),
+    );
+  };
+
+  const handleRowTouchMove = (
+    txnId: string,
+    e: ReactTouchEvent<HTMLButtonElement>,
+  ) => {
+    const state = swipeStatesRef.current.get(txnId);
+    const touch = e.touches[0];
+    if (!state || !touch) return;
+    swipeStatesRef.current.set(
+      txnId,
+      updateSwipeGesture(state, touch.clientX, touch.clientY),
+    );
+  };
+
+  const handleRowTouchEnd = (
+    txnId: string,
+    selected: boolean,
+    e: ReactTouchEvent<HTMLButtonElement>,
+  ) => {
+    const state = swipeStatesRef.current.get(txnId);
+    if (!state) return;
+    swipeStatesRef.current.delete(txnId);
+    const touch = e.changedTouches[0];
+    const finalState = touch
+      ? updateSwipeGesture(state, touch.clientX, touch.clientY)
+      : state;
+    const outcome = resolveSwipeOutcome(finalState, selected);
+    if (!outcome) return;
+    suppressClickRef.current = { txnId, until: Date.now() + 400 };
+    setSelectedTxnId(outcome === 'reveal' ? txnId : null);
+  };
+
+  const handleRowTouchCancel = (txnId: string) => {
+    swipeStatesRef.current.delete(txnId);
+  };
 
   const currentMonth = getCurrentYearMonth();
   const todayIso = getLocalIsoDate();
@@ -248,7 +304,18 @@ export function HomeTab({ onOpenQuickAdd, onOpenSplit }: HomeTabProps) {
           <button
             type="button"
             className="feed-txn-row"
-            onClick={() => setSelectedTxnId((cur) => (cur === txn.id ? null : txn.id))}
+            onTouchStart={(e) => handleRowTouchStart(txn.id, e)}
+            onTouchMove={(e) => handleRowTouchMove(txn.id, e)}
+            onTouchEnd={(e) => handleRowTouchEnd(txn.id, isSelected, e)}
+            onTouchCancel={() => handleRowTouchCancel(txn.id)}
+            onClick={() => {
+              const suppress = suppressClickRef.current;
+              if (suppress && suppress.txnId === txn.id) {
+                suppressClickRef.current = null;
+                if (Date.now() <= suppress.until) return;
+              }
+              setSelectedTxnId((cur) => (cur === txn.id ? null : txn.id));
+            }}
           >
             <CategoryIconBadge
               category={txn.category}

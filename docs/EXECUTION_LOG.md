@@ -3,9 +3,9 @@
 ```yaml
 PROJECT: meridian-budget-pwa
 SCHEMA_TARGET: Schema v3 (backward-compatible with v1/v2)
-CURRENT_STAGE: TRACK_F9B_IN_PROGRESS
-LAST_COMPLETED_STAGE: Tracks S6 + F11 complete (PR #37, #39, #40, #41, #42); F9b PR-A (Light audit, bank-guide clipping fix, verified-vs-beta layout table)
-NEXT_STAGE: F9b PR-B (touch swipe actions on Activity feed rows) then remaining blocked verified native bank layouts on fixtures
+CURRENT_STAGE: TRACK_F9B_PRS_IN_REVIEW
+LAST_COMPLETED_STAGE: Tracks S6 + F11 complete (PR #37, #39, #40, #41, #42); F9b PR-A #43 (Light audit, bank-guide clipping fix, verified-vs-beta layout table) and stacked F9b PR-B (touch swipe actions on Activity rows)
+NEXT_STAGE: Review/merge stacked F9b PR-A #43 then PR-B `feat/f9b-swipe-actions`; verified native DBS/POSB, OCBC, Citibank SG & HSBC SG layouts remain blocked on fixtures
 RESUME_FROM: docs/ROADMAP.md (Track F9b)
 READONLY_USER_SHEET_ENFORCED: true
 ```
@@ -1071,3 +1071,23 @@ Audited MausBot's Track S6 & Track F11 PRs (`#37–#42`) against React 19 derive
   - Post-fix clipping metrics: 390px closed `btnRight=371` within 390, 375px closed `btnRight=356` within 375, both labels `whiteSpace=normal`, no horizontal scroll (`scrollWidth==clientWidth`), `overflow=0`; Dark/Light 375/390 screenshots inspected clean.
   - Light screenshots inspected: Home dashboard values/charts crisp (stealth off), Activity feed, Accounts & CPF SG Planning & FIRE card, Budgets, Goals & Debt, Vault, BankImport guide at 390/375; no clipping/overflow/NaN geometry.
 - **Not run / notes:** No merges/deploy/main push. Stacked PR-B (`feat/f9b-swipe-actions`) to follow; remote CI reported on PR-A.
+
+---
+
+## Track F9b PR-B — Touch Swipe Actions on Activity Feed Rows (`feat/f9b-swipe-actions`, stacked on PR-A `#43`)
+- **Timestamp:** 2027-01-01T10:15:00Z
+- **Status:** IN REVIEW (stacked PR-B on `feat/f9b-light-audit-clipping` head `41a59cb`; base `main`; not merged)
+- **Scope decision:** Activity feed rows (`HomeTab.tsx` `.feed-txn-row`) already own the tap-selected `Edit / Split / Delete` action bar, so they are the swipe target. Home dashboard Recent Activity rows live in `OverviewTab.tsx` as a separate navigate-only component with no row actions, so no swipe was added there and no new destructive behavior was introduced. Zero store/schema changes.
+- **Implemented:**
+  - `src/utils/swipeGesture.ts`: pure gesture helper — `SWIPE_DISTANCE_THRESHOLD_PX = 48`, `SWIPE_DIRECTION_LOCK_PX = 10`, `createSwipeGesture` / `updateSwipeGesture` / `resolveSwipeOutcome`; direction locks once per gesture (horizontal vs vertical), vertical-dominant or short swipes resolve to `null`, left swipe reveals, right swipe collapses only when the row is already selected.
+  - `src/components/HomeTab.tsx`: Activity row touch handlers (`onTouchStart` / `onTouchMove` / `onTouchEnd` / `onTouchCancel`) feed the pure helper and update existing `selectedTxnId`; tap still toggles the same action bar; post-swipe synthetic click suppression uses a 400ms timestamp window so a later real tap is never swallowed if the browser fires no click after a drag; mouse/desktop events untouched.
+  - `src/styles/revamp.css`: `.feed-txn-row { touch-action: pan-y; }` so vertical scrolling cancels and horizontal swipes are delivered to the row.
+  - Tests (Red→Green): `src/utils/__tests__/swipeGesture.test.ts` (`5` tests: threshold/reveal, below-threshold/no-lock, vertical lock cancel, right-swipe selected-only collapse, custom threshold) and `src/components/__tests__/ActivitySwipeActions.test.tsx` (`5` DOM tests: touch reveal + existing Edit handler opens edit Quick-Add, short/vertical gestures ignored, mouse/desktop unaffected + tap fallback, right-swipe collapse, post-suppression tap not swallowed). Red first: missing module / missing `.feed-txn-actions`; Green after implementation.
+  - `e2e/run_qa.py`: added `dispatch_touch_swipe` helper + **Scenario 15** after Scenario 14 (Light + Dark 390×844): vertical-dominant gesture ignored, short `<48px` swipe ignored, left swipe reveals Edit/Split/Delete, 0 horizontal overflow while expanded, tap fallback toggles after suppression window, Edit opens Quick-Add edit modal (then closes), Dark reveal screenshot, right swipe collapses selected row; captures `SCRATCH_DIR/f9b-swipe-actions-light.png` and `f9b-swipe-actions-dark.png`. Suite now `15/15`.
+  - Docs: `docs/ROADMAP.md` F9b parent + F9b-B ticked with evidence (F9b-C still unchecked/BLOCKED on fixtures); `README.md` one-line Activity swipe mention; `docs/EXECUTION_LOG.md` header YAML updated to PRs-in-review + this entry; `docs/QA_REPORT.md` appended PR-B QA.
+- **Gates run:**
+  - `npm run verify:quiet`: `PASS typecheck (1.1s)` · `PASS lint (1.3s)` · `PASS test (26.6s) — Test Files 62 passed (62) | Tests 546 passed (546)` · `PASS build (3.8s)` · `PASS check:pii (423ms)` · `PASS check:pii:test (4.3s)` · `PASS security:check (3.6s)` · `PASS fixtures:check (1.5s)` · `ALL PASS (42.8s)`.
+  - `e2e:smoke`: PASS (`dark + light, 5 tabs, 390x844, 0 errors, 0 overflow`).
+  - `e2e/run_qa.py` (temp copy, preview port `4174`): **15/15** passed, `0` console/page errors; preview stopped and port released.
+  - Screenshots inspected: Light `f9b-swipe-actions-light.png` and Dark `f9b-swipe-actions-dark.png` (390×844) show revealed Edit/Split/Delete actions cleanly within viewport, no clipping/overflow; final tree re-run after docs: `verify:quiet` ALL PASS (`62` files / `546` tests, `40.6s`, `PII_CLEAN`), `check:pii` scanned `238` text files.
+- **Not run / notes:** No merges, no direct main pushes, no deploy. Stacked on PR-A `#43`; verify:quiet + E2E passed after final code/E2E edits, docs appended before final commit and PII recheck.
